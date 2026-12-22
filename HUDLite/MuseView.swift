@@ -94,6 +94,7 @@ struct MuseView: View {
     @State private var showPaste = false
     @State private var showNewMission = false
     @State private var pasteError = ""
+    @State private var showingChat = false
 
     private func longValue(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -115,6 +116,14 @@ struct MuseView: View {
         Form {
             if !message.isEmpty {
                 Section { Text(message).font(.footnote) }
+            }
+            Section("直接对话") {
+                Button { showingChat = true } label: {
+                    Label("和 AI 对话", systemImage: "message.fill")
+                        .frame(minHeight: 44)
+                }
+                Text("不用先整理成任务，直接聊：把想法聊透、拆开、起草，马上动手。")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             Section("OpenRouter 直连（当前路线）") {
                 NavigationLink { OpenRouterSettings() } label: {
@@ -189,6 +198,9 @@ struct MuseView: View {
         .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showNewMission) {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
+        }
+        .sheet(isPresented: $showingChat) {
+            NavigationStack { ChatView(openingText: nil) }
         }
         .navigationTitle("Muse 协作")
         .navigationBarTitleDisplayMode(.inline)

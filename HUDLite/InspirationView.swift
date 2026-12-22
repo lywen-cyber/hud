@@ -7,6 +7,7 @@ struct InspirationView: View {
     @State private var editing: Idea?
     @State private var deleting: Idea?
     @State private var openingMission: Mission?
+    @State private var chattingIdea: Idea?
     @State private var expandedIdeas: Set<UUID> = []
 
     var body: some View {
@@ -80,6 +81,12 @@ struct InspirationView: View {
                                     .frame(minHeight: 44)
                             }
                             Spacer()
+                            Button("开始对话") { chattingIdea = idea }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(ExpeditionStyle.mint)
+                                .padding(.horizontal, 8)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             Button("编辑") { editing = idea }
                                 .font(.caption).foregroundStyle(ExpeditionStyle.muted)
                                 .padding(.horizontal, 8)
@@ -104,6 +111,9 @@ struct InspirationView: View {
         }
         .sheet(item: $openingMission) { mission in
             NavigationStack { MissionEditor(draft: mission, isNew: false) }
+        }
+        .sheet(item: $chattingIdea) { idea in
+            NavigationStack { ChatView(openingText: idea.text) }
         }
         .confirmationDialog("删除这条灵感？", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }),

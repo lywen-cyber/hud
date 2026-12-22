@@ -56,18 +56,79 @@ struct RouterDraft: Decodable {
     var assumption: String
 }
 
+struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
+    enum Role: String, Codable, Sendable {
+        case system, user, assistant
+    }
+
+    let id: UUID
+    let role: Role
+    let content: String
+
+    private enum CodingKeys: String, CodingKey { case role, content }
+
+    init(id: UUID = UUID(), role: Role, content: String) {
+        self.id = id
+        self.role = role
+        self.content = content
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = UUID()
+        role = try values.decode(Role.self, forKey: .role)
+        content = try values.decode(String.self, forKey: .content)
+    }
+}
+
 enum RouterError: LocalizedError {
-    case key, failed
+    case key, failed, chatFailed
     var errorDescription: String? {
         switch self {
         case .key: return "请先在 OpenRouter 设置中保存 API Key。"
         case .failed: return "AI 暂时无法整理，请检查密钥、余额或网络。"
+        case .chatFailed: return "AI 暂时没有回复，请检查密钥、余额或网络。"
         }
     }
 }
 
 enum OpenRouterClient {
     static let model = "openai/gpt-4o-mini"
+    static let chatSystemPrompt = "你是用户的贴身搭档，陪他把想法聊透、立刻动手。回复要短，只给能直接动手的东西：下一步、草稿、判断或选项。不要先把事情整理成任务表格，不要反问一堆问题。不知道的直说，别编造。"
+
+    static func chat(messages: [ChatMessage]) async throws -> String {
+        let key = OpenRouterKey.read()
+        guard !key.isEmpty else { throw RouterError.key }
+        let body: [String: Any] = [
+            "model": model, "store": false, "max_output_tokens": 1000,
+            "instructions": messages.first(where: { $0.role == .system })?.content ?? chatSystemPrompt,
+            "input": messages.filter { $0.role != .system }.map {
+                ["role": $0.role.rawValue, "content": $0.content]
+            }
+        ]
+        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/responses")!, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  data.count < 65536,
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  json["status"] as? String == "completed",
+                  let output = json["output"] as? [[String: Any]] else { throw RouterError.chatFailed }
+            let text = output.filter { $0["type"] as? String == "message" }
+                .flatMap { $0["content"] as? [[String: Any]] ?? [] }
+                .filter { $0["type"] as? String == "output_text" }
+                .compactMap { $0["text"] as? String }.joined()
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  text.count <= 8000 else { throw RouterError.chatFailed }
+            return text
+        } catch {
+            throw RouterError.chatFailed
+        }
+    }
 
     static func organize(_ text: String) async throws -> RouterDraft {
         let key = OpenRouterKey.read()
