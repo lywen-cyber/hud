@@ -115,6 +115,9 @@ final class HUDDataMigrationTests: XCTestCase {
         XCTAssertFalse(store.loadFailed)
         XCTAssertEqual(store.data.missions.first?.title, "旧主线")
         XCTAssertTrue(store.update { $0.gold = 5 })
+        // Writes land on a background queue since batch 3; drain it
+        // before reading the file back.
+        store.flushPendingWrites()
         let saved = try JSONDecoder().decode(HUDData.self, from: Data(contentsOf: file))
         XCTAssertEqual(saved.gold, 5)
         XCTAssertEqual(saved.schemaVersion, HUDData.currentSchemaVersion)
@@ -136,6 +139,7 @@ final class HUDDataMigrationTests: XCTestCase {
         XCTAssertTrue(store.resetStorage())
         XCTAssertFalse(store.loadFailed)
         XCTAssertTrue(store.update { $0.gold = 1 })
+        store.flushPendingWrites()
         let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
         XCTAssertTrue(names.contains { $0.hasPrefix("state-backup-") },
                       "original file must be kept as a backup, got \(names)")
