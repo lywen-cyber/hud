@@ -1,0 +1,121 @@
+import SwiftUI
+import Security
+
+enum OpenRouterKey {
+    private static let service = "com.hudlite.app.openrouter"
+
+    static func read() -> String {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service,
+                                    kSecAttrAccount as String: "api-key",
+                                    kSecReturnData as String: true,
+                                    kSecMatchLimit as String: kSecMatchLimitOne]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func save(_ key: String) -> Bool {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service,
+                                    kSecAttrAccount as String: "api-key"]
+        if key.isEmpty {
+            let status = SecItemDelete(query as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
+        }
+        let value = [kSecValueData as String: Data(key.utf8)]
+        let status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+        var item = query
+        item[kSecValueData as String] = Data(key.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+}
+
+struct RouterDraft: Decodable {
+    let title: String
+    let next: String
+    let acceptance: String
+    let assumption: String
+}
+
+enum RouterError: LocalizedError {
+    case key, failed
+    var errorDescription: String? {
+        switch self {
+        case .key: return "请先在 OpenRouter 设置中保存 API Key。"
+        case .failed: return "AI 暂时无法整理，请检查密钥、余额或网络。"
+        }
+    }
+}
+
+enum OpenRouterClient {
+    static let model = "openai/gpt-4o"
+
+    static func organize(_ text: String) async throws -> RouterDraft {
+        let key = OpenRouterKey.read()
+        guard !key.isEmpty else { throw RouterError.key }
+        let properties: [String: Any] = [
+            "title": ["type": "string"], "next": ["type": "string"],
+            "acceptance": ["type": "string"], "assumption": ["type": "string"]
+        ]
+        let schema: [String: Any] = ["type": "object", "properties": properties,
+            "required": ["title", "next", "acceptance", "assumption"], "additionalProperties": false]
+        let body: [String: Any] = [
+            "model": model, "store": false, "max_output_tokens": 700,
+            "instructions": "将用户的一句话整理成简洁任务。title 是目标，next 是最小下一步，acceptance 是可检查的完成条件，assumption 是需要核实的关键前提。未知内容留空字符串，不编造事实。只输出指定 JSON。",
+            "input": text,
+            "text": ["format": ["type": "json_schema", "name": "mission_draft",
+                                "strict": true, "schema": schema]]
+        ]
+        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/responses")!, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              data.count < 65536,
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["status"] as? String == "completed",
+              let output = json["output"] as? [[String: Any]] else { throw RouterError.failed }
+        let text = output.filter { $0["type"] as? String == "message" }
+            .flatMap { $0["content"] as? [[String: Any]] ?? [] }
+            .filter { $0["type"] as? String == "output_text" }
+            .compactMap { $0["text"] as? String }.joined()
+        guard let draft = try? JSONDecoder().decode(RouterDraft.self, from: Data(text.utf8)),
+              !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              draft.title.count <= 500, draft.next.count <= 2000,
+              draft.acceptance.count <= 2000, draft.assumption.count <= 2000 else { throw RouterError.failed }
+        return draft
+    }
+}
+
+struct OpenRouterSettings: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var key = ""
+    @State private var message = ""
+
+    var body: some View {
+        Form {
+            Section("OpenRouter · GPT-4o") {
+                SecureField("OpenRouter API Key", text: $key)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Text("密钥保存在本机钥匙串。AI 整理时会将任务文字发送至 OpenRouter，调用可能计费。")
+                    .font(.footnote)
+                Button("保存密钥") {
+                    if OpenRouterKey.save(key.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                        message = "已保存。"
+                    } else { message = "保存失败，请重试。" }
+                }
+            }
+            if !message.isEmpty { Text(message).font(.footnote) }
+        }
+        .navigationTitle("AI 设置")
+        .toolbar { Button("完成") { dismiss() } }
+        .onAppear { key = OpenRouterKey.read() }
+    }
+}

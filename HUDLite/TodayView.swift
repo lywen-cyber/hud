@@ -120,11 +120,22 @@ struct TodayView: View {
                     .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
                     .lineLimit(3)
                 Spacer(minLength: 20)
-                Button { sheet = .mission } label: {
-                    Label(mission == nil ? "设定主线" : "推进任务", systemImage: "arrow.right")
-                        .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .background(ExpeditionStyle.mint, in: Capsule())
+                HStack(spacing: 12) {
+                    Button { sheet = .mission } label: {
+                        Label(mission == nil ? "设定主线" : "查看 / 编辑", systemImage: "arrow.right")
+                            .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
+                            .padding(.horizontal, 16).padding(.vertical, 11)
+                            .background(ExpeditionStyle.mint, in: Capsule())
+                    }
+                    if let mission, mission.finishedAt == nil {
+                        Button("收尾") {
+                            var finished = mission
+                            finished.status = .closed
+                            finished.finishedAt = Date()
+                            _ = store.save(finished)
+                        }
+                        .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
+                    }
                 }
             }.padding(19)
         }
@@ -187,48 +198,66 @@ struct MissionEditor: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
     @State var draft: Mission
+    @State private var details = false
+    @State private var settings = false
+    @State private var busy = false
+    @State private var error = ""
+    private let isNew: Bool
+
+    init(draft: Mission) {
+        _draft = State(initialValue: draft)
+        isNew = draft.title.isEmpty
+    }
 
     var body: some View {
         Form {
-            Section("通关条件") {
-                TextField("主线标题", text: $draft.title)
-                TextField("今天的下一步", text: $draft.next, axis: .vertical)
-                TextField("怎样算通过 / 谁验收", text: $draft.acceptance, axis: .vertical)
-                TextField("共同前提（选填）", text: $draft.assumption)
-                if !draft.assumption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Toggle("已核实前提", isOn: $draft.verified)
+            Section(isNew ? "一句话创建任务" : "主线") {
+                TextField("想完成什么？直接说一句话", text: $draft.title, axis: .vertical)
+                    .lineLimit(2...6).disabled(busy)
+                if isNew {
+                    Button {
+                        if OpenRouterKey.read().isEmpty { settings = true }
+                        else { Task { await organizeAndSave() } }
+                    } label: {
+                        if busy { ProgressView() }
+                        else { Label("GPT-4o 整理并保存", systemImage: "sparkles") }
+                    }
+                    .disabled(busy || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Text("AI 会整理下一步和验收条件。也可以直接保存。")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
+                if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
             }
-            Section("时间余量") {
-                Toggle("设截止日", isOn: Binding(get: { draft.deadline != nil },
-                                                   set: { draft.deadline = $0 ? Date() : nil }))
-                if let deadline = draft.deadline {
-                    DatePicker("截止日", selection: Binding(get: { draft.deadline ?? deadline },
-                                                             set: { draft.deadline = $0 }), displayedComponents: .date)
-                    Stepper("发现与补救 \(draft.recoveryDays) 天", value: $draft.recoveryDays, in: 0...365)
-                    Text("包含外部响应、排队和缓冲。").font(.footnote)
-                }
-            }
-            Section("进度与复盘") {
-                Picker("状态", selection: $draft.status) {
-                    ForEach(Mission.Status.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                if draft.status == .blocked { TextField("卡在哪一步？", text: $draft.obstacle) }
-                TextField("下次会改变哪一步？", text: $draft.reflection, axis: .vertical)
-                ForEach(Mission.Gain.allCases) { gain in
-                    Toggle(gain.rawValue, isOn: Binding(get: { draft.gains.contains(gain) }, set: {
-                        if $0 { draft.gains.insert(gain) } else { draft.gains.remove(gain) }
-                    }))
+            Section {
+                DisclosureGroup("任务详情（选填）", isExpanded: $details) {
+                    TextField("今天的下一步", text: $draft.next, axis: .vertical)
+                    TextField("怎样算通过 / 谁验收", text: $draft.acceptance, axis: .vertical)
+                    TextField("共同前提", text: $draft.assumption)
+                    if !draft.assumption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Toggle("已核实前提", isOn: $draft.verified)
+                    }
+                    Toggle("设截止日", isOn: Binding(get: { draft.deadline != nil },
+                                                       set: { draft.deadline = $0 ? Date() : nil }))
+                    if let deadline = draft.deadline {
+                        DatePicker("截止日", selection: Binding(get: { draft.deadline ?? deadline },
+                                                                 set: { draft.deadline = $0 }), displayedComponents: .date)
+                        Stepper("发现与补救 \(draft.recoveryDays) 天", value: $draft.recoveryDays, in: 0...365)
+                    }
+                    Picker("状态", selection: $draft.status) {
+                        ForEach(Mission.Status.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    if draft.status == .blocked { TextField("卡在哪一步？", text: $draft.obstacle) }
+                    TextField("下次会改变哪一步？", text: $draft.reflection, axis: .vertical)
                 }
             }
         }
-        .navigationTitle("主线")
+        .navigationTitle(isNew ? "新任务" : "编辑主线")
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("保存", action: save).disabled(!valid)
-            }
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
+            ToolbarItem(placement: .confirmationAction) { Button("保存", action: save).disabled(!valid || busy) }
         }
+        .sheet(isPresented: $settings) { NavigationStack { OpenRouterSettings() } }
+        .interactiveDismissDisabled(busy)
         .onChange(of: draft.assumption) { _, _ in draft.verified = false }
     }
 
@@ -236,6 +265,22 @@ struct MissionEditor: View {
         !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         (draft.status != .passed || !draft.acceptance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) &&
         (draft.status != .blocked || !draft.obstacle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    @MainActor private func organizeAndSave() async {
+        guard !busy else { return }
+        busy = true
+        error = ""
+        defer { busy = false }
+        do {
+            let result = try await OpenRouterClient.organize(draft.title)
+            draft.title = result.title
+            draft.next = result.next
+            draft.acceptance = result.acceptance
+            draft.assumption = result.assumption
+            draft.verified = false
+            save()
+        } catch { self.error = error.localizedDescription }
     }
 
     private func save() {

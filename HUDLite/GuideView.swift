@@ -187,71 +187,43 @@ struct StarterQuestView: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage("starter.answers") private var saved = ""
-    @AppStorage("starter.step") private var savedStep = 0
     @AppStorage("starter.complete") private var complete = false
     @State private var answers = Array(repeating: "", count: 8)
+    @State private var details = false
     @State private var loaded = false
 
-    private let titles = ["选山", "倒推", "算倒计时", "划红线", "发一个试探"]
-    private let descriptions = [
-        "想象十年后的自己。写一句你真正想打出的结局。",
-        "从结局往回走，分别选出今年、本月和本周的一件事。",
-        "找出最近的截止日，估算发现问题和补救需要多久。余量为负就优先处理。",
-        "写下三件不愿拿健康、信用或财务安全去交换的事。",
-        "选一个本周能完成的小试探，写清投入上限和停手条件。"
-    ]
-    private var fields: [[(Int, String)]] {
-        [[(0, "十年后的结局")], [(1, "今年"), (2, "本月"), (3, "本周")],
-         [(4, "截止日、补救时间与余量")], [(5, "三条红线")], [(6, "最小行动"), (7, "投入上限与停手条件")]]
-    }
-    private var step: Int { min(max(savedStep, 0), 4) }
-    private var valid: Bool {
-        fields[step].allSatisfy { !answers[$0.0].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    }
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("NEW PLAYER  /  QUEST 01").font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .tracking(1.3).foregroundStyle(ExpeditionStyle.mint)
-                HStack(spacing: 5) {
-                    ForEach(0..<5) { i in
-                        Capsule().fill(i <= step ? ExpeditionStyle.mint : ExpeditionStyle.line).frame(height: 5)
-                    }
+        Form {
+            Section("从一句话开始") {
+                Text("你最想实现什么？写下来就可以开始，其他规划都可以以后补。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextField("我的目标", text: $answers[0], axis: .vertical)
+                TextField("今天能做的一步（选填）", text: $answers[6], axis: .vertical)
+            }
+            Section {
+                DisclosureGroup("更多规划（选填）", isExpanded: $details) {
+                    TextField("今年", text: $answers[1], axis: .vertical)
+                    TextField("本月", text: $answers[2], axis: .vertical)
+                    TextField("本周", text: $answers[3], axis: .vertical)
+                    TextField("截止日与时间余量", text: $answers[4], axis: .vertical)
+                    TextField("不碰的红线", text: $answers[5], axis: .vertical)
+                    TextField("试探上限与停手条件", text: $answers[7], axis: .vertical)
                 }
-                Text("\(step + 1) / 5  ·  \(titles[step])").font(.title.bold()).foregroundStyle(ExpeditionStyle.ink)
-                Text(descriptions[step]).font(.body).foregroundStyle(ExpeditionStyle.muted).lineSpacing(4)
-                ForEach(fields[step], id: \.0) { field in
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(field.1).font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.ink)
-                        TextField(field.1, text: $answers[field.0], axis: .vertical)
-                            .lineLimit(2...5).padding(14).expeditionPanel()
+            }
+            Section {
+                Button(store.current == nil ? "保存并设为主线" : "保存规划") {
+                    if store.current == nil {
+                        let title = answers[3].isEmpty ? answers[0] : answers[3]
+                        let mission = Mission(title: title, next: answers[6],
+                                              acceptance: "", assumption: "")
+                        guard store.save(mission) else { return }
                     }
-                }
-                HStack {
-                    if step > 0 {
-                        Button("上一步") { savedStep = step - 1 }.tint(ExpeditionStyle.muted)
-                    }
-                    Spacer()
-                    Button(step == 4 ? (store.current == nil ? "完成并设为主线" : "完成新手任务") : "保存并继续") {
-                        if step < 4 { savedStep = step + 1 }
-                        else {
-                            if store.current == nil {
-                                let mission = Mission(title: answers[3], next: answers[6] + "\n停手条件 · " + answers[7], acceptance: "完成试探并记录观察结果")
-                                guard store.save(mission) else { return }
-                            }
-                            complete = true
-                            dismiss()
-                        }
-                    }
-                    .buttonStyle(.borderedProminent).tint(ExpeditionStyle.mint).foregroundStyle(ExpeditionStyle.background)
-                    .disabled(!valid)
-                }
-
-            }.padding(20)
+                    complete = true
+                    dismiss()
+                }.disabled(answers[0].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
         }
-        .background(ExpeditionStyle.background)
-        .navigationTitle("新手任务").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("新手任务")
         .toolbar { Button("关闭") { dismiss() } }
         .onAppear {
             guard !loaded else { return }

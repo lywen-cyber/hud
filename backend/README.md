@@ -4,14 +4,14 @@
 
 ## 两种运行方式
 
-- OpenAI 使用 Responses API 生成结构化汇报。需要自己的 API 密钥和可用模型，调用可能计费。模型只分析提交的文本，不会自动打开链接。
+- 默认使用 OpenRouter 的 GPT-4o 生成结构化汇报。也可配置 OpenAI 直连。需要自己的 API 密钥，调用可能计费。模型只分析提交的文本，不会自动打开链接。
 - Muse 文件桥将每次请求写入共享目录，等待 Muse 或你配置的运行器返回结果。需要另行配置能访问该目录的 Muse 运行器。此项目没有 Muse 官方直连凭据，也不会自动启动 Muse。
 
 ## 启动
 
 使用 Python 3.10 或更新版本。服务默认监听本机 127.0.0.1:8765。
 
-设置环境变量 OUCHEF_SERVICE_TOKEN（至少 32 个随机字符）。OpenAI 模式另设 OPENAI_API_KEY 和 OPENAI_MODEL，然后运行
+设置环境变量 OUCHEF_SERVICE_TOKEN（至少 32 个随机字符）和 OPENROUTER_API_KEY，然后运行
 
 ```sh
 python3 backend/server.py
@@ -34,3 +34,9 @@ python3 -m unittest discover -s backend -v
 ```
 
 测试使用本地模拟模型和 Muse 文件响应，不消耗 API 额度。真实模型调用和手机连接需要配置后验证。
+
+## OpenRouter 默认配置
+
+默认模型为 `openai/gpt-4o`，服务使用 `OPENROUTER_API_KEY` 和 `OUCHEF_SERVICE_TOKEN`。可用 `OPENROUTER_MODEL` 覆盖模型。设置 `OUCHEF_PROVIDER=openai` 可切换回 OpenAI 直连，设置 `OUCHEF_PROVIDER=muse` 使用文件桥。
+
+App 也支持个人 OpenRouter 密钥。进入今日页的 Muse → GPT-4o 密钥设置，密钥保存在设备钥匙串。创建主线时点击「GPT-4o 整理并保存」会发送该任务文字至 OpenRouter，可能产生费用。服务端密钥和手机上的个人密钥相互独立。

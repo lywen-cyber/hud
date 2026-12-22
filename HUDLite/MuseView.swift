@@ -82,6 +82,11 @@ struct MuseView: View {
 
     var body: some View {
         Form {
+            Section("OpenRouter") {
+                NavigationLink { OpenRouterSettings() } label: {
+                    Label("GPT-4o 密钥设置", systemImage: "key")
+                }
+            }
             Section("AI 后台") {
                 NavigationLink {
                     BackendView()

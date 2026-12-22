@@ -1,4 +1,5 @@
 import json
+import io
 import os
 import time
 from unittest.mock import patch
@@ -11,7 +12,7 @@ import uuid
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from server import Jobs, handler_for, muse_report
+from server import Jobs, handler_for, muse_report, openrouter_report
 
 
 def request():
@@ -45,6 +46,18 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(self.jobs.run_one())
         self.assertFalse(self.jobs.stop(job["id"])["enabled"])
         self.assertFalse(self.jobs.run_one())
+
+    def test_openrouter_request(self):
+        data = request()
+        output = {"status": "completed", "output": [{"type": "message", "content": [
+            {"type": "output_text", "text": json.dumps({"summary": "汇报", "next": None, "obstacle": None})}]}]}
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-only"}, clear=True):
+            with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(output).encode())) as call:
+                result = openrouter_report(data)
+        sent = call.call_args.args[0]
+        self.assertEqual(sent.full_url, "https://openrouter.ai/api/v1/responses")
+        self.assertEqual(json.loads(sent.data)["model"], "openai/gpt-4o")
+        self.assertEqual(result["requestID"], data["requestID"])
 
     def test_sync_preserves_schedule(self):
         data = request()
