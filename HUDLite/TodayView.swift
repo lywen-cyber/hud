@@ -11,7 +11,7 @@ struct TodayView: View {
     private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     enum Panel: String, Identifiable {
-        case mission, history, check, finance, crew, tip, muse, starter
+        case mission, history, check, finance, crew, tip, muse, starter, appearance
         var id: String { rawValue }
     }
 
@@ -27,6 +27,12 @@ struct TodayView: View {
                             .foregroundStyle(ExpeditionStyle.ink)
                     }
                     Spacer()
+                    Button { sheet = .appearance } label: {
+                        Image(systemName: "circle.lefthalf.filled").font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                            .foregroundStyle(ExpeditionStyle.muted)
+                            .background(ExpeditionStyle.panel, in: Circle())
+                    }.accessibilityLabel("切换主题")
                     Button { sheet = .muse } label: {
                         Image(systemName: "sparkles").font(.system(size: 18, weight: .semibold))
                             .frame(width: 44, height: 44)
@@ -89,6 +95,7 @@ struct TodayView: View {
                 case .tip: TipView(day: today)
                 case .muse: MuseView()
                 case .starter: StarterQuestView()
+                case .appearance: AppearanceView()
                 }
             }
         }
@@ -97,9 +104,9 @@ struct TodayView: View {
     private var missionScene: some View {
         let mission = store.current
         return ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [Color(hex: "183A45"), Color(hex: "101D2C")], startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: [ExpeditionStyle.sceneTop, ExpeditionStyle.sceneBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
             ExpeditionArt().frame(height: 215).frame(maxHeight: .infinity, alignment: .bottom)
-            LinearGradient(colors: [Color(hex: "102631").opacity(0.95), Color(hex: "102631").opacity(0.55), .clear],
+            LinearGradient(colors: [ExpeditionStyle.sceneShade.opacity(0.95), ExpeditionStyle.sceneShade.opacity(0.55), .clear],
                            startPoint: .leading, endPoint: .trailing)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 7) {
@@ -107,10 +114,10 @@ struct TodayView: View {
                     Text("主线任务").tracking(1)
                 }.font(.system(size: 11, weight: .bold)).foregroundStyle(ExpeditionStyle.gold)
                 Text(mission?.title ?? "选择今天的主线")
-                    .font(.system(size: 25, weight: .bold)).foregroundStyle(.white)
+                    .font(.system(size: 25, weight: .bold)).foregroundStyle(ExpeditionStyle.sceneInk)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(mission?.next.isEmpty == false ? mission!.next : "确定目标与验收条件，开始推进。")
-                    .font(.subheadline).foregroundStyle(Color(hex: "C5D8DE"))
+                    .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
                     .lineLimit(3)
                 Spacer(minLength: 20)
                 Button { sheet = .mission } label: {
@@ -137,9 +144,9 @@ struct TodayView: View {
                     .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mint)
             }
             HStack(alignment: .top, spacing: 14) {
-                stat("生命", value: check?.health, color: Color(hex: "F28A97"))
+                stat("生命", value: check?.health, color: ExpeditionStyle.adaptive("A73B51", "F28A97"))
                 stat("体力", value: check?.energy, color: ExpeditionStyle.mint)
-                stat("精神", value: check?.focus, color: Color(hex: "8BB5F5"))
+                stat("精神", value: check?.focus, color: ExpeditionStyle.adaptive("285EA8", "8BB5F5"))
             }
         }.padding(17).expeditionPanel()
     }

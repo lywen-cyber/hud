@@ -1,13 +1,32 @@
 import SwiftUI
 
+import UIKit
+
 enum ExpeditionStyle {
-    static let background = Color(hex: "0B121B")
-    static let panel = Color(hex: "142230")
-    static let line = Color(hex: "26394A")
-    static let ink = Color(hex: "EAF2F4")
-    static let muted = Color(hex: "95AABB")
-    static let mint = Color(hex: "69E6BC")
-    static let gold = Color(hex: "F3C878")
+    static func adaptive(_ light: String, _ dark: String) -> Color {
+        func uiColor(_ hex: String) -> UIColor {
+            let n = UInt64(hex, radix: 16) ?? 0
+            return UIColor(red: CGFloat((n >> 16) & 255) / 255,
+                           green: CGFloat((n >> 8) & 255) / 255,
+                           blue: CGFloat(n & 255) / 255, alpha: 1)
+        }
+        return Color(uiColor: UIColor { traits in
+            uiColor(traits.userInterfaceStyle == .dark ? dark : light)
+        })
+    }
+
+    static let background = adaptive("F3F6F8", "0B121B")
+    static let panel = adaptive("FFFFFF", "142230")
+    static let line = adaptive("D8E2E8", "26394A")
+    static let ink = adaptive("182C38", "EAF2F4")
+    static let muted = adaptive("526878", "95AABB")
+    static let mint = adaptive("08785F", "69E6BC")
+    static let gold = adaptive("88570C", "F3C878")
+    static let sceneTop = adaptive("E0F3F1", "183A45")
+    static let sceneBottom = adaptive("CBE3EE", "101D2C")
+    static let sceneShade = adaptive("E0F3F1", "102631")
+    static let sceneInk = adaptive("183642", "FFFFFF")
+    static let sceneMuted = adaptive("395B68", "C5D8DE")
 }
 
 struct ExpeditionArt: View {
@@ -52,7 +71,11 @@ struct ExpeditionArt: View {
                 var shape = Path()
                 shape.addLines(pts)
                 shape.addLine(to: point(1,1)); shape.addLine(to: point(0,1)); shape.closeSubpath()
-                let base = Color(hex: ["173B45", "14303A", "102530"][j])
+                let base = [
+                    ExpeditionStyle.adaptive("B6D9DA", "173B45"),
+                    ExpeditionStyle.adaptive("A4CCD1", "14303A"),
+                    ExpeditionStyle.adaptive("91BBC5", "102530")
+                ][j]
                 context.fill(shape, with: .color(base))
                 line(pts, color: tint.opacity(0.58 - Double(j)*0.12))
                 for k in stride(from: 1, to: pts.count-1, by: 2) {
@@ -85,4 +108,45 @@ struct ExpeditionPanel: ViewModifier {
 
 extension View {
     func expeditionPanel() -> some View { modifier(ExpeditionPanel()) }
+}
+
+enum AppTheme: String, CaseIterable {
+    case light, dark
+
+    var scheme: ColorScheme { self == .light ? .light : .dark }
+    var title: String { self == .light ? "浅色" : "深色" }
+}
+
+struct AppearanceView: View {
+    @AppStorage("appearance.theme") private var theme = AppTheme.light
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Form {
+            Section("界面主题") {
+                Picker("主题", selection: $theme) {
+                    ForEach(AppTheme.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
+                }.pickerStyle(.segmented)
+                Text("选择后立即应用，并保存在这台设备上。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("预览") {
+                HStack(spacing: 12) {
+                    Image(systemName: "flag.fill").foregroundStyle(ExpeditionStyle.gold)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("今日主线").font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                        Text("任务与角色状态").font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                    }
+                    Spacer()
+                    Circle().fill(ExpeditionStyle.mint).frame(width: 18, height: 18)
+                }.padding(14).expeditionPanel()
+            }
+        }
+        .preferredColorScheme(theme.scheme)
+        .navigationTitle("外观")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("完成") { dismiss() } }
+    }
 }

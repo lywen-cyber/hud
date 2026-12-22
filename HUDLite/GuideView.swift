@@ -6,17 +6,17 @@ private struct ChapterDesign {
     let color: Color
 
     static let all: [ChapterDesign] = [
-        .init(name: "速通卡", icon: "bolt.fill", color: Color(hex: "F3C878")),
-        .init(name: "底层规则", icon: "globe.asia.australia.fill", color: Color(hex: "75CFD4")),
-        .init(name: "主线与红线", icon: "flag.fill", color: Color(hex: "F3C878")),
-        .init(name: "角色与背包", icon: "heart.fill", color: Color(hex: "F28A97")),
-        .init(name: "地图与视野", icon: "map.fill", color: Color(hex: "69E6BC")),
-        .init(name: "开团五问", icon: "scope", color: Color(hex: "8BB5F5")),
-        .init(name: "战斗判定", icon: "shield.lefthalf.filled", color: Color(hex: "E7A2C9")),
-        .init(name: "异常与循环", icon: "flame.fill", color: Color(hex: "F4A779")),
-        .init(name: "赛季结算", icon: "calendar", color: Color(hex: "B5A4F4")),
-        .init(name: "AI 时代", icon: "sparkles", color: Color(hex: "91C9F5")),
-        .init(name: "Masa 工具箱", icon: "shippingbox.fill", color: Color(hex: "D4B98D"))
+        .init(name: "速通卡", icon: "bolt.fill", color: ExpeditionStyle.adaptive("88570C", "F3C878")),
+        .init(name: "底层规则", icon: "globe.asia.australia.fill", color: ExpeditionStyle.adaptive("176B73", "75CFD4")),
+        .init(name: "主线与红线", icon: "flag.fill", color: ExpeditionStyle.adaptive("88570C", "F3C878")),
+        .init(name: "角色与背包", icon: "heart.fill", color: ExpeditionStyle.adaptive("A73B51", "F28A97")),
+        .init(name: "地图与视野", icon: "map.fill", color: ExpeditionStyle.adaptive("08785F", "69E6BC")),
+        .init(name: "开团五问", icon: "scope", color: ExpeditionStyle.adaptive("285EA8", "8BB5F5")),
+        .init(name: "战斗判定", icon: "shield.lefthalf.filled", color: ExpeditionStyle.adaptive("923E77", "E7A2C9")),
+        .init(name: "异常与循环", icon: "flame.fill", color: ExpeditionStyle.adaptive("994B18", "F4A779")),
+        .init(name: "赛季结算", icon: "calendar", color: ExpeditionStyle.adaptive("6246AE", "B5A4F4")),
+        .init(name: "AI 时代", icon: "sparkles", color: ExpeditionStyle.adaptive("26669B", "91C9F5")),
+        .init(name: "Masa 工具箱", icon: "shippingbox.fill", color: ExpeditionStyle.adaptive("795B2B", "D4B98D"))
     ]
 }
 
@@ -28,16 +28,16 @@ struct GuideView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     ZStack(alignment: .topLeading) {
-                        Color(hex: "15313D")
+                        ExpeditionStyle.sceneTop
                         ExpeditionArt()
-                        LinearGradient(colors: [Color(hex: "102631").opacity(0.95), .clear],
+                        LinearGradient(colors: [ExpeditionStyle.sceneShade.opacity(0.95), .clear],
                                        startPoint: .leading, endPoint: .trailing)
                         VStack(alignment: .leading, spacing: 7) {
                             Text("WORLD ATLAS  /  V6").font(.system(size: 10, weight: .bold, design: .monospaced))
                                 .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
-                            Text("生存地图").font(.system(size: 32, weight: .bold)).foregroundStyle(.white)
+                            Text("生存地图").font(.system(size: 32, weight: .bold)).foregroundStyle(ExpeditionStyle.sceneInk)
                             Text("你上线是为了体验这个世界。")
-                                .font(.subheadline).foregroundStyle(Color(hex: "C5D8DE"))
+                                .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
                         }.padding(20)
                     }
                     .frame(height: 175)
