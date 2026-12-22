@@ -1,8 +1,7 @@
-# HUD Lite iOS
+# Oucef
 
-HUD Lite is a personal life-system app: one active mission （主线）, character
-and fitness check-ins, a reserve-runway calculation, ideas that can become
-bounded trial missions, and optional AI reports. The app is local-first;
+Oucef is a personal life-system app: one active mission （主线）, character
+and fitness check-ins, a reserve-runway calculation, saved ideas, and optional AI reports. The app is local-first;
 nothing leaves the device unless you explicitly use one of the AI paths
 below.
 
@@ -36,33 +35,25 @@ an unread feed item or an unread mission/crew alert.
   - the **Oucef cool proud** will banner (tap to set the 0–5 will charge),
     the 生存 fitness grid （深蹲 / 推肩 / 俯卧撑 / 单臂划船 sets plus 5 分钟
     空击； tapping a cell records one more set, 打卡 opens the full editor),
-    行情 (BTC 永续 snapshot), 认知 (books you add and edit yourself), and a
-    简报与动态 preview;
+    and 认知 (books you add and edit yourself);
   - 保命垫 (reserve runway from available reserve ÷ monthly basic cost),
     任务日志 (mission history and review), a link into the survival guide,
     and 今日锦囊.
 
-  行情 and 简报与动态 are display surfaces for data already present in local
-  state. The current app code has no built-in market/feed sync writer, so a
-  fresh install shows them as unsynced; when both are empty they collapse
-  into one tappable row that opens the AI connection settings instead of
-  showing dead cards. Connecting an AI path below does not by itself populate
-  market or feed data.
+  Market and feed content is not shown anywhere in the current build: the
+  market and briefing blocks were removed because there is no sync source.
+  The feed data model is still kept in local state for future use.
 - **指南** — the in-app survival guide, with a quick-start card, a
   continue reading entry for the last-opened chapter, and tiles for the
   remaining entries. Chapters can be searched by title or body text;
   opening a chapter records it as read, read progress and the last chapter
   are remembered on-device, and each chapter ends with a next-chapter link.
   The starter quest （新手任务） is also reachable from here.
-- **灵感** — capture an idea in one input, edit or delete saved ideas, and
-  turn one into a bounded trial mission （试探任务） by writing the minimum
-  action, the input cap / stop condition, and what result to observe.
-  Converted ideas link back to the mission they created.
+- **灵感** — capture an idea in one input, edit or delete saved ideas.
+  Ideas stay as notes on this tab; they are not turned into trial missions.
 - **消息** — 今日派遣 (the next action implied by the current mission, or a
   direct 设定主线 / 设定下一条主线 entry when there is no active mission),
-  简报与动态 (briefing / X 动态 / 财经快讯 / CME 候选池 items already in local
-  state; tapping one marks it read and opens its detail, including body and
-  original link when present), and 待处理信号 (deadline-margin warnings,
+  and 待处理信号 (deadline-margin warnings,
   blocked missions, and crew tasks awaiting review; crew alerts open the
   crew list directly). When there are no alerts, the section says so instead
   of disappearing.
@@ -71,7 +62,7 @@ an unread feed item or an unread mission/crew alert.
 
 Narrative forms use **a single text input plus attention notes** — never one
 box per field. The mission editor (including its AI-organize preview), the
-starter quest, the trial-mission form, the crew-task editor, the idea
+starter quest, the crew-task editor, the idea
 editor, and 保命垫 (`12000 / 3000`) all work this way: write everything in
 one place, and labeled lines such as `目标：…` / `下一步：…` are parsed back
 into structured fields. Unlabeled text is kept, not dropped — the first line
@@ -172,8 +163,7 @@ link.
 - **Manual data** — wallet numbers, will charge, check-ins, fitness counts,
   cognition books, crew progress, and reserve/monthly-cost figures are all
   entered by hand; nothing real is baked in. Use one currency for both
-  保命垫 inputs. Market and feed content is only displayed if it already
-  exists in local state (see the note under 今日）.
+  保命垫 inputs.
 
 What leaves the device, per path:
 
@@ -193,7 +183,6 @@ What leaves the device, per path:
 - **Direct OpenRouter** — only the mission draft text you asked to organize,
   sent to OpenRouter with your personal key (`store: false`,
   `max_output_tokens: 700`). Calls may be billed to that key.
-- **Feed links** — open in the browser only when you tap 打开原文链接.
 
 ## Tests
 

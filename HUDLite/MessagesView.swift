@@ -3,8 +3,6 @@ import SwiftUI
 struct MessagesView: View {
     @EnvironmentObject private var store: HUDStore
     let openToday: () -> Void
-    @State private var showConnection = false
-    @State private var selectedFeed: FeedItem?
     @State private var crewMission: Mission?
     @State private var showNewMission = false
 
@@ -46,46 +44,6 @@ struct MessagesView: View {
                                 .contentShape(Capsule())
                         }
                     }.padding(16).expeditionPanel()
-                    // Restored HUD Lite feed: briefing / X / flash / CME (empty until synced)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("简报与动态").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
-                        if store.data.feed.isEmpty {
-                            Button { showConnection = true } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("暂无简报与动态")
-                                        Text("同步源未接入，连接 AI 服务也不会显示简报")
-                                            .font(.caption)
-                                    }
-                                    Spacer()
-                                    Text("查看连接设置").fontWeight(.bold)
-                                    Image(systemName: "chevron.right").font(.caption.bold())
-                                }
-                                .font(.subheadline)
-                                .foregroundStyle(ExpeditionStyle.muted)
-                                .padding(16)
-                                .expeditionPanel()
-                            }.buttonStyle(.plain)
-                        } else {
-                            ForEach(store.data.feed) { item in
-                                Button {
-                                    _ = store.update { data in
-                                        if let i = data.feed.firstIndex(where: { $0.id == item.id }) {
-                                            data.feed[i].unread = false
-                                        }
-                                    }
-                                    var read = item
-                                    read.unread = false
-                                    selectedFeed = read
-                                } label: {
-                                    FeedRow(item: item)
-                                        .padding(16)
-                                        .expeditionPanel()
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
                     Text("待处理信号").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
                     if alerts.isEmpty {
                         Text("暂无待处理信号")
@@ -122,12 +80,6 @@ struct MessagesView: View {
                 }.padding(18)
             }
         }
-        .sheet(isPresented: $showConnection) {
-            NavigationStack { MuseView() }
-        }
-        .sheet(item: $selectedFeed) { item in
-            NavigationStack { FeedDetailView(item: item) }
-        }
         .sheet(item: $crewMission) { mission in
             NavigationStack { CrewList(mission: mission) }
         }
@@ -156,71 +108,5 @@ struct MessagesView: View {
         }
         if mission.status == .blocked { return "当前卡点：\(mission.obstacle)。先选一个能验证它的小动作。" }
         return mission.next.isEmpty ? "选一个今天能完成的最小行动。" : mission.next
-    }
-}
-
-// MARK: - Feed detail (title / source / time / body / link)
-struct FeedDetailView: View {
-    let item: FeedItem
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
-
-    private var link: URL? {
-        guard let raw = item.link?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !raw.isEmpty,
-              let url = URL(string: raw),
-              url.scheme == "https" || url.scheme == "http",
-              url.host != nil
-        else { return nil }
-        return url
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 8) {
-                    feedSourceIcon(item.source, scheme: scheme)
-                    Text(item.source.rawValue)
-                        .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mint)
-                    Spacer()
-                    if !item.time.isEmpty {
-                        Text(item.time)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(ExpeditionStyle.muted)
-                    }
-                }
-                Text(item.title)
-                    .font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
-                    .textSelection(.enabled)
-                if let body = item.body?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !body.isEmpty {
-                    Text(body)
-                        .font(.body).lineSpacing(5)
-                        .foregroundStyle(ExpeditionStyle.ink)
-                        .textSelection(.enabled)
-                } else {
-                    Text("这条动态只有标题，没有正文。")
-                        .font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
-                }
-                if let link {
-                    Link(destination: link) {
-                        Label("打开原文链接", systemImage: "arrow.up.right.square")
-                            .font(.subheadline.bold())
-                            .foregroundStyle(ExpeditionStyle.mint)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    Text(link.absoluteString)
-                        .font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                        .textSelection(.enabled)
-                }
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .background(ExpeditionStyle.background)
-        .navigationTitle("动态详情")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("关闭") { dismiss() } }
     }
 }
