@@ -9,7 +9,7 @@ struct TodayView: View {
     @State private var today = Date()
     @State private var sheet: Panel?
     @AppStorage("starter.complete") private var starterComplete = false
-    private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+    private let timer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
     enum Panel: String, Identifiable {
         case mission, newMission, history, check, fitness, finance, crew, tip, muse, starter, wallet, book, appearance
@@ -84,7 +84,7 @@ struct TodayView: View {
                 Button { sheet = .tip } label: {
                     Label("今日锦囊", systemImage: "lightbulb.fill").font(.subheadline.weight(.semibold))
                         .foregroundStyle(ExpeditionStyle.gold)
-                        .frame(minHeight: 44)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
             }.padding(18)
@@ -147,48 +147,63 @@ struct TodayView: View {
                     .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
                     .lineLimit(3)
                 Spacer(minLength: 20)
-                HStack(spacing: 12) {
-                    Button {
-                        sheet = mission?.finishedAt != nil ? .newMission : .mission
-                    } label: {
-                        Label(mission == nil ? "设定主线"
-                              : mission?.finishedAt != nil ? "设定下一条主线"
-                              : "查看 / 编辑", systemImage: "arrow.right")
-                            .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 44)
-                            .background(ExpeditionStyle.mint, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    if let mission {
-                        Button { sheet = .crew } label: {
-                            Label(crewLabel(for: mission), systemImage: "person.2.fill")
-                                .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
-                                .padding(.horizontal, 14).padding(.vertical, 11)
-                                .background(ExpeditionStyle.panel.opacity(0.35), in: Capsule())
-                        }
-                        .accessibilityLabel("协战任务")
-                    }
-                    if let mission, mission.finishedAt == nil {
-                        Button("收尾") {
-                            var finished = mission
-                            finished.status = .closed
-                            finished.finishedAt = Date()
-                            // Finishing keeps it selected so the card can
-                            // offer 设定下一条主线 right away.
-                            _ = store.save(finished, select: true)
-                        }
-                        .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
+                // Three actions side by side when they fit, stacked
+                // at large Dynamic Type / narrow widths.
+                ViewThatFits(in: .horizontal) {
+                    missionActions(mission: mission, vertical: false)
+                    missionActions(mission: mission, vertical: true)
                 }
             }.padding(19)
         }
         .frame(minHeight: 225)
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .overlay(RoundedRectangle(cornerRadius: 24).stroke(ExpeditionStyle.line, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func missionActions(mission: Mission?, vertical: Bool) -> some View {
+        let layout = vertical
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            Button {
+                sheet = mission?.finishedAt != nil ? .newMission : .mission
+            } label: {
+                Label(mission == nil ? "设定主线"
+                      : mission?.finishedAt != nil ? "设定下一条主线"
+                      : "查看 / 编辑", systemImage: "arrow.right")
+                    .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .background(ExpeditionStyle.mint, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            if let mission {
+                Button { sheet = .crew } label: {
+                    Label(crewLabel(for: mission), systemImage: "person.2.fill")
+                        .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(ExpeditionStyle.panel.opacity(0.35), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .accessibilityLabel("协战任务")
+            }
+            if let mission, mission.finishedAt == nil {
+                Button("收尾") {
+                    var finished = mission
+                    finished.status = .closed
+                    finished.finishedAt = Date()
+                    // Finishing keeps it selected so the card can
+                    // offer 设定下一条主线 right away.
+                    _ = store.save(finished, select: true)
+                }
+                .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+        }
     }
 
     private func crewLabel(for mission: Mission) -> String {
@@ -227,7 +242,7 @@ struct TodayView: View {
             }
             HStack(spacing: 3) {
                 ForEach(0..<5) { i in
-                    Capsule().fill(i < (value ?? 0) ? color : ExpeditionStyle.line).frame(height: 5)
+                    Capsule().fill(i < (value ?? 0) ? color : ExpeditionStyle.muted.opacity(0.35)).frame(height: 5)
                 }
             }
         }.frame(maxWidth: .infinity)
@@ -243,7 +258,9 @@ struct TodayView: View {
                 Image(systemName: icon).font(.title2).foregroundStyle(color)
                 Text(title).font(.headline).foregroundStyle(ExpeditionStyle.ink)
                 Text(detail).font(.caption).foregroundStyle(ExpeditionStyle.muted)
-            }.padding(15).expeditionPanel()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(15).expeditionPanel()
         }.buttonStyle(.plain)
     }
 
@@ -256,6 +273,7 @@ struct TodayView: View {
 struct MissionEditor: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State var draft: Mission
     @State private var text: String
     @State private var settings = false
@@ -304,7 +322,7 @@ struct MissionEditor: View {
                     Text("AI（openai/gpt-4o-mini）会整理下一步和验收条件，结果先预览确认，不会覆盖你已填的内容。也可以直接保存。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
+                if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(scheme == .dark ? Color.red : Color(hex: "B42318")) }
             }
             } else {
                 Section("原文") {
@@ -319,7 +337,7 @@ struct MissionEditor: View {
                         .accessibilityHint("注意目标、下一步、验收和共同前提")
                     Text("可以先改再采用。AI 留空的项不会覆盖你已填的内容；放弃预览则保留原文。")
                         .font(.footnote).foregroundStyle(.secondary)
-                    if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
+                    if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(scheme == .dark ? Color.red : Color(hex: "B42318")) }
                     Button("采用预览并保存") { adoptPreview() }.disabled(busy)
                     Button("放弃预览", role: .destructive) { previewText = nil }
                         .disabled(busy)
@@ -327,7 +345,7 @@ struct MissionEditor: View {
             }
             Section("状态与截止") {
                 if let invalidReason {
-                    Text(invalidReason).font(.footnote).foregroundStyle(.orange)
+                    Text(invalidReason).font(.footnote).foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
                 }
                 Picker("状态", selection: $draft.status) {
                     ForEach(Mission.Status.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -503,6 +521,10 @@ struct MissionHistory: View {
                 }
             }
             Section("任务") {
+                if store.data.missions.isEmpty {
+                    Text("还没有任务记录，设定第一条主线后会出现在这里。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
                 ForEach(store.data.missions) { mission in
                     NavigationLink {
                         MissionEditor(draft: mission, isNew: false)
@@ -510,7 +532,9 @@ struct MissionHistory: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(mission.title)
                             Text(mission.status.rawValue).font(.caption).foregroundStyle(.secondary)
-                            if !mission.reflection.isEmpty { Text(mission.reflection).font(.subheadline) }
+                            if !mission.reflection.isEmpty {
+                                Text(mission.reflection).font(.subheadline).lineLimit(2)
+                            }
                         }
                     }
                     .swipeActions {
@@ -545,7 +569,7 @@ private struct CheckEditor: View {
                     ForEach(DailyCheck.Plan.allCases) { Text($0.rawValue).tag($0) }
                 }
                 if draft.plan == .training {
-                    ForEach(["深蹲", "推肩", "俯卧撑", "单臂划船", "空击"], id: \.self) { name in
+                    ForEach(["深蹲", "推肩", "俯卧撑", "单臂划船"], id: \.self) { name in
                         let binding = Binding(get: { draft.exerciseCounts?[name] ?? 0 }, set: { count in
                             var counts = draft.exerciseCounts ?? [:]
                             counts[name] = count
@@ -553,6 +577,17 @@ private struct CheckEditor: View {
                         })
                         Stepper("\(name) \(binding.wrappedValue) 组", value: binding, in: 0...5)
                     }
+                    // 空击 is binary on the board (done / not done,
+                    // 5 minutes), so the editor caps it at 1 to match.
+                    let shadowBinding = Binding(
+                        get: { min(draft.exerciseCounts?["空击"] ?? 0, 1) },
+                        set: { count in
+                            var counts = draft.exerciseCounts ?? [:]
+                            counts["空击"] = count
+                            draft.exerciseCounts = counts
+                        })
+                    Stepper("空击 5 分钟（\(shadowBinding.wrappedValue > 0 ? "已完成" : "未完成")）",
+                            value: shadowBinding, in: 0...1)
                 }
                 TextField("今天做了什么？", text: $draft.training, axis: .vertical)
             }
@@ -583,6 +618,7 @@ private struct CheckEditor: View {
 private struct FinanceEditor: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var text: String
 
     init(reserve: Double, cost: Double) {
@@ -606,6 +642,13 @@ private struct FinanceEditor: View {
                     .keyboardType(.numbersAndPunctuation)
                     .accessibilityLabel("可用储备除以每月基本开销")
                     .accessibilityHint("格式：储备斜杠月开销，例如 12000 斜杠 3000")
+                if amounts == nil,
+                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Label("格式应为：可用储备 / 每月基本开销，例如 12000 / 3000",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
+                }
             }
             if let amounts, amounts.cost > 0 {
                 LabeledContent("保命垫", value: (amounts.reserve / amounts.cost)
@@ -635,6 +678,10 @@ struct CrewList: View {
     var body: some View {
         List {
             Section {
+                if store.data.crew.filter({ $0.missionID == mission.id }).isEmpty {
+                    Text("还没有协战任务，点下方添加。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
                 ForEach(store.data.crew.filter { $0.missionID == mission.id }) { item in
                     NavigationLink {
                         CrewEditor(draft: item)
@@ -658,6 +705,7 @@ struct CrewList: View {
 private struct CrewEditor: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State var draft: CrewTask
     @State private var text: String
 
@@ -711,10 +759,24 @@ private struct CrewEditor: View {
                     ForEach(CrewTask.State.allCases) { Text($0.rawValue).tag($0) }
                 }
                 if let link { Link("打开成果", destination: link) }
+                if fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("第一行要写子任务标题。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if !fields.reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                          link == nil {
+                    Label("成果链接需以 https:// 开头，或删掉链接一行再保存。",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
+                }
             }
         }
         .navigationTitle("协战任务")
         .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { dismiss() }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
                     draft.title = fields.title
@@ -738,13 +800,14 @@ private struct TipView: View {
     @Environment(\.dismiss) private var dismiss
     let day: Date
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("当前锦囊", systemImage: "sparkles").font(.headline)
-            Text(store.tip(on: day)).font(.title3)
-            Spacer()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("当前锦囊", systemImage: "sparkles").font(.headline)
+                Text(store.tip(on: day)).font(.title3)
+            }
+            .padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(24).frame(maxWidth: .infinity, alignment: .leading)
         .toolbar { Button("关闭") { dismiss() } }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 }

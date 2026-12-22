@@ -29,13 +29,25 @@ struct InspirationView: View {
                     Text("先记下想法，转为试探任务时一次写清最小行动、投入上限和观察信号。")
                         .font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
                     TextField("记一个灵感", text: $text, axis: .vertical)
+                        .lineLimit(1...6)
                         .padding(12).background(ExpeditionStyle.background, in: RoundedRectangle(cornerRadius: 12))
-                    Button("保存灵感") {
+                    Button {
                         let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         if store.update({ $0.ideas.insert(Idea(text: note), at: 0) }) { text = "" }
+                    } label: {
+                        // Custom label: borderedProminent puts white text
+                        // on mint, unreadable against dark-mode mint.
+                        Text("保存灵感")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(ExpeditionStyle.background)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 44)
+                            .background(ExpeditionStyle.mint, in: Capsule())
+                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.borderedProminent).tint(ExpeditionStyle.mint)
+                    .buttonStyle(.plain)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
                 }.padding(18).expeditionPanel()
                 if store.data.ideas.isEmpty {
                     Text("试探灵感").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
@@ -53,31 +65,49 @@ struct InspirationView: View {
                 ForEach(store.data.ideas) { idea in
                     VStack(alignment: .leading, spacing: 10) {
                         Text(idea.text).font(.body).foregroundStyle(ExpeditionStyle.ink)
-                        HStack(spacing: 16) {
+                        HStack(spacing: 8) {
                             if idea.trialID == nil {
                                 Button("转为试探任务") { selected = idea }
-                                    .tint(ExpeditionStyle.mint)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(ExpeditionStyle.mint)
+                                    .padding(.horizontal, 8)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                             } else if let mission = store.data.missions.first(
                                         where: { $0.id == idea.trialID }) {
                                 Button { openingMission = mission } label: {
                                     Label("已转为任务 · 查看", systemImage: "checkmark.circle")
                                 }
                                 .font(.caption).foregroundStyle(ExpeditionStyle.mint)
+                                .padding(.horizontal, 8)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             } else {
                                 Label("已转为任务（不在任务日志中）",
                                       systemImage: "checkmark.circle")
                                     .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                                    .frame(minHeight: 44)
                             }
                             Spacer()
                             Button("编辑") { editing = idea }
                                 .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                                .padding(.horizontal, 8)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            // Extra gap so 删除 is not fat-fingered
+                            // when aiming for 编辑.
                             Button("删除", role: .destructive) { deleting = idea }
                                 .font(.caption)
+                                .padding(.horizontal, 8)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                                .padding(.leading, 12)
                         }
                     }.padding(16).expeditionPanel()
                 }
             }.padding(18)
         }
+        .scrollDismissesKeyboard(.interactively)
         .sheet(item: $selected) { idea in
             NavigationStack { TrialEditor(idea: idea) }
         }

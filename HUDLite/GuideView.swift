@@ -26,6 +26,7 @@ struct GuideView: View {
     @AppStorage("guide.readChapters") private var readRaw = ""
     @AppStorage("guide.lastChapter") private var lastChapter = -1
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
 
     private var readSet: Set<Int> {
         Set(readRaw.split(separator: ",").compactMap { Int($0) })
@@ -65,8 +66,9 @@ struct GuideView: View {
                             Text("你上线是为了体验这个世界。")
                                 .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
                         }.padding(20)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(height: 175)
+                    .frame(minHeight: 175)
                     .clipShape(RoundedRectangle(cornerRadius: 24))
 
                     searchField
@@ -114,7 +116,7 @@ struct GuideView: View {
                                                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
                                             Text(chapters[index].title)
                                                 .font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                                                .lineLimit(1)
+                                                .lineLimit(2)
                                         }
                                         Spacer()
                                         if readSet.contains(index) {
@@ -134,6 +136,7 @@ struct GuideView: View {
                     }
                 }.padding(18)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(ExpeditionStyle.background)
             .toolbar(.hidden, for: .navigationBar)
         }
@@ -143,6 +146,7 @@ struct GuideView: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(ExpeditionStyle.muted)
             TextField("搜索章节标题或正文", text: $query)
+                .focused($searchFocused)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -161,6 +165,8 @@ struct GuideView: View {
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
         .expeditionPanel()
+        .contentShape(Rectangle())
+        .onTapGesture { searchFocused = true }
     }
 
     private var quickCard: some View {
@@ -180,27 +186,42 @@ struct GuideView: View {
                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             Text("看通关条件 → 算倒计时 → 锁定卡点 → 分工开团 → 战后复盘")
                 .font(.subheadline).lineSpacing(4).foregroundStyle(ExpeditionStyle.muted)
-            HStack(spacing: 18) {
-                NavigationLink {
-                    StarterQuestView()
-                } label: {
-                    Label(starterComplete ? "新手任务 · 已完成" : "新手任务",
-                          systemImage: starterComplete ? "checkmark.circle.fill" : "flag.fill").font(.subheadline.bold())
-                        .foregroundStyle(ExpeditionStyle.mint)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) {
+                    starterLink
+                    Spacer()
+                    quickReadLink
                 }
-                Spacer()
-                NavigationLink {
-                    GuideChapterView(chapter: chapters[0], design: ChapterDesign.all[0], index: 0)
-                } label: {
-                    Label("阅读速通卡", systemImage: "arrow.right").font(.subheadline.bold())
-                        .foregroundStyle(ExpeditionStyle.gold)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 4) {
+                    starterLink
+                    quickReadLink
                 }
             }
         }.padding(18).expeditionPanel()
+    }
+
+    private var starterLink: some View {
+        NavigationLink {
+            StarterQuestView()
+        } label: {
+            Label(starterComplete ? "新手任务 · 已完成" : "新手任务",
+                  systemImage: starterComplete ? "checkmark.circle.fill" : "flag.fill")
+                .font(.subheadline.bold())
+                .foregroundStyle(ExpeditionStyle.mint)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+    }
+
+    private var quickReadLink: some View {
+        NavigationLink {
+            GuideChapterView(chapter: chapters[0], design: ChapterDesign.all[0], index: 0)
+        } label: {
+            Label("阅读速通卡", systemImage: "arrow.right").font(.subheadline.bold())
+                .foregroundStyle(ExpeditionStyle.gold)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
     }
 
     private var resumeCard: some View {
@@ -257,7 +278,7 @@ private struct ChapterTile: View {
                 Text(design.name).font(.headline).foregroundStyle(ExpeditionStyle.ink)
             }.padding(15)
         }
-        .frame(height: 124)
+        .frame(minHeight: 124)
         .clipShape(RoundedRectangle(cornerRadius: 19))
         .overlay(RoundedRectangle(cornerRadius: 19).stroke(design.color.opacity(0.25), lineWidth: 1))
         .accessibilityElement(children: .ignore)
@@ -330,7 +351,7 @@ private struct GuideChapterView: View {
             }.padding(20)
         }
         .background(ExpeditionStyle.background)
-        .navigationTitle(chapter.title)
+        .navigationTitle(design.name)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             // Opening a chapter counts it as read and makes it the
@@ -411,7 +432,7 @@ struct StarterQuestView: View {
             }
         }
         .navigationTitle("新手任务")
-        .toolbar { Button("关闭") { dismiss() } }
+        .toolbar { Button("完成") { dismiss() } }
         .onAppear {
             guard !loaded else { return }
             if !savedText.isEmpty {

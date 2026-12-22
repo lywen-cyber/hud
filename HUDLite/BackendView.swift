@@ -161,6 +161,7 @@ private struct ServiceClient {
 struct BackendView: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
     @AppStorage("service.address") private var address = ""
     @State private var draftAddress = ""
     @State private var token = ""
@@ -173,7 +174,38 @@ struct BackendView: View {
     @State private var confirmAbandon = false
     @State private var showNewMission = false
     @State private var confirmDelete = false
+    @State private var confirmStop = false
     @State private var configuredJobID: UUID?
+    @State private var loadedConnection = false
+
+    // System red/orange are too pale on light grouped backgrounds at
+    // footnote size; use darker adaptive variants in light mode.
+    private var errorColor: Color {
+        scheme == .dark ? .red : Color(hex: "B42318")
+    }
+    private var warningColor: Color {
+        scheme == .dark ? .orange : Color(hex: "9A5B00")
+    }
+
+    /// Long values wrap under their label instead of truncating in a
+    /// LabeledContent row.
+    private func longValue(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var submitDisabledReason: String? {
+        if busy { return nil }
+        if active { return "已有任务在跟踪中，先停止或放弃跟踪再提交。" }
+        if address.isEmpty { return "先在上方保存服务连接。" }
+        if note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "先写一句希望 AI 分析什么。"
+        }
+        if note.count > 3000 { return "分析说明超过 3000 字，请删减。" }
+        return nil
+    }
 
     private var active: Bool {
         guard let request = store.data.backendRequest else { return false }
@@ -189,30 +221,57 @@ struct BackendView: View {
                 TextField("HTTPS 服务地址", text: $draftAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .accessibilityLabel("HTTPS 服务地址")
                 SecureField("服务访问令牌", text: $token)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textContentType(.password)
+                    .accessibilityLabel("服务访问令牌")
                 HStack {
-                    Button("测试连接") { Task { await testConnection() } }.buttonStyle(.borderless).disabled(busy)
+                    Button("测试连接") { Task { await testConnection() } }
+                        .buttonStyle(.borderless).disabled(busy)
+                        .frame(minHeight: 44).contentShape(Rectangle())
                     Spacer()
-                    Button("保存连接") { saveConnection() }.buttonStyle(.borderless).disabled(busy || active)
+                    Button("保存连接") { saveConnection() }
+                        .buttonStyle(.borderless).disabled(busy || active)
+                        .frame(minHeight: 44).contentShape(Rectangle())
                 }
                 if active {
                     Text("有任务在跟踪中：可以先改地址/令牌并测试连接，但保存新连接前要先在下方放弃本机跟踪，避免跟踪被新服务误清。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            // Feedback sits right under the connection controls that
+            // produce it, not at the bottom of the form.
+            if !message.isEmpty {
+                Section { Text(message).font(.footnote) }
+            }
             Section("提交主线") {
                 if let mission = store.current, mission.finishedAt == nil {
-                    LabeledContent("主线", value: mission.title)
+                    longValue("主线", mission.title)
                     TextField("希望 AI 分析什么", text: $note, axis: .vertical)
+                        .lineLimit(1...6)
+                    Text("\(note.count)/3000")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(note.count > 3000 ? errorColor : .secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .accessibilityLabel("已输入 \(note.count) 字，上限 3000 字")
                     Toggle("定期生成汇报", isOn: $recurring)
                     if recurring {
                         Stepper("每 \(intervalHours) 小时", value: $intervalHours, in: 1...168)
                         Text("服务将定期调用模型，可能产生费用。每次使用提交时的主线快照。")
                             .font(.footnote)
+                        if store.data.backendRequest != nil {
+                            Text("改动在点「同步当前主线到下次运行」后生效。")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                     Button("发送并生成汇报") { Task { await submit(mission) } }
                         .disabled(active || busy || address.isEmpty || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || note.count > 3000)
+                    if let submitDisabledReason {
+                        Text(submitDisabledReason)
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     Text("提交会将主线、进展和协战链接发送给已配置的服务及模型。")
                         .font(.footnote)
                 } else {
@@ -231,11 +290,14 @@ struct BackendView: View {
                         if job.enabled, let next = job.nextRunAt {
                             LabeledContent("下次运行", value: Date(timeIntervalSince1970: next).formatted())
                         }
-                        if let error = job.error { Text(error).foregroundStyle(.red) }
+                        if let error = job.error {
+                            Label(error, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(errorColor)
+                        }
                         if let result = job.result {
                             if job.resultStale == true || job.state == "failed" {
                                 Label(oldSnapshotLabel(result), systemImage: "clock.arrow.circlepath")
-                                    .font(.footnote).foregroundStyle(.orange)
+                                    .font(.footnote).foregroundStyle(warningColor)
                             } else if let done = result.completedAt {
                                 Text("汇报时间 " + Date(timeIntervalSince1970: done).formatted())
                                     .font(.footnote).foregroundStyle(.secondary)
@@ -243,11 +305,11 @@ struct BackendView: View {
                             Text(result.summary).textSelection(.enabled)
                             if let next = result.next,
                                !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                LabeledContent("建议下一步", value: next)
+                                longValue("建议下一步", next)
                             }
                             if let obstacle = result.obstacle,
                                !obstacle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                LabeledContent("卡点", value: obstacle)
+                                longValue("卡点", obstacle)
                             }
                             if store.data.museAppliedIDs?.contains(result.responseID) != true,
                                result.hasAdoptableSuggestion {
@@ -272,7 +334,7 @@ struct BackendView: View {
                     }
                     Button("刷新汇报") { Task { await refresh() } }.disabled(busy)
                     if active {
-                        Button("停止服务任务", role: .destructive) { Task { await stop() } }.disabled(busy)
+                        Button("停止服务任务", role: .destructive) { confirmStop = true }.disabled(busy)
                     }
                     Button("删除服务端数据", role: .destructive) { confirmDelete = true }
                         .disabled(busy || job?.state == "running")
@@ -284,8 +346,8 @@ struct BackendView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            if !message.isEmpty { Section { Text(message).font(.footnote) } }
         }
+        .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showNewMission) {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
         }
@@ -302,7 +364,17 @@ struct BackendView: View {
         } message: {
             Text("服务端保存的主线快照与汇报将被真正删除，不可恢复。本机主线不受影响。")
         }
+        .confirmationDialog("停止服务任务？", isPresented: $confirmStop, titleVisibility: .visible) {
+            Button("停止任务", role: .destructive) { Task { await stop() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("后续定期运行会停止，服务端已保存的快照与汇报保留，之后可以立即运行恢复。")
+        }
         .onAppear {
+            // Fill once: reappearing (e.g. back from the new-mission
+            // sheet) must not discard unsaved address/token edits.
+            guard !loadedConnection else { return }
+            loadedConnection = true
             draftAddress = address; token = ServiceCredential.read()
             if note.isEmpty, let request = store.data.backendRequest { note = request.note }
         }

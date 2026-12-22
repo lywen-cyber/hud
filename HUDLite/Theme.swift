@@ -52,7 +52,7 @@ enum HUDTheme {
     static let btcOrange = Color(hex: "F7931A")
     static let willFrom = Color(hex: "8ECBF8")
     static let willTo = Color(hex: "63C7DE")
-    static let chartLine = Color(hex: "B7791F")
+    static let chartLine = Color(hex: "8A5A00")
 
     // MARK: - Original HUD Lite tokens (theme.css, light + dark)
     static let textLight = Color(hex: "23262E")
@@ -73,13 +73,13 @@ enum HUDTheme {
     static let influenceLightFrom = Color(hex: "ECE5FC")
     static let influenceLightTo = Color(hex: "E0D5F7")
 
-    // Card text colors (same in both modes; subtitles use the same color at 0.82)
+    // Card text colors (same in both modes; subtitles use the same color at 0.9)
     static let survivalText = Color(hex: "152237")
     static let wealthText = Color(hex: "4A3200")
     static let missionText = Color(hex: "5E1230")
     static let cognitionText = Color(hex: "2E4D12")
     static let influenceText = Color(hex: "2C1A5E")
-    static let cardSubtitleOpacity = 0.82
+    static let cardSubtitleOpacity = 0.9
 
     // Wallet numbers
     static let goldNumberLight = Color(hex: "92600A")
@@ -88,15 +88,16 @@ enum HUDTheme {
     // Daybar
     static let daybarTrackLight = Color(hex: "DFF1E4")
     static let daybarMetaLight = Color(hex: "3F4756")
-    static let daybarMetaDark = Color(hex: "6B7080")
-    static let daybarRemaining = Color(hex: "3C8A5A")
+    static let daybarMetaDark = Color(hex: "A7ADBD")
+    static let daybarRemainingLight = Color(hex: "2E6B45")
+    static let daybarRemainingDark = Color(hex: "7ED4A0")
 
     // Will banner
     static let willLabelLight = Color(hex: "5C6270")
     static let willLabelDark = Color(hex: "A7ADBD")
 
     // Bottom nav
-    static let navSelectedTextLight = Color(hex: "3C8A5A")
+    static let navSelectedTextLight = Color(hex: "2E6B45")
     static let navSelectedBgLight = Color(hex: "DFF1E4")
     static let navSelectedTextDark = Color(hex: "9BDDB4")
     static let navUnselectedLight = Color(hex: "6D7280")
@@ -122,6 +123,22 @@ enum HUDTheme {
 
     static func dimColor(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? dimDark : dimLight
+    }
+
+    static func daybarRemaining(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? daybarRemainingDark : daybarRemainingLight
+    }
+
+    /// Light-mode fills are a shade deeper so the filled part reads
+    /// against the pale track; dark mode keeps the bright originals.
+    static func progressFill(_ scheme: ColorScheme) -> [Color] {
+        scheme == .dark ? [progressFrom, progressTo]
+                        : [Color(hex: "3C8A5A"), Color(hex: "57A773")]
+    }
+
+    static func willFill(_ scheme: ColorScheme) -> [Color] {
+        scheme == .dark ? [willFrom, willTo]
+                        : [Color(hex: "2E7FB8"), Color(hex: "3A9BC2")]
     }
 
     static func daybarTrack(_ scheme: ColorScheme) -> Color {

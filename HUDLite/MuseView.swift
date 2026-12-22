@@ -84,6 +84,7 @@ struct MuseView: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
     @AppStorage("muse-folder-bookmark") private var bookmark = Data()
     @State private var choosingFolder = false
     @State private var note = ""
@@ -92,38 +93,71 @@ struct MuseView: View {
     @State private var pastedReply = ""
     @State private var showPaste = false
     @State private var showNewMission = false
+    @State private var pasteError = ""
+
+    private func longValue(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var exportDisabledReason: String? {
+        if bookmark.isEmpty { return "先在上方选择共享文件夹。" }
+        if note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "先写一句进展或要 Muse 汇总什么。"
+        }
+        if note.count > 3000 { return "说明超过 3000 字，请删减。" }
+        return nil
+    }
 
     var body: some View {
         Form {
+            if !message.isEmpty {
+                Section { Text(message).font(.footnote) }
+            }
             Section("AI 后台（主推）") {
                 NavigationLink {
                     BackendView()
                 } label: {
                     Label("连接私人 AI 服务", systemImage: "server.rack")
                 }
-                Text("主线汇报和定时汇报走这条：服务端调用模型（默认 openai/gpt-4o-mini）并保存任务，需要先部署服务。").font(.footnote)
+                Text("主线汇报和定时汇报走这条：服务端调用模型（默认 openai/gpt-4o-mini）并保存任务，需要先部署服务。")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             Section("OpenRouter 直连（轻活）") {
                 NavigationLink { OpenRouterSettings() } label: {
                     Label("GPT-4o mini 密钥设置", systemImage: "key")
                 }
-                Text("只用于把一句话整理成任务草稿，手机直连 OpenRouter（openai/gpt-4o-mini），不做定时汇报。").font(.footnote)
+                Text("只用于把一句话整理成任务草稿，手机直连 OpenRouter（openai/gpt-4o-mini），不做定时汇报。")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             Section("连接 Muse（文件桥后备）") {
                 Button(bookmark.isEmpty ? "选择共享文件夹" : "更换共享文件夹") { choosingFolder = true }
                 Text("后台不可用时的后备通道：通过 iCloud Drive 文件夹与 Mac 上的 Muse 交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
-                    .font(.footnote)
+                    .font(.footnote).foregroundStyle(.secondary)
                 ShareLink(item: Self.museInstructions) {
                     Label("把接入说明发给 Muse", systemImage: "square.and.arrow.up")
                 }
             }
             Section("交给 Muse") {
                 if let mission = store.current, mission.finishedAt == nil {
-                    LabeledContent("当前主线", value: mission.title)
+                    longValue("当前主线", mission.title)
                     TextField("说一句进展，或请 Muse 汇总协战", text: $note, axis: .vertical)
+                        .lineLimit(1...6)
+                    Text("\(note.count)/3000")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .accessibilityLabel("已输入 \(note.count) 字，上限 3000 字")
                     Button("写入共享文件夹") { export(mission) }
                         .disabled(bookmark.isEmpty || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || note.count > 3000)
-                    Text("发送主线、验收条件及此主线的协战成果链接。").font(.footnote)
+                    if let exportDisabledReason {
+                        Text(exportDisabledReason)
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Text("发送主线、验收条件及此主线的协战成果链接。")
+                        .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     Text(store.current == nil
                          ? "还没有主线，先设定一条再交给 Muse。"
@@ -140,8 +174,8 @@ struct MuseView: View {
             if let reply {
                 Section("Muse 汇报") {
                     Text(reply.summary)
-                    if let next = reply.next { LabeledContent("建议下一步", value: next) }
-                    if let obstacle = reply.obstacle { LabeledContent("卡点", value: obstacle) }
+                    if let next = reply.next { longValue("建议下一步", next) }
+                    if let obstacle = reply.obstacle { longValue("卡点", obstacle) }
                     ForEach(Array(reply.sources.enumerated()), id: \.offset) { Text($0.element).font(.footnote) }
                     if store.data.museAppliedIDs?.contains(reply.responseID) == true {
                         Label("已采纳", systemImage: "checkmark")
@@ -150,12 +184,13 @@ struct MuseView: View {
                     }
                 }
             }
-            if !message.isEmpty { Text(message).font(.footnote) }
         }
+        .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showNewMission) {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
         }
         .navigationTitle("Muse 协作")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("关闭") { dismiss() } }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             do {
@@ -174,6 +209,13 @@ struct MuseView: View {
                     TextEditor(text: $pastedReply)
                         .frame(minHeight: 180)
                         .accessibilityLabel("Muse 返回的 JSON")
+                    if !pasteError.isEmpty {
+                        Section {
+                            Label(pasteError, systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(scheme == .dark ? Color.red : Color(hex: "B42318"))
+                        }
+                    }
                 }
                 .navigationTitle("粘贴汇报")
                 .toolbar {
@@ -184,10 +226,12 @@ struct MuseView: View {
                                 try receive(Data(pastedReply.utf8))
                                 showPaste = false
                                 pastedReply = ""
+                                pasteError = ""
                                 message = "已读到 Muse 汇报。"
                             } catch {
-                                showPaste = false
-                                message = "无法识别这条汇报，请检查请求 ID 和 JSON 格式。"
+                                // Keep the sheet (and the pasted text)
+                                // open so it can be fixed in place.
+                                pasteError = "无法识别这条汇报，请检查请求 ID 和 JSON 格式后重试。"
                             }
                         }.disabled(pastedReply.isEmpty)
                     }

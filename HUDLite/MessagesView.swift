@@ -28,8 +28,10 @@ struct MessagesView: View {
                                 Label(store.current == nil ? "设定主线" : "设定下一条主线",
                                       systemImage: "flag.fill")
                                     .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
-                                    .padding(.horizontal, 14).padding(.vertical, 10)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 44)
                                     .background(ExpeditionStyle.mint, in: Capsule())
+                                    .contentShape(Capsule())
                             }
                         }
                         Button(action: openToday) {
@@ -77,8 +79,12 @@ struct MessagesView: View {
                             }
                         }
                     }
-                    if !alerts.isEmpty {
-                        Text("待处理信号").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
+                    Text("待处理信号").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
+                    if alerts.isEmpty {
+                        Text("暂无待处理信号")
+                            .font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
+                            .padding(16).expeditionPanel()
+                    } else {
                         ForEach(alerts) { alert in
                             Button {
                                 let mission = store.data.missions.first { $0.id == alert.missionID }
@@ -194,6 +200,8 @@ struct FeedDetailView: View {
                         Label("打开原文链接", systemImage: "arrow.up.right.square")
                             .font(.subheadline.bold())
                             .foregroundStyle(ExpeditionStyle.mint)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     Text(link.absoluteString)
                         .font(.caption).foregroundStyle(ExpeditionStyle.muted)

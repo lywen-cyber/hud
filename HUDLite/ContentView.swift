@@ -28,8 +28,10 @@ struct ContentView: View {
     @State private var tab: Tab = .today
     @EnvironmentObject private var store: HUDStore
     @State private var confirmReset = false
+    @State private var tabBarHeight: CGFloat = 70
 
     var body: some View {
+        GeometryReader { proxy in
         ZStack(alignment: .bottom) {
             ExpeditionStyle.background
                 .ignoresSafeArea()
@@ -45,7 +47,15 @@ struct ContentView: View {
                 tabPage(.inspiration) { InspirationView() }
                 tabPage(.messages) { MessagesView { tab = .today } }
             }
-            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 82) }
+            // Reserve exactly the tab bar's footprint (its measured
+            // height plus how far it sits from the physical bottom,
+            // minus the safe-area inset the scroll view already has),
+            // so the last card clears the bar without a dead gap.
+            .safeAreaInset(edge: .bottom) {
+                Color.clear.frame(height: max(0, tabBarHeight
+                    + Self.tabBarBottomOffset(safeAreaBottom: proxy.safeAreaInsets.bottom)
+                    - proxy.safeAreaInsets.bottom + 6))
+            }
             .onChange(of: tab) { _, _ in
                 // A hidden tab keeps its @State (and any focused field);
                 // drop the keyboard so it does not float over the new tab.
@@ -54,10 +64,17 @@ struct ContentView: View {
                     to: nil, from: nil, for: nil)
             }
 
-            // Floating frosted-glass capsule nav (HUD Lite style)
+            // Floating frosted-glass capsule nav (HUD Lite style).
+            // It hugs the physical bottom instead of floating a full
+            // safe-area inset plus padding above it: 18pt on
+            // home-indicator devices keeps the indicator (top edge
+            // ~13pt from the bottom) clear of the bar, 10pt elsewhere.
             floatingTabBar
                 .padding(.horizontal, 24)
-                .padding(.bottom, 14)
+                .padding(.bottom, Self.tabBarBottomOffset(
+                    safeAreaBottom: proxy.safeAreaInsets.bottom))
+                .ignoresSafeArea(.container, edges: .bottom)
+        }
         }
         .safeAreaInset(edge: .top) {
             if let error = store.storageError {
@@ -67,12 +84,16 @@ struct ContentView: View {
                         HStack(spacing: 16) {
                             ShareLink(item: store.stateFileURL) {
                                 Label("导出原文件", systemImage: "square.and.arrow.up")
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             Button("重置本地记录", role: .destructive) { confirmReset = true }
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }.font(.footnote.weight(.semibold))
                     }
                 }
-                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                 .background(.regularMaterial)
             }
         }
@@ -82,6 +103,10 @@ struct ContentView: View {
         } message: {
             Text("原 state.json 会改名备份保留，不会删除；App 将从空记录重新开始。建议先导出原文件。")
         }
+    }
+
+    private static func tabBarBottomOffset(safeAreaBottom: CGFloat) -> CGFloat {
+        safeAreaBottom > 0 ? 18 : 10
     }
 
     @ViewBuilder
@@ -142,5 +167,16 @@ struct ContentView: View {
         .overlay(Capsule().stroke(ExpeditionStyle.line, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 999))
         .shadow(color: Color.black.opacity(0.14), radius: 18, x: 0, y: 8)
+        .background(GeometryReader { bar in
+            Color.clear.preference(key: TabBarHeightKey.self, value: bar.size.height)
+        })
+        .onPreferenceChange(TabBarHeightKey.self) { tabBarHeight = $0 }
+    }
+}
+
+private struct TabBarHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 70
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

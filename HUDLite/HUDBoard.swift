@@ -18,23 +18,25 @@ struct HUDWalletStrip: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 12) {
-            Circle()
-                .fill(Color.primary.opacity(0.12))
-                .frame(width: 36, height: 36)
-                .overlay(Image(systemName: "person.fill")
-                    .font(.body)
-                    .foregroundColor(.secondary))
+        // The whole strip is one button: the avatar and the
+        // "点按设置" hint look tappable, so they are.
+        Button { sheet = .wallet } label: {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(Color.primary.opacity(0.12))
+                    .frame(width: 36, height: 36)
+                    .overlay(Image(systemName: "person.fill")
+                        .font(.body)
+                        .foregroundColor(.secondary))
+                    .accessibilityHidden(true)
 
-            Spacer()
+                Spacer()
 
-            if store.data.gold == 0 && store.data.diamonds == 0 {
-                Text("点按设置金币 / 钻石")
-                    .font(.caption).foregroundColor(.secondary)
-                    .lineLimit(1)
-            }
+                if store.data.gold == 0 && store.data.diamonds == 0 {
+                    Text("点按设置金币 / 钻石")
+                        .font(.caption).foregroundColor(.secondary)
+                }
 
-            Button { sheet = .wallet } label: {
                 HStack(spacing: 5) {
                     Circle()
                         .fill(RadialGradient(
@@ -45,13 +47,7 @@ struct HUDWalletStrip: View {
                         .font(.footnote.weight(.semibold).monospacedDigit())
                         .foregroundColor(HUDTheme.goldNumber(scheme))
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("金币 \(store.data.gold)，点按设置")
 
-            Button { sheet = .wallet } label: {
                 HStack(spacing: 5) {
                     RoundedRectangle(cornerRadius: 2)
                         .fill(LinearGradient(colors: [Color(hex: "BFE9FF"), HUDTheme.diamondText],
@@ -62,16 +58,16 @@ struct HUDWalletStrip: View {
                         .font(.footnote.weight(.semibold).monospacedDigit())
                         .foregroundColor(HUDTheme.diamondNumber(scheme))
                 }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("钻石 \(store.data.diamonds)，点按设置")
 
-            Text(clockText)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundColor(HUDTheme.dimColor(scheme))
+                Text(clockText)
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundColor(HUDTheme.dimColor(scheme))
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("金币 \(store.data.gold)，钻石 \(store.data.diamonds)，点按设置")
     }
 
     private var clockText: String {
@@ -96,13 +92,13 @@ struct HUDProgressBar: View {
                 Spacer()
                 Text(statusText)
                     .font(.footnote.weight(.semibold))
-                    .foregroundColor(HUDTheme.daybarRemaining)
+                    .foregroundColor(HUDTheme.daybarRemaining(scheme))
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(HUDTheme.daybarTrack(scheme))
                     Capsule()
-                        .fill(LinearGradient(colors: [HUDTheme.progressFrom, HUDTheme.progressTo],
+                        .fill(LinearGradient(colors: HUDTheme.progressFill(scheme),
                                              startPoint: .leading, endPoint: .trailing))
                         .frame(width: geo.size.width * progressFraction)
                 }
@@ -225,7 +221,7 @@ struct HUDBoardSection: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(HUDTheme.willTrack(scheme))
                         Capsule()
-                            .fill(LinearGradient(colors: [HUDTheme.willFrom, HUDTheme.willTo],
+                            .fill(LinearGradient(colors: HUDTheme.willFill(scheme),
                                                  startPoint: .leading, endPoint: .trailing))
                             .frame(width: geo.size.width * Double(store.data.willFilled) / 5.0)
                     }
@@ -263,9 +259,6 @@ struct HUDBoardSection: View {
                 HStack {
                     Text("生存")
                         .font(.headline)
-                    Text("舌顶上颚、气沉丹田、背部撑住")
-                        .font(.caption)
-                        .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
                     Spacer()
                     PillBadge(text: "今日 \(done)/21", color: HUDTheme.survivalText)
                     Button("打卡") { sheet = .fitness }
@@ -279,6 +272,9 @@ struct HUDBoardSection: View {
                         .accessibilityLabel("今日训练打卡")
                 }
                 .foregroundColor(HUDTheme.survivalText)
+                Text("舌顶上颚、气沉丹田、背部撑住")
+                    .font(.caption)
+                    .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     ForEach(exercises, id: \.name) { ex in
@@ -295,10 +291,11 @@ struct HUDBoardSection: View {
                     Spacer()
                     Button { incrementExercise("空击", cap: 1) } label: {
                         fitnessCell(done: (counts?["空击"] ?? 0) > 0)
-                            .frame(width: 28, height: 28)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled((counts?["空击"] ?? 0) > 0)
                     .accessibilityLabel("空击\((counts?["空击"] ?? 0) > 0 ? "，已完成" : "，点按记为完成")")
                 }
                 .foregroundColor(HUDTheme.survivalText)
@@ -342,11 +339,14 @@ struct HUDBoardSection: View {
                 ForEach(0..<5, id: \.self) { i in
                     Button { incrementExercise(name, cap: 5) } label: {
                         fitnessCell(done: i < done)
-                            .frame(width: 24, height: 28)
+                            .frame(width: 24, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(name) 第 \(i + 1) 组\(i < done ? "，已完成" : "")，点按加一组")
+                    .disabled(done >= 5)
+                    .accessibilityLabel(done >= 5
+                        ? "\(name) 已完成 5 组"
+                        : "\(name) 第 \(i + 1) 组\(i < done ? "，已完成" : "")，点按加一组")
                 }
             }
         }
@@ -370,11 +370,11 @@ struct HUDBoardSection: View {
                                        startPoint: .topLeading, endPoint: .bottomTrailing))
                 .frame(width: 20, height: 20)
                 .overlay(RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color.white.opacity(0.8), lineWidth: 1))
+                    .stroke(HUDTheme.survivalText.opacity(0.35), lineWidth: 1))
             if done {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(.white)
+                    .foregroundColor(HUDTheme.survivalText)
             }
         }
     }
@@ -399,7 +399,7 @@ struct HUDBoardSection: View {
                             .font(.title3.bold().monospacedDigit())
                         Text(market.change)
                             .font(.caption.bold())
-                            .foregroundColor(market.up ? Color(hex: "1E7A46") : Color(hex: "B3261E"))
+                            .foregroundColor(market.up ? Color(hex: "14532D") : Color(hex: "8F1D16"))
                     }
                     .foregroundColor(HUDTheme.wealthText)
                     Sparkline(points: market.points)
@@ -461,6 +461,7 @@ struct HUDBoardSection: View {
                                         .padding(.vertical, 3)
                                         .background(Color.white.opacity(0.85))
                                         .clipShape(Capsule())
+                                        .fixedSize()
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .contentShape(Rectangle())
@@ -508,6 +509,8 @@ struct HUDBoardSection: View {
                     }
                     .font(.subheadline)
                     .foregroundStyle(ExpeditionStyle.muted)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             } else {
                 ForEach(store.data.feed.prefix(2)) { item in
