@@ -125,11 +125,11 @@ struct MuseView: View {
                 Text("不用先整理成任务，直接聊：把想法聊透、拆开、起草，马上动手。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Section("OpenRouter 直连（当前路线）") {
-                NavigationLink { OpenRouterSettings() } label: {
-                    Label("GPT-4o mini 密钥设置", systemImage: "key")
+            Section("HUD AI Worker（当前路线）") {
+                NavigationLink { ChatWorkerSettings() } label: {
+                    Label("Worker 地址与访问令牌", systemImage: "link")
                 }
-                Text("当前先走直连：手机直接调用 OpenRouter（openai/gpt-4o-mini）把一句话整理成任务草稿。定时汇报等私人 AI 服务部署后再有。")
+                Text("聊天和一句话整理任务都发到你自己的 Cloudflare Worker。OpenRouter 密钥只放在 Worker 上，手机不再保存它。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section("连接 Muse（文件桥）") {
@@ -146,7 +146,7 @@ struct MuseView: View {
                 } label: {
                     Label("连接私人 AI 服务", systemImage: "server.rack")
                 }
-                Text("私人 AI 服务尚未部署，当前先走上面的 OpenRouter 直连。部署后这条路会在服务端调用模型（默认 openai/gpt-4o-mini）并保存任务，一次性和定时汇报都走它；此入口为部署后保留。")
+                Text("私人 Python 后台尚未部署。当前聊天和任务整理走上面的 Cloudflare Worker；这个入口留给以后的定时汇报服务。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section("交给 Muse") {
