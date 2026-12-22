@@ -3,15 +3,17 @@ import SwiftUI
 
 struct TodayView: View {
     let openGuide: () -> Void
+    let openMessages: () -> Void
     @EnvironmentObject private var store: HUDStore
     @Environment(\.colorScheme) private var scheme
     @State private var today = Date()
+    @State private var scrollID: String?
     @State private var sheet: Panel?
     @AppStorage("starter.complete") private var starterComplete = false
     private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     enum Panel: String, Identifiable {
-        case mission, history, check, finance, crew, tip, muse, starter, appearance
+        case mission, history, check, finance, crew, tip, muse, starter, wallet, book, appearance
         var id: String { rawValue }
     }
 
@@ -20,7 +22,7 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("EARTH ONLINE  /  OUCHEF")
+                        Text("EARTH ONLINE  /  OUCEF")
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .tracking(1.6).foregroundStyle(ExpeditionStyle.mint)
                         Text("今日面板").font(.system(size: 32, weight: .bold))
@@ -40,6 +42,9 @@ struct TodayView: View {
                             .background(ExpeditionStyle.panel, in: Circle())
                     }.accessibilityLabel("Muse 协作")
                 }
+                // Restored HUD Lite board: wallet strip + day progress
+                HUDWalletStrip(sheet: $sheet, now: today)
+                HUDProgressBar(now: today)
                 missionScene
                 if !starterComplete {
                     Button { sheet = .starter } label: {
@@ -59,6 +64,9 @@ struct TodayView: View {
                     }.buttonStyle(.plain)
                 }
                 statusPanel
+                // Restored HUD Lite board: will, fitness, wealth, cognition, feed
+                HUDBoardSection(sheet: $sheet, now: today, openMessages: openMessages)
+                    .id("hudboard")
                 HStack(spacing: 12) {
                     miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled", color: ExpeditionStyle.gold) { sheet = .finance }
                     miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill", color: ExpeditionStyle.mint) { sheet = .history }
@@ -81,8 +89,13 @@ struct TodayView: View {
             }.padding(18)
         }
         .safeAreaPadding(.top, 3)
+        .scrollPosition(id: $scrollID, anchor: .top)
         .onReceive(timer) { today = $0 }
-        .onAppear { today = Date() }
+        .onAppear {
+            today = Date()
+            // Screenshot helper: --hud jumps straight to the restored HUD board.
+            if CommandLine.arguments.contains("--hud") { scrollID = "hudboard" }
+        }
         .sheet(item: $sheet) { panel in
             NavigationStack {
                 switch panel {
@@ -95,6 +108,8 @@ struct TodayView: View {
                 case .tip: TipView(day: today)
                 case .muse: MuseView()
                 case .starter: StarterQuestView()
+                case .wallet: WalletEditor(gold: store.data.gold, diamonds: store.data.diamonds, will: store.data.willFilled)
+                case .book: CognitionEditor()
                 case .appearance: AppearanceView()
                 }
             }

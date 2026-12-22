@@ -56,7 +56,7 @@ class ServiceTests(unittest.TestCase):
                 result = openrouter_report(data)
         sent = call.call_args.args[0]
         self.assertEqual(sent.full_url, "https://openrouter.ai/api/v1/responses")
-        self.assertEqual(json.loads(sent.data)["model"], "openai/gpt-4o")
+        self.assertEqual(json.loads(sent.data)["model"], "openai/gpt-4o-mini")
         self.assertEqual(result["requestID"], data["requestID"])
 
     def test_sync_preserves_schedule(self):

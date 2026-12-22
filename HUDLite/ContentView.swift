@@ -47,7 +47,7 @@ struct ContentView: View {
 
             Group {
                 switch tab {
-                case .today: TodayView(openGuide: { tab = .guide })
+                case .today: TodayView(openGuide: { tab = .guide }, openMessages: { tab = .messages })
                 case .guide: GuideView()
                 case .inspiration: InspirationView()
                 case .messages: MessagesView { tab = .today }

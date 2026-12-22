@@ -122,7 +122,7 @@ struct BackendView: View {
     var body: some View {
         Form {
             Section("私人 AI 服务") {
-                Text("连接你运行的 Ouchef 服务。服务端调用模型并保存任务，访问令牌保存在本机钥匙串。")
+                Text("连接你运行的 Oucef 服务。服务端调用模型并保存任务，访问令牌保存在本机钥匙串。")
                     .font(.footnote)
                 TextField("HTTPS 服务地址", text: $draftAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()

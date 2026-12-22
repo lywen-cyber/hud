@@ -26,6 +26,32 @@ struct MessagesView: View {
                                 .background(ExpeditionStyle.mint, in: Capsule())
                         }
                     }.padding(18).expeditionPanel()
+                    // Restored HUD Lite feed: briefing / X / flash / CME (empty until synced)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("简报与动态").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
+                        if store.data.feed.isEmpty {
+                            Text("暂无简报与动态，连接服务器同步后显示。")
+                                .font(.subheadline)
+                                .foregroundStyle(ExpeditionStyle.muted)
+                                .padding(16)
+                                .expeditionPanel()
+                        } else {
+                            ForEach(store.data.feed) { item in
+                                Button {
+                                    _ = store.update { data in
+                                        if let i = data.feed.firstIndex(where: { $0.id == item.id }) {
+                                            data.feed[i].unread = false
+                                        }
+                                    }
+                                } label: {
+                                    FeedRow(item: item)
+                                        .padding(14)
+                                        .expeditionPanel()
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                     if !alerts.isEmpty {
                         Text("待处理信号").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
                         ForEach(alerts) { alert in

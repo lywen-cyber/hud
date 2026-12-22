@@ -52,6 +52,33 @@ struct Idea: Codable, Identifiable {
     var trialID: UUID?
 }
 
+// MARK: - Restored HUD Lite board data (all start empty; the user enters
+// their own numbers on-device. Nothing real is baked in.)
+struct CognitionBook: Codable, Identifiable {
+    var id = UUID()
+    var title = ""
+    var tag = "待读"
+}
+
+struct FeedItem: Codable, Identifiable {
+    var id = UUID()
+    var source: FeedSource = .briefing
+    var title = ""
+    var time = ""
+    var unread = true
+
+    enum FeedSource: String, Codable {
+        case briefing = "加密简报", x = "X 动态", flash = "财经快讯", cme = "CME 候选池"
+    }
+}
+
+struct MarketSnapshot: Codable {
+    var price = ""
+    var change = ""
+    var up = true
+    var points: [Double] = []
+}
+
 struct CrewTask: Codable, Identifiable {
     var id = UUID()
     var missionID: UUID
@@ -77,6 +104,13 @@ struct HUDData: Codable {
     var backendRequest: MuseRequest?
     var museRequest: MuseRequest?
     var museAppliedIDs: Set<UUID>?
+    // Restored HUD Lite board fields (empty by default; user enters own data).
+    var gold = 0
+    var diamonds = 0
+    var willFilled = 0
+    var cognition: [CognitionBook] = []
+    var feed: [FeedItem] = []
+    var market: MarketSnapshot?
 }
 
 @MainActor
