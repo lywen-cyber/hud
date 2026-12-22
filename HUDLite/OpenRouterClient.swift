@@ -11,9 +11,16 @@ enum OpenRouterKey {
                                     kSecReturnData as String: true,
                                     kSecMatchLimit as String: kSecMatchLimitOne]
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return "" }
-        return String(decoding: data, as: UTF8.self)
+        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+           let data = result as? Data {
+            let saved = String(decoding: data, as: UTF8.self)
+            if !saved.isEmpty { return saved }
+        }
+        if let bundled = Bundle.main.object(forInfoDictionaryKey: "OpenRouterDefaultKey") as? String,
+           !bundled.isEmpty {
+            return bundled
+        }
+        return ""
     }
 
     static func save(_ key: String) -> Bool {

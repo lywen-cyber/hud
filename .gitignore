@@ -14,5 +14,6 @@ build/
 # Private service data and credentials
 backend/data/
 backend/.env
+OpenRouterDefault.xcconfig
 __pycache__/
 *.pyc
