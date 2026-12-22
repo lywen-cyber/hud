@@ -161,7 +161,7 @@ struct TodayView: View {
     // MARK: - Will banner
     private var willBanner: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Stay cool, stay proud")
+            Text("Oucef cool proud")
                 .font(.system(size: 14, weight: .heavy))
                 .tracking(0.7)
                 .foregroundColor(HUDTheme.textColor(scheme))
