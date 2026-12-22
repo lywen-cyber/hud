@@ -1,128 +1,74 @@
 import SwiftUI
 
 struct InspirationView: View {
+    @EnvironmentObject private var store: HUDStore
     @Environment(\.colorScheme) private var scheme
-    @State private var notes = SampleInspiration.notes
+    @State private var text = ""
+    @State private var selected: Idea?
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
-                influenceCard
-                notesList
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-        }
-    }
-
-    // MARK: - Influence card (light purple pastel)
-    private var influenceCard: some View {
-        HUDCard(.influence, scheme: scheme) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("影响力")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(-0.2)
-                    Spacer()
-                    Text("社交媒体 · 向外扩")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
-                }
-                .foregroundColor(HUDTheme.influenceText)
-
-                // X row
-                HStack(spacing: 10) {
-                    Text("𝕏")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.black)
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.85))
-                        .clipShape(Circle())
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(SampleInspiration.xHandle)
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(SampleInspiration.xName)
-                            .font(.system(size: 11.5))
-                            .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(SampleInspiration.xFollowers)
-                            .font(.system(size: 16, weight: .heavy, design: .monospaced))
-                        Text("粉丝")
-                            .font(.system(size: 10))
-                            .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
-                    }
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(SampleInspiration.xFollowing)
-                            .font(.system(size: 16, weight: .heavy, design: .monospaced))
-                        Text("正在关注")
-                            .font(.system(size: 10))
-                            .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("灵感").font(.largeTitle.bold())
+                HUDCard(.influence, scheme: scheme) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        TextField("记一个灵感", text: $text, axis: .vertical)
+                        Button("保存灵感") {
+                            let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if store.update({ $0.ideas.insert(Idea(text: note), at: 0) }) { text = "" }
+                        }.buttonStyle(.borderedProminent)
+                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
-                .foregroundColor(HUDTheme.influenceText)
-
-                // 示例平台 row
-                HStack {
-                    Text("示例平台")
-                        .font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    Text("\(SampleInspiration.exampleFollowers) 粉丝")
-                        .font(.system(size: 12))
-                        .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
-                    Text("+ 更新")
-                        .font(.system(size: 11, weight: .bold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.85))
-                        .clipShape(Capsule())
-                }
-                .foregroundColor(HUDTheme.influenceText)
-
-                Text("\(SampleInspiration.totalFollowers) / 总粉丝")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
-            }
-        }
-    }
-
-    // MARK: - Inspiration notes (14px cards, faint checkbox)
-    private var notesList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("灵感记录")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundColor(HUDTheme.textColor(scheme))
-            ForEach($notes) { $note in
-                HStack(alignment: .top, spacing: 10) {
-                    Text(note.text)
-                        .font(.system(size: 13.5))
-                        .lineSpacing(2)
-                        .foregroundColor(HUDTheme.textColor(scheme))
-                        .opacity(note.done ? 0.55 : 1)
-                    Spacer()
-                    Button {
-                        note.done.toggle()
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .stroke(note.done ? HUDTheme.checkDoneBorder(scheme) : HUDTheme.checkBorder(scheme), lineWidth: 1.5)
-                                .frame(width: 20, height: 20)
-                            if note.done {
-                                Circle()
-                                    .fill(HUDTheme.checkDoneBg(scheme))
-                                    .frame(width: 20, height: 20)
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(.white)
-                            }
+                ForEach(store.data.ideas) { idea in
+                    HUDCard(.cognition, scheme: scheme) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(idea.text)
+                            if idea.trialID == nil {
+                                Button("转为试探任务") { selected = idea }
+                            } else { Label("已转为任务", systemImage: "checkmark.circle").font(.caption) }
                         }
                     }
                 }
-                .padding(14)
-                .background(scheme == .dark ? HUDTheme.darkCard : Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .shadow(color: Color.black.opacity(0.05), radius: 6, x: 0, y: 3)
+            }.padding(16)
+        }
+        .sheet(item: $selected) { idea in
+            NavigationStack { TrialEditor(idea: idea) }
+        }
+    }
+}
+
+private struct TrialEditor: View {
+    @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
+    let idea: Idea
+    @State private var action = ""
+    @State private var limit = ""
+    @State private var signal = ""
+
+    var body: some View {
+        Form {
+            Section("灵感") { Text(idea.text) }
+            Section("试探") {
+                TextField("最小行动", text: $action)
+                TextField("投入上限与停手条件", text: $limit)
+                TextField("观察什么结果", text: $signal)
+            }
+        }
+        .navigationTitle("试探任务")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("加入任务日志") {
+                    let mission = Mission(title: idea.text, next: action + "\n上限与停手 · " + limit, acceptance: signal)
+                    if store.update({ data in
+                        guard let i = data.ideas.firstIndex(where: { $0.id == idea.id }),
+                              data.ideas[i].trialID == nil else { return }
+                        data.ideas[i].trialID = mission.id
+                        data.missions.insert(mission, at: 0)
+                        if data.selectedMissionID == nil { data.selectedMissionID = mission.id }
+                    }) { dismiss() }
+                }.disabled([action, limit, signal].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
             }
         }
     }

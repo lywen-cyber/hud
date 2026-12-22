@@ -1,23 +1,16 @@
 # HUD Lite iOS
 
-A personal heads-up-display (HUD) iOS app built with SwiftUI: today's
-progress, willpower, fitness, wealth, missions, cognition, inspiration
-notes, and a message inbox — all in one place.
+A SwiftUI companion to the 地球 Online survival guide. Open
+`HUDLite.xcodeproj` in Xcode and run the HUDLite scheme on iOS 17 or later.
 
-This is the UI-only v1. Everything shown is sample / placeholder data
-bundled in `SampleData.swift`. The app makes no network requests and
-connects to no server.
+- **今日** shows the active mission, next action, acceptance criteria, time
+  margin, and character check-in. The mission log tracks results, skills,
+  and system improvements separately.
+- **灵感** turns a note into a bounded experiment with a stop condition and
+  an observable result.
+- **消息** shows actionable mission alerts and crew items awaiting review.
+- **锦囊** uses the active mission and today's check-in to pick a relevant tip.
 
-## Run it
-
-Open `HUDLite.xcodeproj` in Xcode and run on the iPhone simulator.
-
-## Structure
-
-- `HUDLite/` — SwiftUI source (Today / Inspiration / Messages tabs,
-  theme tokens, sample data)
-- `HUDLite.xcodeproj` — Xcode project (iOS 17.0+, iPhone)
-
-## Status
-
-v1 is the interface only. Data sync is the next step.
+Records are stored on the device. Crew progress and financial reserves
+are entered manually. All monetary inputs for the reserve calculation
+should use the same currency.

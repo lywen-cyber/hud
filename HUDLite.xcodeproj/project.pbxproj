@@ -9,7 +9,7 @@
 /* Begin PBXBuildFile section */
 		11AA00010000000000000001 /* HUDLiteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11BB00010000000000000001 /* HUDLiteApp.swift */; };
 		11AA00020000000000000002 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11BB00020000000000000002 /* Theme.swift */; };
-		11AA00030000000000000003 /* SampleData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11BB00030000000000000003 /* SampleData.swift */; };
+		11AA00030000000000000003 /* HUDStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11BB00030000000000000003 /* HUDStore.swift */; };
 		11AA00040000000000000004 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11BB00040000000000000004 /* ContentView.swift */; };
 		11AA00050000000000000005 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11BB00050000000000000005 /* TodayView.swift */; };
 		11AA00060000000000000006 /* InspirationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11BB00060000000000000006 /* InspirationView.swift */; };
@@ -20,7 +20,7 @@
 /* Begin PBXFileReference section */
 		11BB00010000000000000001 /* HUDLiteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HUDLiteApp.swift; sourceTree = "<group>"; };
 		11BB00020000000000000002 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
-		11BB00030000000000000003 /* SampleData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleData.swift; sourceTree = "<group>"; };
+		11BB00030000000000000003 /* HUDStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HUDStore.swift; sourceTree = "<group>"; };
 		11BB00040000000000000004 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		11BB00050000000000000005 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
 		11BB00060000000000000006 /* InspirationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspirationView.swift; sourceTree = "<group>"; };
@@ -35,7 +35,7 @@
 
 /* Begin PBXGroup section */
 		11CC00010000000000000001 = {isa = PBXGroup; children = (11CC00020000000000000002 /* HUDLite */, 11CC00030000000000000003 /* Products */); sourceTree = "<group>"; };
-		11CC00020000000000000002 /* HUDLite */ = {isa = PBXGroup; children = (11BB00010000000000000001 /* HUDLiteApp.swift */, 11BB00020000000000000002 /* Theme.swift */, 11BB00030000000000000003 /* SampleData.swift */, 11BB00040000000000000004 /* ContentView.swift */, 11BB00050000000000000005 /* TodayView.swift */, 11BB00060000000000000006 /* InspirationView.swift */, 11BB00070000000000000007 /* MessagesView.swift */, 11BB00080000000000000008 /* Assets.xcassets */); path = HUDLite; sourceTree = "<group>"; };
+		11CC00020000000000000002 /* HUDLite */ = {isa = PBXGroup; children = (11BB00010000000000000001 /* HUDLiteApp.swift */, 11BB00020000000000000002 /* Theme.swift */, 11BB00030000000000000003 /* HUDStore.swift */, 11BB00040000000000000004 /* ContentView.swift */, 11BB00050000000000000005 /* TodayView.swift */, 11BB00060000000000000006 /* InspirationView.swift */, 11BB00070000000000000007 /* MessagesView.swift */, 11BB00080000000000000008 /* Assets.xcassets */); path = HUDLite; sourceTree = "<group>"; };
 		11CC00030000000000000003 /* Products */ = {isa = PBXGroup; children = (11BB00090000000000000009 /* HUDLite.app */); name = Products; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
@@ -52,7 +52,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		11DD00030000000000000003 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (11AA00010000000000000001 /* HUDLiteApp.swift in Sources */, 11AA00020000000000000002 /* Theme.swift in Sources */, 11AA00030000000000000003 /* SampleData.swift in Sources */, 11AA00040000000000000004 /* ContentView.swift in Sources */, 11AA00050000000000000005 /* TodayView.swift in Sources */, 11AA00060000000000000006 /* InspirationView.swift in Sources */, 11AA00070000000000000007 /* MessagesView.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
+		11DD00030000000000000003 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (11AA00010000000000000001 /* HUDLiteApp.swift in Sources */, 11AA00020000000000000002 /* Theme.swift in Sources */, 11AA00030000000000000003 /* HUDStore.swift in Sources */, 11AA00040000000000000004 /* ContentView.swift in Sources */, 11AA00050000000000000005 /* TodayView.swift in Sources */, 11AA00060000000000000006 /* InspirationView.swift in Sources */, 11AA00070000000000000007 /* MessagesView.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */

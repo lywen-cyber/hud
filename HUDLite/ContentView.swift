@@ -23,6 +23,7 @@ enum Tab: String, CaseIterable {
 struct ContentView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var tab: Tab
+    @EnvironmentObject private var store: HUDStore
 
     init() {
         var initial: Tab = .today
@@ -45,15 +46,21 @@ struct ContentView: View {
                 switch tab {
                 case .today: TodayView()
                 case .inspiration: InspirationView()
-                case .messages: MessagesView()
+                case .messages: MessagesView { tab = .today }
                 }
             }
-            .padding(.bottom, 96)
+            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 82) }
 
             // Floating frosted-glass capsule nav (HUD Lite style)
             floatingTabBar
                 .padding(.horizontal, 24)
                 .padding(.bottom, 14)
+        }
+        .safeAreaInset(edge: .top) {
+            if let error = store.storageError {
+                Text(error).font(.footnote).padding(8).frame(maxWidth: .infinity)
+                    .background(.regularMaterial)
+            }
         }
     }
 
@@ -67,7 +74,7 @@ struct ContentView: View {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: item.icon)
                                 .font(.system(size: 19, weight: .semibold))
-                            if item == .messages, SampleMessages.unreadCount > 0 {
+                            if item == .messages, store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) }) {
                                 Circle()
                                     .fill(HUDTheme.unreadRed)
                                     .frame(width: 7, height: 7)
