@@ -143,6 +143,7 @@ struct BackendView: View {
     @State private var message = ""
     @State private var busy = false
     @State private var confirmAbandon = false
+    @State private var showNewMission = false
 
     private var active: Bool {
         guard let request = store.data.backendRequest else { return false }
@@ -186,7 +187,12 @@ struct BackendView: View {
                     Text("提交会将主线、进展和协战链接发送给已配置的服务及模型。")
                         .font(.footnote)
                 } else {
-                    Text("先在今日面板设定主线。")
+                    Text(store.current == nil
+                         ? "还没有主线，先设定一条再提交。"
+                         : "当前主线已收尾，设定下一条再提交。")
+                    Button(store.current == nil ? "设定主线" : "设定下一条主线") {
+                        showNewMission = true
+                    }
                 }
             }
             if let request = store.data.backendRequest {
@@ -225,6 +231,9 @@ struct BackendView: View {
                 }
             }
             if !message.isEmpty { Section { Text(message).font(.footnote) } }
+        }
+        .sheet(isPresented: $showNewMission) {
+            NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
         }
         .navigationTitle("AI 服务").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("放弃本机跟踪？", isPresented: $confirmAbandon, titleVisibility: .visible) {

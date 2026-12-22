@@ -6,6 +6,7 @@ struct MessagesView: View {
     @State private var showConnection = false
     @State private var selectedFeed: FeedItem?
     @State private var crewMission: Mission?
+    @State private var showNewMission = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -22,6 +23,15 @@ struct MessagesView: View {
                             .font(.caption.bold()).foregroundStyle(ExpeditionStyle.gold)
                         Text(dispatchTitle).font(.title2.bold()).foregroundStyle(ExpeditionStyle.ink)
                         Text(dispatchDetail).font(.subheadline).lineSpacing(4).foregroundStyle(ExpeditionStyle.muted)
+                        if store.current?.finishedAt != nil || store.current == nil {
+                            Button { showNewMission = true } label: {
+                                Label(store.current == nil ? "设定主线" : "设定下一条主线",
+                                      systemImage: "flag.fill")
+                                    .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
+                                    .padding(.horizontal, 14).padding(.vertical, 10)
+                                    .background(ExpeditionStyle.mint, in: Capsule())
+                            }
+                        }
                         Button(action: openToday) {
                             Label("返回今日面板", systemImage: "arrow.right")
                                 .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
@@ -106,10 +116,15 @@ struct MessagesView: View {
         .sheet(item: $crewMission) { mission in
             NavigationStack { CrewList(mission: mission) }
         }
+        .sheet(isPresented: $showNewMission) {
+            NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
+        }
     }
 
     private var dispatchTitle: String {
-        guard let mission = store.current, mission.finishedAt == nil else { return "领取第一条主线" }
+        guard let mission = store.current, mission.finishedAt == nil else {
+            return store.current == nil ? "领取第一条主线" : "设定下一条主线"
+        }
         if !mission.assumption.isEmpty && !mission.verified { return "验证共同前提" }
         if mission.status == .blocked { return "处理当前卡点" }
         return "推进 · " + mission.title
@@ -117,7 +132,9 @@ struct MessagesView: View {
 
     private var dispatchDetail: String {
         guard let mission = store.current, mission.finishedAt == nil else {
-            return "先写下通关条件和验收方。若还没有方向，打开新手任务，试着从十年后的结局倒推。"
+            return store.current == nil
+                ? "先写下通关条件和验收方。若还没有方向，打开新手任务，试着从十年后的结局倒推。"
+                : "上一条主线已收尾。写下下一条的目标、今天的下一步和怎样算通过。"
         }
         if !mission.assumption.isEmpty && !mission.verified {
             return "找任务 NPC 或独立来源核实这一前提：\(mission.assumption)"

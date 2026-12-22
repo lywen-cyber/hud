@@ -222,7 +222,8 @@ struct StarterQuestView: View {
                         let mission = Mission(title: title,
                                               next: fields["今天能做的一步"] ?? "",
                                               acceptance: "", assumption: "")
-                        guard store.save(mission) else { return }
+                        // Starter quest creates the first main line: select it.
+                        guard store.save(mission, select: true) else { return }
                     }
                     complete = true
                     dismiss()

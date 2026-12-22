@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum Tab: String, CaseIterable {
     case today, guide, inspiration, messages
@@ -24,37 +25,34 @@ enum Tab: String, CaseIterable {
 
 struct ContentView: View {
     @Environment(\.colorScheme) private var scheme
-    @State private var tab: Tab
+    @State private var tab: Tab = .today
     @EnvironmentObject private var store: HUDStore
     @State private var confirmReset = false
-
-    init() {
-        var initial: Tab = .today
-        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--tab=") }) {
-            switch String(arg.dropFirst(6)) {
-            case "guide": initial = .guide
-            case "inspiration": initial = .inspiration
-            case "messages": initial = .messages
-            default: initial = .today
-            }
-        }
-        _tab = State(initialValue: initial)
-    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             ExpeditionStyle.background
                 .ignoresSafeArea()
 
-            Group {
-                switch tab {
-                case .today: TodayView(openGuide: { tab = .guide }, openMessages: { tab = .messages })
-                case .guide: GuideView()
-                case .inspiration: InspirationView()
-                case .messages: MessagesView { tab = .today }
+            // All four tabs stay mounted so drafts, scroll position and
+            // the guide navigation stack survive tab switches; only the
+            // selected tab is visible, tappable and exposed to VoiceOver.
+            ZStack {
+                tabPage(.today) {
+                    TodayView(openGuide: { tab = .guide }, openMessages: { tab = .messages })
                 }
+                tabPage(.guide) { GuideView() }
+                tabPage(.inspiration) { InspirationView() }
+                tabPage(.messages) { MessagesView { tab = .today } }
             }
             .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 82) }
+            .onChange(of: tab) { _, _ in
+                // A hidden tab keeps its @State (and any focused field);
+                // drop the keyboard so it does not float over the new tab.
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder),
+                    to: nil, from: nil, for: nil)
+            }
 
             // Floating frosted-glass capsule nav (HUD Lite style)
             floatingTabBar
@@ -84,6 +82,15 @@ struct ContentView: View {
         } message: {
             Text("原 state.json 会改名备份保留，不会删除；App 将从空记录重新开始。建议先导出原文件。")
         }
+    }
+
+    @ViewBuilder
+    private func tabPage<Content: View>(_ page: Tab,
+                                        @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .opacity(tab == page ? 1 : 0)
+            .allowsHitTesting(tab == page)
+            .accessibilityHidden(tab != page)
     }
 
     private var floatingTabBar: some View {

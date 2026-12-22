@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-struct Mission: Codable, Identifiable {
+struct Mission: Codable, Identifiable, Sendable {
     var id = UUID()
     var title = ""
     var next = ""
@@ -16,11 +16,11 @@ struct Mission: Codable, Identifiable {
     var gains = Set<Gain>()
     var finishedAt: Date?
 
-    enum Status: String, Codable, CaseIterable {
+    enum Status: String, Codable, CaseIterable, Sendable {
         case active = "进行中", blocked = "卡住了", passed = "验收通过", closed = "已收尾"
     }
 
-    enum Gain: String, Codable, CaseIterable, Identifiable {
+    enum Gain: String, Codable, CaseIterable, Identifiable, Sendable {
         case result = "任务成果", skill = "角色能力", system = "系统改进"
         var id: String { rawValue }
     }
@@ -32,7 +32,7 @@ struct Mission: Codable, Identifiable {
     }
 }
 
-struct DailyCheck: Codable {
+struct DailyCheck: Codable, Sendable {
     var health = 3
     var energy = 3
     var focus = 3
@@ -40,13 +40,13 @@ struct DailyCheck: Codable {
     var training = ""
     var exerciseCounts: [String: Int]?
 
-    enum Plan: String, Codable, CaseIterable, Identifiable {
+    enum Plan: String, Codable, CaseIterable, Identifiable, Sendable {
         case unset = "未设定", training = "训练", recovery = "恢复"
         var id: String { rawValue }
     }
 }
 
-struct Idea: Codable, Identifiable {
+struct Idea: Codable, Identifiable, Sendable {
     var id = UUID()
     var text: String
     var trialID: UUID?
@@ -54,13 +54,13 @@ struct Idea: Codable, Identifiable {
 
 // MARK: - Restored HUD Lite board data (all start empty; the user enters
 // their own numbers on-device. Nothing real is baked in.)
-struct CognitionBook: Codable, Identifiable {
+struct CognitionBook: Codable, Identifiable, Sendable {
     var id = UUID()
     var title = ""
     var tag = "待读"
 }
 
-struct FeedItem: Codable, Identifiable {
+struct FeedItem: Codable, Identifiable, Sendable {
     var id = UUID()
     var source: FeedSource = .briefing
     var title = ""
@@ -71,32 +71,32 @@ struct FeedItem: Codable, Identifiable {
     var body: String?
     var link: String?
 
-    enum FeedSource: String, Codable {
+    enum FeedSource: String, Codable, Sendable {
         case briefing = "加密简报", x = "X 动态", flash = "财经快讯", cme = "CME 候选池"
     }
 }
 
-struct MarketSnapshot: Codable {
+struct MarketSnapshot: Codable, Sendable {
     var price = ""
     var change = ""
     var up = true
     var points: [Double] = []
 }
 
-struct CrewTask: Codable, Identifiable {
+struct CrewTask: Codable, Identifiable, Sendable {
     var id = UUID()
     var missionID: UUID
     var title = ""
     var owner = ""
     var state: State = .queued
     var reference = ""
-    enum State: String, Codable, CaseIterable, Identifiable {
+    enum State: String, Codable, CaseIterable, Identifiable, Sendable {
         case queued = "待分配", working = "执行中", blocked = "受阻", review = "待验收", done = "已验收"
         var id: String { rawValue }
     }
 }
 
-struct HUDData: Codable {
+struct HUDData: Codable, Sendable {
     /// 1 = files written before the restored HUD board fields existed
     /// (no schemaVersion key on disk). 2 = current layout.
     static let currentSchemaVersion = 2
@@ -277,6 +277,13 @@ final class HUDStore: ObservableObject {
     @Published private(set) var loadFailed = false
     private let file: URL
     private var canWrite = true
+    /// Serial queue for JSON encode + atomic write, off the main thread.
+    /// Full snapshots are written in submission order, so a later write
+    /// always supersedes (and repairs) an earlier failed one.
+    private let writeQueue = DispatchQueue(label: "com.hudlite.store.write", qos: .utility)
+    /// Bumped per queued write (main actor only); completions from older
+    /// writes must not clear or set the error of a newer one.
+    private var writeGeneration = 0
 
     /// The on-disk state file, for the export/share recovery action.
     var stateFileURL: URL { file }
@@ -293,24 +300,64 @@ final class HUDStore: ObservableObject {
             loadFailed = true
             storageError = "无法读取本地记录。原文件已保留，可导出后重置。"
         }
+        // Drop read markers for alerts that no longer exist (finished
+        // missions, yesterday's margin reminder, removed crew tasks).
+        data.readIDs.formIntersection(
+            Set(Self.makeAlerts(data: data, on: Date()).map(\.id)))
     }
 
+    /// Applies the edit in memory immediately and queues the encode +
+    /// atomic write on a serial background queue.
+    ///
+    /// Semantics change vs. the old synchronous write: `true` now means
+    /// "applied and queued", not "already on disk". A disk failure
+    /// surfaces asynchronously via `storageError` (the banner in
+    /// ContentView) instead of a `false` return, and the next update
+    /// rewrites the full snapshot, so a transient failure self-heals.
+    /// `false` is still returned when writes are blocked after a failed
+    /// load. `flushPendingWrites()` drains the queue when durability
+    /// matters (app backgrounding).
     @discardableResult
     func update(_ edit: (inout HUDData) -> Void) -> Bool {
         guard canWrite else { return false }
         var next = data
         edit(&next)
-        do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true)
-            try JSONEncoder().encode(next).write(to: file, options: .atomic)
-            data = next
-            storageError = nil
-            return true
-        } catch {
-            storageError = "保存失败，请检查本机存储后重试。"
-            return false
+        next.readIDs.formIntersection(
+            Set(Self.makeAlerts(data: next, on: Date()).map(\.id)))
+        data = next
+        storageError = nil
+        writeGeneration += 1
+        let generation = writeGeneration
+        let snapshot = next
+        let fileURL = file
+        // Strong capture is deliberate and temporary: the store lives
+        // until this write lands, then the cycle breaks.
+        writeQueue.async {
+            do {
+                try FileManager.default.createDirectory(
+                    at: fileURL.deletingLastPathComponent(),
+                    withIntermediateDirectories: true)
+                try JSONEncoder().encode(snapshot).write(to: fileURL, options: .atomic)
+            } catch {
+                Task { @MainActor in
+                    self.noteWriteFailure(generation: generation)
+                }
+            }
         }
+        return true
+    }
+
+    private func noteWriteFailure(generation: Int) {
+        // A newer write already superseded this snapshot; its result
+        // (success clears, failure sets) is the one that counts.
+        guard generation == writeGeneration else { return }
+        storageError = "保存失败，请检查本机存储后重试。"
+    }
+
+    /// Blocks until every queued write has landed. Called when the app
+    /// leaves the foreground so the last edit is not lost to a kill.
+    func flushPendingWrites() {
+        writeQueue.sync {}
     }
 
     /// Recovery from an undecodable state.json: move the original aside
@@ -318,45 +365,62 @@ final class HUDStore: ObservableObject {
     @discardableResult
     func resetStorage() -> Bool {
         let stamp = Int(Date().timeIntervalSince1970)
-        let backup = file.deletingLastPathComponent()
+        let fileURL = file
+        let backup = fileURL.deletingLastPathComponent()
             .appending(path: "state-backup-\(stamp)-\(UUID().uuidString.prefix(8)).json")
-        do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true)
-            var movedAside = false
-            if FileManager.default.fileExists(atPath: file.path) {
-                try FileManager.default.moveItem(at: file, to: backup)
-                movedAside = true
-            }
-            let fresh = HUDData()
+        let fresh = HUDData()
+        // On the write queue, after any queued snapshot: an async write
+        // must not land after the reset and resurrect the old data.
+        // (Reset is only reachable after a failed load, when writes are
+        // blocked, but keep the ordering guarantee regardless.)
+        writeGeneration += 1
+        let done: Bool = writeQueue.sync {
             do {
-                try JSONEncoder().encode(fresh).write(to: file, options: .atomic)
+                try FileManager.default.createDirectory(
+                    at: fileURL.deletingLastPathComponent(),
+                    withIntermediateDirectories: true)
+                var movedAside = false
+                if FileManager.default.fileExists(atPath: fileURL.path) {
+                    try FileManager.default.moveItem(at: fileURL, to: backup)
+                    movedAside = true
+                }
+                do {
+                    try JSONEncoder().encode(fresh).write(to: fileURL, options: .atomic)
+                } catch {
+                    // Put the original back so export still reaches it.
+                    if movedAside { try? FileManager.default.moveItem(at: backup, to: fileURL) }
+                    throw error
+                }
+                return true
             } catch {
-                // Put the original back so export still reaches it.
-                if movedAside { try? FileManager.default.moveItem(at: backup, to: file) }
-                throw error
+                return false
             }
-            data = fresh
-            canWrite = true
-            loadFailed = false
-            storageError = nil
-            return true
-        } catch {
+        }
+        guard done else {
             storageError = "重置失败，原文件仍保留。请先导出原文件再重试。"
             return false
         }
+        data = fresh
+        canWrite = true
+        loadFailed = false
+        storageError = nil
+        return true
     }
 
     var current: Mission? { data.missions.first { $0.id == data.selectedMissionID } }
 
-    func save(_ mission: Mission) -> Bool {
+    /// `select` decides whether saving also makes this the current
+    /// mission. Callers pass true only for a brand-new mission (or the
+    /// already-current one); editing a history mission must not steal
+    /// the current slot — "置为主线" in the history list does that.
+    func save(_ mission: Mission, select: Bool) -> Bool {
         update { data in
             if let index = data.missions.firstIndex(where: { $0.id == mission.id }) {
                 data.missions[index] = mission
             } else {
                 data.missions.insert(mission, at: 0)
             }
-            data.selectedMissionID = mission.id
+            if select { data.selectedMissionID = mission.id }
             if mission.status != .blocked {
                 data.readIDs.remove("blocked-\(mission.id)")
             }
@@ -378,12 +442,20 @@ final class HUDStore: ObservableObject {
     }
 
     func alerts(on day: Date) -> [Alert] {
+        Self.makeAlerts(data: data, on: day)
+    }
+
+    private static func makeAlerts(data: HUDData, on day: Date) -> [Alert] {
         var items: [Alert] = []
         for mission in data.missions where mission.finishedAt == nil {
             if let margin = mission.margin(on: day), margin <= 1 {
+                // The ID embeds the margin, so an unhandled warning
+                // re-reminds once a day as the margin shrinks; the
+                // wording says so instead of looking like a duplicate.
                 items.append(Alert(id: "margin-\(mission.id)-\(mission.deadline?.timeIntervalSince1970 ?? 0)-\(margin)",
                                    title: margin < 0 ? "时间余量已为负" : "时间余量不足",
-                                   detail: mission.title, missionID: mission.id))
+                                   detail: "\(mission.title) · 余量 \(margin) 天，未处理会每天再提醒一次",
+                                   missionID: mission.id))
             }
             if mission.status == .blocked {
                 items.append(Alert(id: "blocked-\(mission.id)", title: "主线卡住了",

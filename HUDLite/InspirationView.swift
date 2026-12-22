@@ -5,6 +5,9 @@ struct InspirationView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var text = ""
     @State private var selected: Idea?
+    @State private var editing: Idea?
+    @State private var deleting: Idea?
+    @State private var openingMission: Mission?
 
     private static let prompts = [
         "用 30 分钟做一个小工具，解决本周重复最多的动作",
@@ -50,11 +53,26 @@ struct InspirationView: View {
                 ForEach(store.data.ideas) { idea in
                     VStack(alignment: .leading, spacing: 10) {
                         Text(idea.text).font(.body).foregroundStyle(ExpeditionStyle.ink)
-                        if idea.trialID == nil {
-                            Button("转为试探任务") { selected = idea }.tint(ExpeditionStyle.mint)
-                        } else {
-                            Label("已转为任务", systemImage: "checkmark.circle")
+                        HStack(spacing: 16) {
+                            if idea.trialID == nil {
+                                Button("转为试探任务") { selected = idea }
+                                    .tint(ExpeditionStyle.mint)
+                            } else if let mission = store.data.missions.first(
+                                        where: { $0.id == idea.trialID }) {
+                                Button { openingMission = mission } label: {
+                                    Label("已转为任务 · 查看", systemImage: "checkmark.circle")
+                                }
+                                .font(.caption).foregroundStyle(ExpeditionStyle.mint)
+                            } else {
+                                Label("已转为任务（不在任务日志中）",
+                                      systemImage: "checkmark.circle")
+                                    .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                            }
+                            Spacer()
+                            Button("编辑") { editing = idea }
                                 .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                            Button("删除", role: .destructive) { deleting = idea }
+                                .font(.caption)
                         }
                     }.padding(16).expeditionPanel()
                 }
@@ -62,6 +80,25 @@ struct InspirationView: View {
         }
         .sheet(item: $selected) { idea in
             NavigationStack { TrialEditor(idea: idea) }
+        }
+        .sheet(item: $editing) { idea in
+            NavigationStack { IdeaEditor(idea: idea) }
+        }
+        .sheet(item: $openingMission) { mission in
+            NavigationStack { MissionEditor(draft: mission, isNew: false) }
+        }
+        .confirmationDialog("删除这条灵感？", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible, presenting: deleting) { idea in
+            Button("删除灵感", role: .destructive) {
+                _ = store.update { $0.ideas.removeAll { $0.id == idea.id } }
+                deleting = nil
+            }
+            Button("取消", role: .cancel) { deleting = nil }
+        } message: { idea in
+            Text(idea.trialID == nil
+                 ? idea.text
+                 : "只删灵感本身，已转出的任务会保留在任务日志中。")
         }
     }
 }
@@ -108,7 +145,54 @@ private struct TrialEditor: View {
                               data.ideas[i].trialID == nil else { return }
                         data.ideas[i].trialID = mission.id
                         data.missions.insert(mission, at: 0)
-                        if data.selectedMissionID == nil { data.selectedMissionID = mission.id }
+                        let selectedMission = data.missions.first {
+                            $0.id == data.selectedMissionID
+                        }
+                        if selectedMission == nil || selectedMission?.finishedAt != nil {
+                            data.selectedMissionID = mission.id
+                        }
+                    }) { dismiss() }
+                }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+}
+
+private struct IdeaEditor: View {
+    @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
+    let idea: Idea
+    @State private var text: String
+
+    init(idea: Idea) {
+        self.idea = idea
+        _text = State(initialValue: idea.text)
+    }
+
+    var body: some View {
+        Form {
+            Section("灵感（一次写完）") {
+                TextEditor(text: $text)
+                    .frame(minHeight: 120)
+                    .accessibilityLabel("灵感内容，一次写完")
+                if idea.trialID != nil {
+                    Text("只改灵感本身，已转出的任务标题不变。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle("编辑灵感")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if store.update({ data in
+                        if let i = data.ideas.firstIndex(where: { $0.id == idea.id }) {
+                            data.ideas[i].text = note
+                        }
                     }) { dismiss() }
                 }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }

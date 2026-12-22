@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct MuseRequest: Codable, Equatable {
+struct MuseRequest: Codable, Equatable, Sendable {
     let requestID: UUID
     let missionID: UUID
     let note: String
@@ -79,6 +79,7 @@ struct MuseView: View {
     @State private var reply: MuseReply?
     @State private var pastedReply = ""
     @State private var showPaste = false
+    @State private var showNewMission = false
 
     var body: some View {
         Form {
@@ -112,7 +113,12 @@ struct MuseView: View {
                         .disabled(bookmark.isEmpty || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || note.count > 3000)
                     Text("发送主线、验收条件及此主线的协战成果链接。").font(.footnote)
                 } else {
-                    Text("请先设定一条进行中的主线。")
+                    Text(store.current == nil
+                         ? "还没有主线，先设定一条再交给 Muse。"
+                         : "当前主线已收尾，设定下一条再交给 Muse。")
+                    Button(store.current == nil ? "设定主线" : "设定下一条主线") {
+                        showNewMission = true
+                    }
                 }
                 if store.data.museRequest != nil {
                     Button("读取最新汇报") { refresh(quiet: false) }
@@ -133,6 +139,9 @@ struct MuseView: View {
                 }
             }
             if !message.isEmpty { Text(message).font(.footnote) }
+        }
+        .sheet(isPresented: $showNewMission) {
+            NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
         }
         .navigationTitle("Muse 协作")
         .toolbar { Button("关闭") { dismiss() } }

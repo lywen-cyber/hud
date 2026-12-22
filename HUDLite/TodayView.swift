@@ -7,13 +7,12 @@ struct TodayView: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.colorScheme) private var scheme
     @State private var today = Date()
-    @State private var scrollID: String?
     @State private var sheet: Panel?
     @AppStorage("starter.complete") private var starterComplete = false
     private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     enum Panel: String, Identifiable {
-        case mission, history, check, fitness, finance, crew, tip, muse, starter, wallet, book, appearance
+        case mission, newMission, history, check, fitness, finance, crew, tip, muse, starter, wallet, book, appearance
         var id: String { rawValue }
     }
 
@@ -67,7 +66,6 @@ struct TodayView: View {
                 statusPanel
                 // Restored HUD Lite board: will, fitness, wealth, cognition, feed
                 HUDBoardSection(sheet: $sheet, now: today, openMessages: openMessages)
-                    .id("hudboard")
                 HStack(spacing: 12) {
                     miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled", color: ExpeditionStyle.gold) { sheet = .finance }
                     miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill", color: ExpeditionStyle.mint) { sheet = .history }
@@ -90,17 +88,15 @@ struct TodayView: View {
             }.padding(18)
         }
         .safeAreaPadding(.top, 3)
-        .scrollPosition(id: $scrollID, anchor: .top)
         .onReceive(timer) { today = $0 }
-        .onAppear {
-            today = Date()
-            // Screenshot helper: --hud jumps straight to the restored HUD board.
-            if CommandLine.arguments.contains("--hud") { scrollID = "hudboard" }
-        }
+        .onAppear { today = Date() }
         .sheet(item: $sheet) { panel in
             NavigationStack {
                 switch panel {
-                case .mission: MissionEditor(draft: store.current ?? Mission())
+                case .mission:
+                    MissionEditor(draft: store.current ?? Mission(),
+                                  isNew: store.current == nil)
+                case .newMission: MissionEditor(draft: Mission(), isNew: true)
                 case .history: MissionHistory()
                 case .check: CheckEditor(day: today, draft: store.data.days[HUDStore.dayKey(today)] ?? DailyCheck())
                 case .fitness:
@@ -142,13 +138,20 @@ struct TodayView: View {
                 Text(mission?.title ?? "选择今天的主线")
                     .font(.system(size: 25, weight: .bold)).foregroundStyle(ExpeditionStyle.sceneInk)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(mission?.next.isEmpty == false ? mission!.next : "确定目标与验收条件，开始推进。")
+                Text(mission?.finishedAt != nil
+                     ? "这条主线已收尾。设定下一条，继续推进。"
+                     : mission?.next.isEmpty == false ? mission!.next
+                     : "确定目标与验收条件，开始推进。")
                     .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
                     .lineLimit(3)
                 Spacer(minLength: 20)
                 HStack(spacing: 12) {
-                    Button { sheet = .mission } label: {
-                        Label(mission == nil ? "设定主线" : "查看 / 编辑", systemImage: "arrow.right")
+                    Button {
+                        sheet = mission?.finishedAt != nil ? .newMission : .mission
+                    } label: {
+                        Label(mission == nil ? "设定主线"
+                              : mission?.finishedAt != nil ? "设定下一条主线"
+                              : "查看 / 编辑", systemImage: "arrow.right")
                             .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
                             .padding(.horizontal, 16).padding(.vertical, 11)
                             .background(ExpeditionStyle.mint, in: Capsule())
@@ -167,7 +170,9 @@ struct TodayView: View {
                             var finished = mission
                             finished.status = .closed
                             finished.finishedAt = Date()
-                            _ = store.save(finished)
+                            // Finishing keeps it selected so the card can
+                            // offer 设定下一条主线 right away.
+                            _ = store.save(finished, select: true)
                         }
                         .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
                     }
@@ -251,9 +256,12 @@ struct MissionEditor: View {
     private static let labels = ["目标", "下一步", "今天的下一步", "验收", "怎样算通过",
                                  "前提", "共同前提", "卡点", "复盘", "下次会改变哪一步"]
 
-    init(draft: Mission) {
+    /// `isNew` is explicit at call sites: guessing from an empty title
+    /// would treat editing a title-less history mission as new and
+    /// steal the current slot on save.
+    init(draft: Mission, isNew: Bool) {
         _draft = State(initialValue: draft)
-        isNew = draft.title.isEmpty
+        self.isNew = isNew
         _text = State(initialValue: LabeledText.compose([
             ("目标", draft.title), ("下一步", draft.next),
             ("验收", draft.acceptance), ("前提", draft.assumption),
@@ -459,7 +467,9 @@ struct MissionEditor: View {
         draft.reflection = fields.reflection
         if draft.status == .passed || draft.status == .closed { draft.finishedAt = draft.finishedAt ?? Date() }
         else { draft.finishedAt = nil }
-        if store.save(draft) {
+        // Only a new mission (or the already-current one) becomes /
+        // stays current; editing history must not switch the main line.
+        if store.save(draft, select: isNew || store.data.selectedMissionID == draft.id) {
             error = ""
             dismiss()
             return true
@@ -483,7 +493,7 @@ struct MissionHistory: View {
             Section("任务") {
                 ForEach(store.data.missions) { mission in
                     NavigationLink {
-                        MissionEditor(draft: mission)
+                        MissionEditor(draft: mission, isNew: false)
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(mission.title)
@@ -497,7 +507,7 @@ struct MissionHistory: View {
                         }.tint(.blue)
                     }
                 }
-                NavigationLink("新建主线") { MissionEditor(draft: Mission()) }
+                NavigationLink("新建主线") { MissionEditor(draft: Mission(), isNew: true) }
             }
         }
         .navigationTitle("任务日志")
@@ -549,7 +559,9 @@ private struct CheckEditor: View {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
-                    if store.update({ $0.days[HUDStore.dayKey(day)] = draft }) { dismiss() }
+                    // Day at save time, not open time: an editor left
+                    // open across midnight records the new day.
+                    if store.update({ $0.days[HUDStore.dayKey(Date())] = draft }) { dismiss() }
                 }
             }
         }
