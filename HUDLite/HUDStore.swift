@@ -1,0 +1,630 @@
+import Foundation
+import SwiftUI
+
+struct Mission: Codable, Identifiable, Sendable {
+    var id = UUID()
+    var title = ""
+    var next = ""
+    var acceptance = ""
+    var assumption = ""
+    var verified = false
+    var deadline: Date?
+    var recoveryDays = 1
+    var status: Status = .active
+    var obstacle = ""
+    var reflection = ""
+    var gains = Set<Gain>()
+    var finishedAt: Date?
+
+    enum Status: String, Codable, CaseIterable, Sendable {
+        case active = "进行中", blocked = "卡住了", passed = "验收通过", closed = "已收尾"
+    }
+
+    enum Gain: String, Codable, CaseIterable, Identifiable, Sendable {
+        case result = "任务成果", skill = "角色能力", system = "系统改进"
+        var id: String { rawValue }
+    }
+
+    func margin(on day: Date, calendar: Calendar = .current) -> Int? {
+        guard let deadline else { return nil }
+        return (calendar.dateComponents([.day], from: calendar.startOfDay(for: day),
+                                        to: calendar.startOfDay(for: deadline)).day ?? 0) - recoveryDays
+    }
+}
+
+struct DailyCheck: Codable, Sendable {
+    var health = 3
+    var energy = 3
+    var focus = 3
+    var plan: Plan = .unset
+    var training = ""
+    var exerciseCounts: [String: Int]?
+
+    enum Plan: String, Codable, CaseIterable, Identifiable, Sendable {
+        case unset = "未设定", training = "训练", recovery = "恢复"
+        var id: String { rawValue }
+    }
+}
+
+struct Idea: Codable, Identifiable, Sendable {
+    var id = UUID()
+    var text: String
+    var trialID: UUID?
+}
+
+// MARK: - Restored HUD Lite board data (all start empty; the user enters
+// their own numbers on-device. Nothing real is baked in.)
+struct CognitionBook: Codable, Identifiable, Sendable {
+    var id = UUID()
+    var title = ""
+    var tag = "待读"
+}
+
+struct FeedItem: Codable, Identifiable, Sendable {
+    var id = UUID()
+    var source: FeedSource = .briefing
+    var title = ""
+    var time = ""
+    var unread = true
+    /// Optional detail content from the sync source; older state.json
+    /// files and title-only syncs simply leave these nil.
+    var body: String?
+    var link: String?
+
+    enum FeedSource: String, Codable, Sendable {
+        case briefing = "加密简报", x = "X 动态", flash = "财经快讯", cme = "CME 候选池"
+    }
+}
+
+struct MarketSnapshot: Codable, Sendable {
+    var price = ""
+    var change = ""
+    var up = true
+    var points: [Double] = []
+}
+
+struct CrewTask: Codable, Identifiable, Sendable {
+    var id = UUID()
+    var missionID: UUID
+    var title = ""
+    var owner = ""
+    var state: State = .queued
+    var reference = ""
+    enum State: String, Codable, CaseIterable, Identifiable, Sendable {
+        case queued = "待分配", working = "执行中", blocked = "受阻", review = "待验收", done = "已验收"
+        var id: String { rawValue }
+    }
+}
+
+struct HUDData: Codable, Sendable {
+    /// 1 = files written before the restored HUD board fields existed
+    /// (no schemaVersion key on disk). 2 = current layout.
+    static let currentSchemaVersion = 2
+    var schemaVersion = HUDData.currentSchemaVersion
+    var missions: [Mission] = []
+    var selectedMissionID: UUID?
+    var days: [String: DailyCheck] = [:]
+    var ideas: [Idea] = []
+    var crew: [CrewTask] = []
+    var reserve = 0.0
+    var monthlyCost = 0.0
+    var readIDs = Set<String>()
+    var backendRequest: MuseRequest?
+    var museRequest: MuseRequest?
+    var museAppliedIDs: Set<UUID>?
+    // Restored HUD Lite board fields (empty by default; user enters own data).
+    var gold = 0
+    var diamonds = 0
+    var willFilled = 0
+    var cognition: [CognitionBook] = []
+    var feed: [FeedItem] = []
+    var market: MarketSnapshot?
+    /// Set during decoding when a present-but-malformed pending
+    /// request had to be dropped. Not in CodingKeys, so it is never
+    /// encoded; HUDStore surfaces it once at launch and update()
+    /// clears it.
+    var droppedPendingRequest = false
+}
+
+
+// MARK: - Tolerant decoding for older state.json layouts
+//
+// Synthesized Codable throws when a non-optional key is missing, even if the
+// property has a default value. Older builds wrote state.json without the
+// restored-board fields (gold/diamonds/willFilled/cognition/feed/market)
+// and without schemaVersion, so every model decodes missing keys as its
+// default instead of failing the whole file. A present-but-wrong-typed
+// value still throws, which routes to the export/reset recovery UI.
+extension Mission {
+    enum CodingKeys: String, CodingKey {
+        case id, title, next, acceptance, assumption, verified, deadline
+        case recoveryDays, status, obstacle, reflection, gains, finishedAt
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        next = try c.decodeIfPresent(String.self, forKey: .next) ?? ""
+        acceptance = try c.decodeIfPresent(String.self, forKey: .acceptance) ?? ""
+        assumption = try c.decodeIfPresent(String.self, forKey: .assumption) ?? ""
+        verified = try c.decodeIfPresent(Bool.self, forKey: .verified) ?? false
+        deadline = try c.decodeIfPresent(Date.self, forKey: .deadline)
+        recoveryDays = try c.decodeIfPresent(Int.self, forKey: .recoveryDays) ?? 1
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)).flatMap { $0 }.flatMap(Status.init(rawValue:)) ?? .active
+        obstacle = try c.decodeIfPresent(String.self, forKey: .obstacle) ?? ""
+        reflection = try c.decodeIfPresent(String.self, forKey: .reflection) ?? ""
+        gains = Set(((try? c.decodeIfPresent([String].self, forKey: .gains)) ?? nil ?? []).compactMap(Gain.init(rawValue:)))
+        finishedAt = try c.decodeIfPresent(Date.self, forKey: .finishedAt)
+    }
+}
+
+extension DailyCheck {
+    enum CodingKeys: String, CodingKey {
+        case health, energy, focus, plan, training, exerciseCounts
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        health = try c.decodeIfPresent(Int.self, forKey: .health) ?? 3
+        energy = try c.decodeIfPresent(Int.self, forKey: .energy) ?? 3
+        focus = try c.decodeIfPresent(Int.self, forKey: .focus) ?? 3
+        plan = (try? c.decodeIfPresent(String.self, forKey: .plan)).flatMap { $0 }.flatMap(Plan.init(rawValue:)) ?? .unset
+        training = try c.decodeIfPresent(String.self, forKey: .training) ?? ""
+        exerciseCounts = try c.decodeIfPresent([String: Int].self, forKey: .exerciseCounts)
+    }
+}
+
+extension Idea {
+    enum CodingKeys: String, CodingKey { case id, text, trialID }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        trialID = try c.decodeIfPresent(UUID.self, forKey: .trialID)
+    }
+}
+
+extension CognitionBook {
+    enum CodingKeys: String, CodingKey { case id, title, tag }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        tag = try c.decodeIfPresent(String.self, forKey: .tag) ?? "待读"
+    }
+}
+
+extension FeedItem {
+    enum CodingKeys: String, CodingKey { case id, source, title, time, unread, body, link }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        source = (try? c.decodeIfPresent(String.self, forKey: .source)).flatMap { $0 }.flatMap(FeedSource.init(rawValue:)) ?? .briefing
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        time = try c.decodeIfPresent(String.self, forKey: .time) ?? ""
+        unread = try c.decodeIfPresent(Bool.self, forKey: .unread) ?? true
+        body = try c.decodeIfPresent(String.self, forKey: .body)
+        link = try c.decodeIfPresent(String.self, forKey: .link)
+    }
+}
+
+extension MarketSnapshot {
+    enum CodingKeys: String, CodingKey { case price, change, up, points }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        price = try c.decodeIfPresent(String.self, forKey: .price) ?? ""
+        change = try c.decodeIfPresent(String.self, forKey: .change) ?? ""
+        up = try c.decodeIfPresent(Bool.self, forKey: .up) ?? true
+        points = try c.decodeIfPresent([Double].self, forKey: .points) ?? []
+    }
+}
+
+extension CrewTask {
+    enum CodingKeys: String, CodingKey {
+        case id, missionID, title, owner, state, reference
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        missionID = try c.decodeIfPresent(UUID.self, forKey: .missionID) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        owner = try c.decodeIfPresent(String.self, forKey: .owner) ?? ""
+        state = (try? c.decodeIfPresent(String.self, forKey: .state)).flatMap { $0 }.flatMap(State.init(rawValue:)) ?? .queued
+        reference = try c.decodeIfPresent(String.self, forKey: .reference) ?? ""
+    }
+}
+
+extension HUDData {
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion, missions, selectedMissionID, days, ideas, crew
+        case reserve, monthlyCost, readIDs, backendRequest, museRequest
+        case museAppliedIDs, gold, diamonds, willFilled, cognition, feed, market
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Missing schemaVersion means a pre-board (v1) file; the fields
+        // below fall back to defaults and the next save writes v2.
+        let fileVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        guard fileVersion <= HUDData.currentSchemaVersion else {
+            // Written by a newer build: refuse rather than silently
+            // dropping fields this build does not know about.
+            throw DecodingError.dataCorruptedError(
+                forKey: .schemaVersion, in: c,
+                debugDescription: "state.json schemaVersion \(fileVersion) is newer than supported \(HUDData.currentSchemaVersion)")
+        }
+        schemaVersion = HUDData.currentSchemaVersion
+        missions = try c.decodeIfPresent([Mission].self, forKey: .missions) ?? []
+        selectedMissionID = try c.decodeIfPresent(UUID.self, forKey: .selectedMissionID)
+        days = try c.decodeIfPresent([String: DailyCheck].self, forKey: .days) ?? [:]
+        ideas = try c.decodeIfPresent([Idea].self, forKey: .ideas) ?? []
+        crew = try c.decodeIfPresent([CrewTask].self, forKey: .crew) ?? []
+        reserve = try c.decodeIfPresent(Double.self, forKey: .reserve) ?? 0
+        monthlyCost = try c.decodeIfPresent(Double.self, forKey: .monthlyCost) ?? 0
+        readIDs = try c.decodeIfPresent(Set<String>.self, forKey: .readIDs) ?? []
+        // A malformed pending request must not brick the whole file,
+        // but dropping it silently would leave the user thinking a
+        // job is still being tracked. Distinguish missing/null
+        // (normal) from present-but-malformed (flag it for the UI).
+        func pendingRequest(_ key: CodingKeys) -> (request: MuseRequest?, dropped: Bool) {
+            guard c.contains(key),
+                  (try? c.decodeNil(forKey: key)) != true else { return (nil, false) }
+            do { return (try c.decode(MuseRequest.self, forKey: key), false) }
+            catch { return (nil, true) }
+        }
+        let backend = pendingRequest(.backendRequest)
+        let muse = pendingRequest(.museRequest)
+        backendRequest = backend.request
+        museRequest = muse.request
+        droppedPendingRequest = backend.dropped || muse.dropped
+        museAppliedIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .museAppliedIDs)
+        gold = try c.decodeIfPresent(Int.self, forKey: .gold) ?? 0
+        diamonds = try c.decodeIfPresent(Int.self, forKey: .diamonds) ?? 0
+        willFilled = try c.decodeIfPresent(Int.self, forKey: .willFilled) ?? 0
+        cognition = try c.decodeIfPresent([CognitionBook].self, forKey: .cognition) ?? []
+        feed = try c.decodeIfPresent([FeedItem].self, forKey: .feed) ?? []
+        market = try c.decodeIfPresent(MarketSnapshot.self, forKey: .market)
+    }
+}
+
+@MainActor
+final class HUDStore: ObservableObject {
+    @Published private(set) var data: HUDData
+    @Published private(set) var storageError: String?
+    /// True when an existing state.json could not be decoded at launch.
+    /// Writes stay blocked until the user exports the file and resets,
+    /// so a corrupt file is never silently overwritten.
+    @Published private(set) var loadFailed = false
+    private let file: URL
+    private var canWrite = true
+    /// Serial queue for JSON encode + atomic write, off the main thread.
+    /// Full snapshots are written in submission order, so a later write
+    /// always supersedes (and repairs) an earlier failed one.
+    private let writeQueue = DispatchQueue(label: "com.hudlite.store.write", qos: .utility)
+    /// Bumped per queued write (main actor only); completions from older
+    /// writes must not clear or set the error of a newer one.
+    private var writeGeneration = 0
+
+    /// The on-disk state file, for the export/share recovery action.
+    var stateFileURL: URL { file }
+
+    init(file: URL = URL.applicationSupportDirectory.appending(path: "HUDLite/state.json")) {
+        self.file = file
+        do {
+            data = try JSONDecoder().decode(HUDData.self, from: Data(contentsOf: file))
+        } catch CocoaError.fileReadNoSuchFile {
+            data = HUDData()
+        } catch {
+            data = HUDData()
+            canWrite = false
+            loadFailed = true
+            storageError = "无法读取本地记录。原文件已保留，可导出后重置。"
+        }
+        if data.droppedPendingRequest {
+            storageError = "待处理请求记录损坏，已停止跟踪该请求；其他记录不受影响。"
+        }
+        // Drop read markers for alerts that no longer exist (finished
+        // missions, yesterday's margin reminder, removed crew tasks).
+        data.readIDs.formIntersection(
+            Set(Self.makeAlerts(data: data, on: Date()).map(\.id)))
+    }
+
+    /// Applies the edit in memory immediately and queues the encode +
+    /// atomic write on a serial background queue.
+    ///
+    /// Semantics change vs. the old synchronous write: `true` now means
+    /// "applied and queued", not "already on disk". A disk failure
+    /// surfaces asynchronously via `storageError` (the banner in
+    /// ContentView) instead of a `false` return, and the next update
+    /// rewrites the full snapshot, so a transient failure self-heals.
+    /// `false` is still returned when writes are blocked after a failed
+    /// load. `flushPendingWrites()` drains the queue when durability
+    /// matters (app backgrounding).
+    @discardableResult
+    func update(_ edit: (inout HUDData) -> Void) -> Bool {
+        guard canWrite else { return false }
+        var next = data
+        next.droppedPendingRequest = false
+        edit(&next)
+        next.readIDs.formIntersection(
+            Set(Self.makeAlerts(data: next, on: Date()).map(\.id)))
+        data = next
+        storageError = nil
+        writeGeneration += 1
+        let generation = writeGeneration
+        let snapshot = next
+        let fileURL = file
+        // Strong capture is deliberate and temporary: the store lives
+        // until this write lands, then the cycle breaks.
+        writeQueue.async {
+            do {
+                try FileManager.default.createDirectory(
+                    at: fileURL.deletingLastPathComponent(),
+                    withIntermediateDirectories: true)
+                try JSONEncoder().encode(snapshot).write(to: fileURL, options: .atomic)
+            } catch {
+                Task { @MainActor in
+                    self.noteWriteFailure(generation: generation)
+                }
+            }
+        }
+        return true
+    }
+
+    private func noteWriteFailure(generation: Int) {
+        // A newer write already superseded this snapshot; its result
+        // (success clears, failure sets) is the one that counts.
+        guard generation == writeGeneration else { return }
+        storageError = "保存失败，请检查本机存储后重试。"
+    }
+
+    /// Blocks until every queued write has landed. Called when the app
+    /// leaves the foreground so the last edit is not lost to a kill.
+    func flushPendingWrites() {
+        writeQueue.sync {}
+    }
+
+    /// Recovery from an undecodable state.json: move the original aside
+    /// (never delete it), then start from an empty current-schema file.
+    @discardableResult
+    func resetStorage() -> Bool {
+        let stamp = Int(Date().timeIntervalSince1970)
+        let fileURL = file
+        let backup = fileURL.deletingLastPathComponent()
+            .appending(path: "state-backup-\(stamp)-\(UUID().uuidString.prefix(8)).json")
+        let fresh = HUDData()
+        // On the write queue, after any queued snapshot: an async write
+        // must not land after the reset and resurrect the old data.
+        // (Reset is only reachable after a failed load, when writes are
+        // blocked, but keep the ordering guarantee regardless.)
+        writeGeneration += 1
+        let done: Bool = writeQueue.sync {
+            do {
+                try FileManager.default.createDirectory(
+                    at: fileURL.deletingLastPathComponent(),
+                    withIntermediateDirectories: true)
+                var movedAside = false
+                if FileManager.default.fileExists(atPath: fileURL.path) {
+                    try FileManager.default.moveItem(at: fileURL, to: backup)
+                    movedAside = true
+                }
+                do {
+                    try JSONEncoder().encode(fresh).write(to: fileURL, options: .atomic)
+                } catch {
+                    // Put the original back so export still reaches it.
+                    if movedAside { try? FileManager.default.moveItem(at: backup, to: fileURL) }
+                    throw error
+                }
+                return true
+            } catch {
+                return false
+            }
+        }
+        guard done else {
+            storageError = "重置失败，原文件仍保留。请先导出原文件再重试。"
+            return false
+        }
+        data = fresh
+        canWrite = true
+        loadFailed = false
+        storageError = nil
+        return true
+    }
+
+    var current: Mission? { data.missions.first { $0.id == data.selectedMissionID } }
+
+    /// `select` decides whether saving also makes this the current
+    /// mission. Callers pass true only for a brand-new mission (or the
+    /// already-current one); editing a history mission must not steal
+    /// the current slot — "置为主线" in the history list does that.
+    func save(_ mission: Mission, select: Bool) -> Bool {
+        update { data in
+            if let index = data.missions.firstIndex(where: { $0.id == mission.id }) {
+                data.missions[index] = mission
+            } else {
+                data.missions.insert(mission, at: 0)
+            }
+            if select { data.selectedMissionID = mission.id }
+            if mission.status != .blocked {
+                data.readIDs.remove("blocked-\(mission.id)")
+            }
+        }
+    }
+
+    /// The calendar day a timestamp belongs to under the Today day
+    /// window (default 12:00 -> next day 04:00, configurable in
+    /// Appearance; `DayWindow.endKey`). The window day starts at
+    /// startHour and runs past midnight to endHour, so 00:00-03:59
+    /// still belongs to the previous day's window. Shifting back by
+    /// the end hour and taking the calendar day gives exactly that.
+    /// `endHour` is injectable for tests; nil reads the configured
+    /// window end (default 4).
+    static func dayDate(_ date: Date, endHour: Int? = nil,
+                        calendar: Calendar = .current) -> Date {
+        let end = endHour
+            ?? (UserDefaults.standard.object(forKey: DayWindow.endKey) as? Int
+                ?? DayWindow.defaultEnd)
+        return calendar.date(byAdding: .hour, value: -end, to: date) ?? date
+    }
+
+    /// The single "day key" for check-ins and training records: every
+    /// read and write of `data.days` goes through here, so a record
+    /// made at 01:00 lands on the previous day, matching the Today
+    /// window instead of the calendar day.
+    static func dayKey(_ date: Date, endHour: Int? = nil,
+                       calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month, .day],
+                                        from: dayDate(date, endHour: endHour,
+                                                      calendar: calendar))
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    struct Alert: Identifiable {
+        var id: String
+        var title: String
+        var detail: String
+        var missionID: UUID
+        /// Crew-review alerts open the crew list, not just Today.
+        var isCrewReview = false
+    }
+
+    func alerts(on day: Date) -> [Alert] {
+        Self.makeAlerts(data: data, on: day)
+    }
+
+    private static func makeAlerts(data: HUDData, on day: Date) -> [Alert] {
+        var items: [Alert] = []
+        for mission in data.missions where mission.finishedAt == nil {
+            if let margin = mission.margin(on: day), margin <= 1 {
+                // The ID embeds the margin, so an unhandled warning
+                // re-reminds once a day as the margin shrinks; the
+                // wording says so instead of looking like a duplicate.
+                items.append(Alert(id: "margin-\(mission.id)-\(mission.deadline?.timeIntervalSince1970 ?? 0)-\(margin)",
+                                   title: margin < 0 ? "时间余量已为负" : "时间余量不足",
+                                   detail: "\(mission.title) · 余量 \(margin) 天，未处理会每天再提醒一次",
+                                   missionID: mission.id))
+            }
+            if mission.status == .blocked {
+                items.append(Alert(id: "blocked-\(mission.id)", title: "主线卡住了",
+                                   detail: mission.title, missionID: mission.id))
+            }
+            for task in data.crew where task.missionID == mission.id && task.state == .review {
+                items.append(Alert(id: "review-\(task.id)", title: "协战待验收",
+                                   detail: task.title, missionID: mission.id,
+                                   isCrewReview: true))
+            }
+        }
+        return items
+    }
+
+    func tip(on day: Date) -> String {
+        if let check = data.days[Self.dayKey(day)], check.focus <= 2 || check.energy <= 2 {
+            return "先回篝火。状态恢复后，再做难以撤回的决定。"
+        }
+        guard let mission = current, mission.finishedAt == nil else {
+            return "选一个今天能推进的主线，写清怎样算完成。"
+        }
+        if let margin = mission.margin(on: day), margin <= 1 {
+            return "补救时间快用完了。需要等待别人回复的事，优先发出去。"
+        }
+        if !mission.assumption.isEmpty && !mission.verified {
+            return "先找独立来源确认共同前提，再分工开团。"
+        }
+        if mission.status == .blocked {
+            return "写下卡点，选一个能够验证它的小动作。"
+        }
+        return "做完这一步，记一句下次会改变什么。"
+    }
+}
+
+// MARK: - Single-input labeled text
+//
+// Narrative forms use ONE text input. The prompts that used to be
+// separate fields are shown as attention notes, and if the user writes
+// labeled lines ("下一步：…") they are parsed back into structured
+// fields on save. Unlabeled text is kept whole under the "" key.
+enum LabeledText {
+    static func compose(_ fields: [(label: String, value: String)]) -> String {
+        fields.filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map { "\($0.label)：\($0.value)" }
+            .joined(separator: "\n")
+    }
+
+    static func parse(_ text: String, labels: [String]) -> [String: String] {
+        var result: [String: String] = [:]
+        var current = ""
+        var buffer: [String] = []
+        func flush() {
+            let value = buffer.joined(separator: "\n")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty {
+                // Repeated labels append instead of overwriting, so a
+                // compose -> parse round trip does not lose earlier text.
+                result[current] = result[current].map { $0 + "\n" + value } ?? value
+            }
+            buffer = []
+        }
+        for line in text.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if let label = labels.first(where: {
+                trimmed.hasPrefix($0 + "：") || trimmed.hasPrefix($0 + ":")
+            }) {
+                flush()
+                current = label
+                let rest = trimmed.dropFirst(label.count + 1)
+                    .trimmingCharacters(in: .whitespaces)
+                if !rest.isEmpty { buffer.append(rest) }
+            } else {
+                buffer.append(line)
+            }
+        }
+        flush()
+        return result
+    }
+
+    /// First non-empty line, with any "标签：" prefix stripped.
+    static func firstLine(_ text: String, labels: [String] = []) -> String {
+        for line in text.components(separatedBy: .newlines) {
+            var trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            for label in labels where trimmed.hasPrefix(label + "：") || trimmed.hasPrefix(label + ":") {
+                trimmed = String(trimmed.dropFirst(label.count + 1))
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            return trimmed
+        }
+        return ""
+    }
+}
+
+
+/// Parses the finance single input "可用储备 / 每月基本开销".
+/// Thousands separators and a decimal comma are tolerated.
+enum AmountPair {
+    static func parse(_ text: String) -> (reserve: Double, cost: Double)? {
+        let halves = text.split(whereSeparator: { "/／".contains($0) })
+        guard halves.count == 2,
+              let reserve = number(String(halves[0])),
+              let cost = number(String(halves[1])),
+              reserve >= 0, cost >= 0,
+              cost == 0 || (reserve / cost).isFinite else { return nil }
+        return (reserve, cost)
+    }
+
+    private static func number(_ raw: String) -> Double? {
+        var value = raw.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "，", with: ",")
+        if value.contains(".") {
+            value = value.replacingOccurrences(of: ",", with: "")
+        } else if value.contains(",") {
+            let parts = value.split(separator: ",")
+            // "12,000" is a thousands separator; "12000,50" is decimal.
+            if parts.count == 2 && parts[1].count == 3 && parts[0].count <= 3 {
+                value = value.replacingOccurrences(of: ",", with: "")
+            } else {
+                value = value.replacingOccurrences(of: ",", with: ".")
+            }
+        }
+        guard let number = Double(value), number.isFinite else { return nil }
+        return number
+    }
+}

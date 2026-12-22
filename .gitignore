@@ -10,3 +10,11 @@ xcuserdata/
 *.dSYM
 build/
 .DS_Store
+
+# Private service data and credentials
+backend/data/
+backend/.env
+OpenRouterDefault.xcconfig
+OpenRouterDefault.swift
+__pycache__/
+*.pyc

@@ -1,95 +1,112 @@
 import SwiftUI
 
 struct MessagesView: View {
-    @Environment(\.colorScheme) private var scheme
-    @State private var today = SampleMessages.today
-    @State private var yesterday = SampleMessages.yesterday
+    @EnvironmentObject private var store: HUDStore
+    let openToday: () -> Void
+    @State private var crewMission: Mission?
+    @State private var showNewMission = false
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                daySection(title: "今天", messages: $today)
-                daySection(title: "昨天", messages: $yesterday)
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let alerts = store.alerts(on: context.date)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("DISPATCH  /  LOG").font(.caption2.bold().monospaced())
+                            .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
+                        Text("消息").font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("今日派遣", systemImage: "antenna.radiowaves.left.and.right")
+                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.gold)
+                        Text(dispatchTitle).font(.title2.bold()).foregroundStyle(ExpeditionStyle.ink)
+                        Text(dispatchDetail).font(.subheadline).lineSpacing(4).foregroundStyle(ExpeditionStyle.muted)
+                        if store.current?.finishedAt != nil || store.current == nil {
+                            Button { showNewMission = true } label: {
+                                Label(store.current == nil ? "设定主线" : "设定下一条主线",
+                                      systemImage: "flag.fill")
+                                    .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 44)
+                                    .background(ExpeditionStyle.mint, in: Capsule())
+                                    .contentShape(Capsule())
+                            }
+                        }
+                        // Secondary action: outline capsule, so the
+                        // primary 设定主线 above stays the one filled
+                        // mint button on this card.
+                        Button(action: openToday) {
+                            Label("返回今日", systemImage: "arrow.right")
+                                .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.mint)
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
+                                .overlay(Capsule().stroke(ExpeditionStyle.mint, lineWidth: 1))
+                                .contentShape(Capsule())
+                        }
+                    }.padding(16).expeditionPanel()
+                    Text("待处理信号").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
+                    if alerts.isEmpty {
+                        Text("暂无待处理信号")
+                            .font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
+                            .padding(16).expeditionPanel()
+                    } else {
+                        ForEach(alerts) { alert in
+                            Button {
+                                let mission = store.data.missions.first { $0.id == alert.missionID }
+                                guard store.update({
+                                    $0.readIDs.insert(alert.id)
+                                    $0.selectedMissionID = alert.missionID
+                                }) else { return }
+                                if alert.isCrewReview, let mission {
+                                    // Straight to the crew list to accept,
+                                    // not just back to Today.
+                                    crewMission = mission
+                                } else {
+                                    openToday()
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(ExpeditionStyle.gold)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(alert.title).font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                                        Text(alert.detail).font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                                }.padding(16).expeditionPanel()
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }.padding(18)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+        }
+        .sheet(item: $crewMission) { mission in
+            NavigationStack { CrewList(mission: mission) }
+        }
+        .sheet(isPresented: $showNewMission) {
+            NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
         }
     }
 
-    private func daySection(title: String, messages: Binding<[SampleMessage]>) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundColor(HUDTheme.textColor(scheme))
-            ForEach(messages) { $msg in
-                Button {
-                    msg.unread = false
-                } label: {
-                    messageRow(msg)
-                }
-                .buttonStyle(.plain)
-            }
+    private var dispatchTitle: String {
+        guard let mission = store.current, mission.finishedAt == nil else {
+            return store.current == nil ? "领取第一条主线" : "设定下一条主线"
         }
+        if !mission.assumption.isEmpty && !mission.verified { return "验证共同前提" }
+        if mission.status == .blocked { return "处理当前卡点" }
+        return "推进 · " + mission.title
     }
 
-    // Flat list, 15px cards, bare source icon, HH:MM only, unread bold + red dot
-    private func messageRow(_ msg: SampleMessage) -> some View {
-        HStack(spacing: 10) {
-            sourceIcon(msg.source)
-                .frame(width: 26, height: 26)
-
-            Text(msg.title)
-                .font(.system(size: 13.5, weight: msg.unread ? .bold : .regular))
-                .foregroundColor(HUDTheme.textColor(scheme))
-                .opacity(msg.unread ? 1 : 0.65)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 4) {
-                Text(msg.time)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(HUDTheme.dimColor(scheme))
-                if msg.unread {
-                    Circle()
-                        .fill(HUDTheme.unreadRed)
-                        .frame(width: 8, height: 8)
-                }
-            }
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(HUDTheme.dimColor(scheme))
+    private var dispatchDetail: String {
+        guard let mission = store.current, mission.finishedAt == nil else {
+            return store.current == nil
+                ? "先写下通关条件和验收方。若还没有方向，打开新手任务，试着从十年后的结局倒推。"
+                : "上一条主线已收尾。写下下一条的目标、今天的下一步和怎样算通过。"
         }
-        .padding(13)
-        .background(scheme == .dark ? HUDTheme.darkCard : Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 15))
-        .shadow(color: Color.black.opacity(0.05), radius: 6, x: 0, y: 3)
-    }
-
-    // Bare source icons: 𝕏 black, ₿ orange, ⚡, 📈 — no capsule
-    @ViewBuilder
-    private func sourceIcon(_ source: MessageSource) -> some View {
-        switch source {
-        case .briefing:
-            Text("₿")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundColor(HUDTheme.msgBtc(scheme))
-        case .x:
-            Text("𝕏")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundColor(HUDTheme.msgX(scheme))
-        case .flash:
-            // Text-presentation bolt so the color applies (emoji ignores it)
-            Text("\u{26A1}\u{FE0E}")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundColor(HUDTheme.msgFlash(scheme))
-        case .cme:
-            // CME shares the flash color; SF Symbol so the color applies
-            Image(systemName: "chart.line.uptrend.xyaxis")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundColor(HUDTheme.msgFlash(scheme))
+        if !mission.assumption.isEmpty && !mission.verified {
+            return "找任务 NPC 或独立来源核实这一前提：\(mission.assumption)"
         }
+        if mission.status == .blocked { return "当前卡点：\(mission.obstacle)。先选一个能验证它的小动作。" }
+        return mission.next.isEmpty ? "选一个今天能完成的最小行动。" : mission.next
     }
 }

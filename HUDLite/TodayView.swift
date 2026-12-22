@@ -1,526 +1,824 @@
+import Combine
 import SwiftUI
 
 struct TodayView: View {
+    let openGuide: () -> Void
+    @EnvironmentObject private var store: HUDStore
     @Environment(\.colorScheme) private var scheme
-    @State private var now = Date()
-    @State private var showWisdom = false
-    @State private var wisdomIndex = 0
-    @State private var showHistory = false
-    @State private var wisdomSheetHeight: CGFloat = 320
-    private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+    @State private var today = Date()
+    @State private var sheet: Panel?
+    @AppStorage("starter.complete") private var starterComplete = false
+    private let timer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
-    init() {
-        // Screenshot helpers: --wisdom opens the 锦囊 sheet, --history expands 7-day history
-        if CommandLine.arguments.contains("--wisdom") {
-            _showWisdom = State(initialValue: true)
-        }
-        if CommandLine.arguments.contains("--history") {
-            _showHistory = State(initialValue: true)
-        }
+    enum Panel: String, Identifiable {
+        case mission, newMission, history, check, fitness, finance, crew, tip, muse, starter, wallet, book, appearance
+        var id: String { rawValue }
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
-                header
-                progressBar
-                willBanner
-                survivalCard
-                wealthCard
-                missionCard
-                cognitionCard
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-        }
-        .onReceive(timer) { now = $0 }
-        .sheet(isPresented: $showWisdom) {
-            WisdomSheet(quote: SampleWisdom.quotes[wisdomIndex]) {
-                wisdomIndex = (wisdomIndex + 1) % SampleWisdom.quotes.count
-            } onHeight: { h in
-                // Sheet height follows content; ignore sub-point jitter to avoid loops.
-                if abs(h - wisdomSheetHeight) > 0.5 { wisdomSheetHeight = h }
-            }
-            .presentationDetents([.height(wisdomSheetHeight)])
-        }
-    }
-
-    // MARK: - Header: avatar + gold/diamond (bare, no capsule) + clock
-    private var header: some View {
-        HStack(spacing: 12) {
-            Circle()
-                .fill(Color.primary.opacity(0.12))
-                .frame(width: 36, height: 36)
-                .overlay(Image(systemName: "person.fill")
-                    .font(.system(size: 16))
-                    .foregroundColor(.secondary))
-
-            Spacer()
-
-            // Gold coin: bare radial gold circle + number (tap opens 锦囊)
-            Button {
-                showWisdom = true
-            } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(RadialGradient(
-                            colors: [Color(hex: "FFEFA8"), HUDTheme.goldMid, Color(hex: "C77F00")],
-                            center: .center, startRadius: 2, endRadius: 10))
-                        .frame(width: 18, height: 18)
-                    Text("\(SampleToday.gold)")
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                        .foregroundColor(HUDTheme.goldNumber(scheme))
-                }
-            }
-            .buttonStyle(.plain)
-
-            // Diamond: bare blue diamond shape + number
-            HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(LinearGradient(colors: [Color(hex: "BFE9FF"), HUDTheme.diamondText],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(width: 13, height: 13)
-                    .rotationEffect(.degrees(45))
-                Text("\(SampleToday.diamonds)")
-                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                    .foregroundColor(HUDTheme.diamondNumber(scheme))
-            }
-
-            Text(clockText)
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                .foregroundColor(HUDTheme.dimColor(scheme))
-        }
-    }
-
-    private var clockText: String {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f.string(from: now)
-    }
-
-    // MARK: - Today progress bar (mint gradient)
-    private var progressBar: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Text("12:00 — 次日 04:00")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(scheme == .dark ? HUDTheme.daybarMetaDark : HUDTheme.daybarMetaLight)
-                Spacer()
-                Text("今日还剩 \(remainingText)")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(HUDTheme.daybarRemaining)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(HUDTheme.daybarTrack(scheme))
-                    Capsule()
-                        .fill(LinearGradient(colors: [HUDTheme.progressFrom, HUDTheme.progressTo],
-                                             startPoint: .leading, endPoint: .trailing))
-                        .frame(width: geo.size.width * progressFraction)
-                }
-            }
-            .frame(height: 8)
-        }
-        .padding(12)
-        .background(Color.primary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-    }
-
-    // Day window: 12:00 -> next day 04:00 (16h)
-    private var progressFraction: Double {
-        let cal = Calendar.current
-        let h = cal.component(.hour, from: now)
-        let m = cal.component(.minute, from: now)
-        let mins = h * 60 + m
-        if mins >= 12 * 60 {
-            return Double(mins - 12 * 60) / Double(16 * 60)
-        } else if mins < 4 * 60 {
-            return Double(mins + 12 * 60) / Double(16 * 60)
-        }
-        // 04:00–12:00: today's window has ended, bar full.
-        return 1
-    }
-
-    private var remainingText: String {
-        let cal = Calendar.current
-        let h = cal.component(.hour, from: now)
-        let m = cal.component(.minute, from: now)
-        let mins = h * 60 + m
-        let remain: Int
-        if mins >= 12 * 60 {
-            remain = 16 * 60 - (mins - 12 * 60)
-        } else if mins < 4 * 60 {
-            remain = 4 * 60 - mins
-        } else {
-            // 04:00–12:00: today's window has ended, nothing left.
-            remain = 0
-        }
-        return "\(remain / 60) 小时 \(remain % 60) 分"
-    }
-
-    // MARK: - Will banner
-    private var willBanner: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Oucef cool proud")
-                .font(.system(size: 14, weight: .heavy))
-                .tracking(0.7)
-                .foregroundColor(HUDTheme.textColor(scheme))
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(HUDTheme.willTrack(scheme))
-                    Capsule()
-                        .fill(LinearGradient(colors: [HUDTheme.willFrom, HUDTheme.willTo],
-                                             startPoint: .leading, endPoint: .trailing))
-                        .frame(width: geo.size.width * Double(SampleToday.willFilled) / 5.0)
-                }
-            }
-            .frame(height: 6)
-            HStack {
-                Text("意志充能")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(0.5)
-                Text("\(SampleToday.willFilled)/5")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-            }
-            .foregroundColor(HUDTheme.willLabel(scheme))
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-
-    // MARK: - Survival card (blue pastel)
-    private var survivalCard: some View {
-        HUDCard(.survival, scheme: scheme) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("生存")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(-0.2)
-                    Text("舌顶上颚、气沉丹田、背部撑住")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("EARTH ONLINE  /  OUCEF")
+                            .font(.caption2.bold().monospaced())
+                            .tracking(1.6).foregroundStyle(ExpeditionStyle.mint)
+                        Text("今日").font(.largeTitle.bold())
+                            .foregroundStyle(ExpeditionStyle.ink)
+                    }
                     Spacer()
-                    PillBadge(text: "今日 \(SampleToday.doneCount)/\(SampleToday.totalCount)", color: HUDTheme.survivalText)
+                    Button { sheet = .appearance } label: {
+                        Image(systemName: "circle.lefthalf.filled").font(.title3.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .foregroundStyle(ExpeditionStyle.muted)
+                            .background(ExpeditionStyle.panel, in: Circle())
+                    }.accessibilityLabel("外观与今日窗口")
+                    Button { sheet = .muse } label: {
+                        Image(systemName: "sparkles").font(.title3.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .foregroundStyle(ExpeditionStyle.mint)
+                            .background(ExpeditionStyle.panel, in: Circle())
+                    }.accessibilityLabel("Muse 协作")
                 }
-                .foregroundColor(HUDTheme.survivalText)
+                // Restored HUD Lite board: wallet strip + day progress
+                HUDWalletStrip(sheet: $sheet, now: today)
+                HUDProgressBar(now: today)
+                // Starter card stays after completion as 查看规划, so the
+                // answers remain reachable instead of vanishing.
+                Button { sheet = .starter } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: starterComplete ? "checkmark.circle.fill" : "compass.drawing").font(.title2)
+                            .foregroundStyle(ExpeditionStyle.gold)
+                            .frame(width: 48, height: 48)
+                            .background(ExpeditionStyle.gold.opacity(0.13), in: RoundedRectangle(cornerRadius: 14))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(starterComplete ? "查看规划" : "新手任务 · 30 分钟").font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                            Text(starterComplete ? "新手任务已完成，点开查看或修改你的规划。"
+                                 : "选山、倒推、划红线，写出你的第一条主线。")
+                                .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(ExpeditionStyle.gold)
+                    }.padding(16).expeditionPanel()
+                }.buttonStyle(.plain)
+                missionScene
+                statusPanel
+                // Restored HUD Lite board: will, fitness, cognition
+                HUDBoardSection(sheet: $sheet, now: today)
+                HStack(spacing: 12) {
+                    miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled", color: ExpeditionStyle.gold) { sheet = .finance }
+                    miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill", color: ExpeditionStyle.mint) { sheet = .history }
+                }
+                Button(action: openGuide) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "map.fill").foregroundStyle(ExpeditionStyle.mint)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("生存指南").font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                            Text("速通卡 · 八章攻略 · 工具箱").font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption.bold()).foregroundStyle(ExpeditionStyle.muted)
+                    }.padding(16).expeditionPanel()
+                }.buttonStyle(.plain)
+                Button { sheet = .tip } label: {
+                    Label("今日锦囊", systemImage: "lightbulb.fill").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(ExpeditionStyle.gold)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+            }.padding(18)
+        }
+        .safeAreaPadding(.top, 3)
+        .onReceive(timer) { today = $0 }
+        .onAppear { today = Date() }
+        .sheet(item: $sheet) { panel in
+            NavigationStack {
+                switch panel {
+                case .mission:
+                    MissionEditor(draft: store.current ?? Mission(),
+                                  isNew: store.current == nil)
+                case .newMission: MissionEditor(draft: Mission(), isNew: true)
+                case .history: MissionHistory()
+                case .check: CheckEditor(day: today, draft: store.data.days[HUDStore.dayKey(today)] ?? DailyCheck())
+                case .fitness:
+                    // 打卡 from the fitness board: preset plan to 训练 so
+                    // the exercise steppers are visible right away.
+                    CheckEditor(day: today, draft: fitnessDraft)
+                case .finance: FinanceEditor(reserve: store.data.reserve, cost: store.data.monthlyCost)
+                case .crew:
+                    if let mission = store.current { CrewList(mission: mission) }
+                case .tip: TipView(day: today)
+                case .muse: MuseView()
+                case .starter: StarterQuestView()
+                case .wallet: WalletEditor(gold: store.data.gold, diamonds: store.data.diamonds, will: store.data.willFilled)
+                case .book: CognitionEditor()
+                case .appearance: AppearanceView()
+                }
+            }
+        }
+    }
 
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    ForEach(SampleToday.exercises) { ex in
-                        exerciseRow(ex)
+    private var fitnessDraft: DailyCheck {
+        var draft = store.data.days[HUDStore.dayKey(today)] ?? DailyCheck()
+        draft.plan = .training
+        return draft
+    }
+
+    private var missionScene: some View {
+        let mission = store.current
+        return ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [ExpeditionStyle.sceneTop, ExpeditionStyle.sceneBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+            ExpeditionArt().frame(height: 215).frame(maxHeight: .infinity, alignment: .bottom)
+            LinearGradient(colors: [ExpeditionStyle.sceneShade.opacity(0.95), ExpeditionStyle.sceneShade.opacity(0.55), .clear],
+                           startPoint: .leading, endPoint: .trailing)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 7) {
+                    Image(systemName: "flag.fill")
+                    Text("主线任务").tracking(1)
+                }.font(.caption.bold()).foregroundStyle(ExpeditionStyle.gold)
+                Text(mission?.title ?? "选择今天的主线")
+                    .font(.title.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(mission?.finishedAt != nil
+                     ? "这条主线已收尾。设定下一条，继续推进。"
+                     : mission?.next.isEmpty == false ? mission!.next
+                     : "确定目标与验收条件，开始推进。")
+                    .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
+                    .lineLimit(2)
+                Spacer(minLength: 20)
+                // Three actions side by side when they fit, stacked
+                // at large Dynamic Type / narrow widths.
+                ViewThatFits(in: .horizontal) {
+                    missionActions(mission: mission, vertical: false)
+                    missionActions(mission: mission, vertical: true)
+                }
+            }.padding(16)
+        }
+        .frame(minHeight: 225)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(ExpeditionStyle.line, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func missionActions(mission: Mission?, vertical: Bool) -> some View {
+        let layout = vertical
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            Button {
+                sheet = mission?.finishedAt != nil ? .newMission : .mission
+            } label: {
+                Label(mission == nil ? "设定主线"
+                      : mission?.finishedAt != nil ? "设定下一条主线"
+                      : "查看 / 编辑", systemImage: "arrow.right")
+                    .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .background(ExpeditionStyle.mint, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            if let mission {
+                Button { sheet = .crew } label: {
+                    Label(crewLabel(for: mission), systemImage: "person.2.fill")
+                        .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(ExpeditionStyle.panel.opacity(0.35), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .accessibilityLabel("协战任务")
+            }
+            if let mission, mission.finishedAt == nil {
+                Button("收尾") {
+                    var finished = mission
+                    finished.status = .closed
+                    finished.finishedAt = Date()
+                    // Finishing keeps it selected so the card can
+                    // offer 设定下一条主线 right away.
+                    _ = store.save(finished, select: true)
+                }
+                .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+        }
+    }
+
+    private func crewLabel(for mission: Mission) -> String {
+        let tasks = store.data.crew.filter { $0.missionID == mission.id }
+        let review = tasks.filter { $0.state == .review }.count
+        if review > 0 { return "协战 · \(review) 待验收" }
+        return tasks.isEmpty ? "协战" : "协战 · \(tasks.count)"
+    }
+
+    private var statusPanel: some View {
+        let check = store.data.days[HUDStore.dayKey(today)]
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Label("角色状态", systemImage: "waveform.path.ecg").font(.headline)
+                    .foregroundStyle(ExpeditionStyle.ink)
+                Spacer()
+                Button(check == nil ? "开始自评" : "更新") { sheet = .check }
+                    .font(.footnote.bold()).foregroundStyle(ExpeditionStyle.mint)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            HStack(alignment: .top, spacing: 14) {
+                stat("生命", value: check?.health, color: ExpeditionStyle.adaptive("A73B51", "F28A97"))
+                stat("体力", value: check?.energy, color: ExpeditionStyle.mint)
+                stat("精神", value: check?.focus, color: ExpeditionStyle.adaptive("285EA8", "8BB5F5"))
+            }
+        }.padding(16).expeditionPanel()
+    }
+
+    private func stat(_ name: String, value: Int?, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(name).font(.caption.weight(.semibold)).foregroundStyle(ExpeditionStyle.muted)
+                Spacer(minLength: 0)
+                Text(value.map { "\($0)/5" } ?? "—").font(.caption.monospacedDigit()).foregroundStyle(color)
+            }
+            HStack(spacing: 3) {
+                ForEach(0..<5) { i in
+                    Capsule().fill(i < (value ?? 0) ? color : ExpeditionStyle.muted.opacity(0.35)).frame(height: 5)
+                }
+            }
+        }.frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(value.map { "\($0)，共 5 格" } ?? "未自评")
+    }
+
+    private func miniPanel(_ title: String, detail: String, icon: String, color: Color,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: icon).font(.title2).foregroundStyle(color)
+                Text(title).font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                Text(detail).font(.caption).foregroundStyle(ExpeditionStyle.muted)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(16).expeditionPanel()
+        }.buttonStyle(.plain)
+    }
+
+    private var wealthLabel: String {
+        guard store.data.monthlyCost > 0 else { return "设定储备" }
+        return (store.data.reserve / store.data.monthlyCost).formatted(.number.precision(.fractionLength(1))) + " 个月"
+    }
+}
+
+struct MissionEditor: View {
+    @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State var draft: Mission
+    @State private var text: String
+    @State private var settings = false
+    @State private var busy = false
+    @State private var error = ""
+    // AI整理结果先放这里预览确认，不直接覆盖用户已填内容。
+    @State private var previewText: String?
+    private let isNew: Bool
+
+    private static let labels = ["目标", "下一步", "今天的下一步", "验收", "怎样算通过",
+                                 "前提", "共同前提", "卡点", "复盘", "下次会改变哪一步"]
+
+    /// `isNew` is explicit at call sites: guessing from an empty title
+    /// would treat editing a title-less history mission as new and
+    /// steal the current slot on save.
+    init(draft: Mission, isNew: Bool) {
+        _draft = State(initialValue: draft)
+        self.isNew = isNew
+        _text = State(initialValue: LabeledText.compose([
+            ("目标", draft.title), ("下一步", draft.next),
+            ("验收", draft.acceptance), ("前提", draft.assumption),
+            ("卡点", draft.obstacle), ("复盘", draft.reflection)
+        ]))
+    }
+
+    var body: some View {
+        Form {
+            if previewText == nil {
+            Section(isNew ? "一次写完" : "主线（一次写完）") {
+                Text("注意项：目标、今天的下一步、怎样算通过 / 谁验收、共同前提；卡住时写卡点，收尾时写复盘。可以分行标注，也可以写成一段，第一行作为标题。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextEditor(text: $text)
+                    .frame(minHeight: 160)
+                    .disabled(busy)
+                    .accessibilityLabel("任务内容，一次写完")
+                    .accessibilityHint("注意写清目标、下一步、验收和共同前提")
+                if isNew {
+                    Button {
+                        if OpenRouterKey.read().isEmpty { settings = true }
+                        else { Task { await organizePreview() } }
+                    } label: {
+                        if busy { ProgressView() }
+                        else { Label("GPT-4o mini 整理预览", systemImage: "sparkles") }
+                    }
+                    .disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Text("AI（openai/gpt-4o-mini）会整理下一步和验收条件，结果先预览确认，不会覆盖你已填的内容。也可以直接保存。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(scheme == .dark ? Color.red : Color(hex: "B42318")) }
+            }
+            } else {
+                Section("原文") {
+                    Text(text).font(.footnote).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                Section("AI 整理预览") {
+                    TextEditor(text: Binding(get: { previewText ?? "" },
+                                             set: { previewText = $0 }))
+                        .frame(minHeight: 140)
+                        .accessibilityLabel("AI 整理预览，一次改完")
+                        .accessibilityHint("注意目标、下一步、验收和共同前提")
+                    Text("可以先改再采用。AI 留空的项不会覆盖你已填的内容；放弃预览则保留原文。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(scheme == .dark ? Color.red : Color(hex: "B42318")) }
+                    Button("采用预览并保存") { adoptPreview() }.disabled(busy)
+                    Button("放弃预览", role: .destructive) { previewText = nil }
+                        .disabled(busy)
+                }
+            }
+            Section("状态与截止") {
+                if let invalidReason {
+                    Text(invalidReason).font(.footnote).foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
+                }
+                Picker("状态", selection: $draft.status) {
+                    ForEach(Mission.Status.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                if !parsed.assumption.isEmpty || draft.verified {
+                    Toggle("已核实前提", isOn: $draft.verified)
+                }
+                Toggle("设截止日", isOn: Binding(get: { draft.deadline != nil },
+                                                   set: { draft.deadline = $0 ? Date() : nil }))
+                if let deadline = draft.deadline {
+                    DatePicker("截止日", selection: Binding(get: { draft.deadline ?? deadline },
+                                                             set: { draft.deadline = $0 }), displayedComponents: .date)
+                    Stepper("发现与补救 \(draft.recoveryDays) 天", value: $draft.recoveryDays, in: 0...365)
+                }
+            }
+            if draft.status == .passed || draft.status == .closed {
+                Section("收尾收获") {
+                    Text("这次拿到了哪几种经验？会记入任务日志的三种经验计数。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    ForEach(Mission.Gain.allCases) { gain in
+                        Toggle(gain.rawValue, isOn: Binding(
+                            get: { draft.gains.contains(gain) },
+                            set: { on in
+                                var gains = draft.gains
+                                if on { gains.insert(gain) } else { gains.remove(gain) }
+                                draft.gains = gains
+                            }))
                     }
                 }
+            }
+        }
+        .expeditionForm()
+        .navigationTitle(isNew ? "新任务" : "编辑主线")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") { _ = save() }.disabled(!valid || busy)
+            }
+        }
+        .sheet(isPresented: $settings) { NavigationStack { OpenRouterSettings() } }
+        .interactiveDismissDisabled(busy)
+    }
 
-                // Boxing: single item
-                HStack {
-                    Text("空击")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("5 分钟")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
-                    Spacer()
-                    fitnessCell(done: SampleToday.boxingDone)
+    private struct Fields {
+        var title = "", next = "", acceptance = "", assumption = ""
+        var obstacle = "", reflection = ""
+    }
+
+    private func parse(_ body: String) -> Fields {
+        let raw = LabeledText.parse(body, labels: Self.labels)
+        var fields = Fields(
+            title: raw["目标"] ?? "",
+            next: raw["下一步"] ?? raw["今天的下一步"] ?? "",
+            acceptance: raw["验收"] ?? raw["怎样算通过"] ?? "",
+            assumption: raw["前提"] ?? raw["共同前提"] ?? "",
+            obstacle: raw["卡点"] ?? "",
+            reflection: raw["复盘"] ?? raw["下次会改变哪一步"] ?? "")
+        let preambleLines = (raw[""] ?? "").components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        if fields.title.isEmpty {
+            fields.title = preambleLines.first.map {
+                LabeledText.firstLine($0, labels: Self.labels)
+            } ?? ""
+            // Unlabeled lines after the title are kept as the next step,
+            // ahead of any labeled 下一步, instead of being dropped.
+            let rest = preambleLines.dropFirst().joined(separator: "\n")
+            if !rest.isEmpty {
+                fields.next = fields.next.isEmpty ? rest : rest + "\n" + fields.next
+            }
+        } else if !preambleLines.isEmpty {
+            let preamble = preambleLines.joined(separator: "\n")
+            fields.next = fields.next.isEmpty ? preamble : preamble + "\n" + fields.next
+        }
+        fields.title = LabeledText.firstLine(fields.title)
+        return fields
+    }
+
+    private var parsed: Fields { parse(text) }
+
+    private func isValid(_ fields: Fields) -> Bool {
+        !fields.title.isEmpty &&
+            (draft.status != .passed || !fields.acceptance.isEmpty) &&
+            (draft.status != .blocked || !fields.obstacle.isEmpty)
+    }
+
+    private var valid: Bool { isValid(parsed) }
+
+    private var invalidReason: String? {
+        let fields = parsed
+        if fields.title.isEmpty { return "先写目标，第一行作为标题。" }
+        if draft.status == .passed && fields.acceptance.isEmpty {
+            return "状态为已验收时，文本里要写「验收：…」。"
+        }
+        if draft.status == .blocked && fields.obstacle.isEmpty {
+            return "状态为卡住了时，文本里要写「卡点：…」。"
+        }
+        return nil
+    }
+
+    @MainActor private func organizePreview() async {
+        guard !busy else { return }
+        busy = true
+        error = ""
+        defer { busy = false }
+        do {
+            let result = try await OpenRouterClient.organize(text)
+            previewText = LabeledText.compose([
+                ("目标", result.title), ("下一步", result.next),
+                ("验收", result.acceptance), ("前提", result.assumption)
+            ])
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func adoptPreview() {
+        guard let previewText else { return }
+        var merged = parsed
+        let preview = parse(previewText)
+        // Only non-empty AI fields replace the draft, so details the
+        // user already filled in survive an empty AI answer.
+        if !preview.title.isEmpty { merged.title = preview.title }
+        if !preview.next.isEmpty { merged.next = preview.next }
+        if !preview.acceptance.isEmpty { merged.acceptance = preview.acceptance }
+        if !preview.assumption.isEmpty { merged.assumption = preview.assumption }
+        guard isValid(merged) else {
+            error = "还不能保存：状态为已验收需要验收条件，卡住了需要写卡点。预览已保留，补齐后再采用。"
+            return
+        }
+        // Only replace the original text after a successful save, so
+        // abandoning the preview always returns to what the user wrote.
+        if save(merged) {
+            text = LabeledText.compose([
+                ("目标", merged.title), ("下一步", merged.next),
+                ("验收", merged.acceptance), ("前提", merged.assumption),
+                ("卡点", merged.obstacle), ("复盘", merged.reflection)
+            ])
+            self.previewText = nil
+        }
+    }
+
+    @discardableResult
+    private func save(_ fields: Fields? = nil) -> Bool {
+        let fields = fields ?? parsed
+        draft.title = fields.title
+        draft.next = fields.next
+        draft.acceptance = fields.acceptance
+        if fields.assumption != draft.assumption { draft.verified = false }
+        draft.assumption = fields.assumption
+        draft.obstacle = fields.obstacle
+        draft.reflection = fields.reflection
+        if draft.status == .passed || draft.status == .closed { draft.finishedAt = draft.finishedAt ?? Date() }
+        else { draft.finishedAt = nil }
+        // Only a new mission (or the already-current one) becomes /
+        // stays current; editing history must not switch the main line.
+        if store.save(draft, select: isNew || store.data.selectedMissionID == draft.id) {
+            error = ""
+            dismiss()
+            return true
+        }
+        error = "保存失败，内容未丢失。请检查本机存储后重试。"
+        return false
+    }
+}
+
+struct MissionHistory: View {
+    @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            Section("三种经验") {
+                ForEach(Mission.Gain.allCases) { gain in
+                    LabeledContent(gain.rawValue, value: "\(store.data.missions.filter { $0.finishedAt != nil && $0.gains.contains(gain) }.count)")
                 }
-                .foregroundColor(HUDTheme.survivalText)
-
-                // 7-day history (display only), toggled by the round chevron
-                if showHistory {
-                    VStack(spacing: 7) {
-                        ForEach(SampleWisdom.history, id: \.day) { h in
-                            HStack(spacing: 8) {
-                                Text(h.day)
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .frame(width: 42, alignment: .leading)
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.white.opacity(0.45))
-                                        Capsule()
-                                            .fill(LinearGradient(colors: [HUDTheme.fitDoneFrom, HUDTheme.fitDoneTo],
-                                                                 startPoint: .leading, endPoint: .trailing))
-                                            .frame(width: geo.size.width * CGFloat(h.done) / 21.0)
-                                    }
-                                }
-                                .frame(height: 6)
-                                Text("\(h.done)/21")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .frame(width: 36, alignment: .trailing)
+            }
+            Section("任务") {
+                if store.data.missions.isEmpty {
+                    Text("还没有任务记录，设定第一条主线后会出现在这里。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                ForEach(store.data.missions) { mission in
+                    NavigationLink {
+                        MissionEditor(draft: mission, isNew: false)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(mission.title)
+                            Text(mission.status.rawValue).font(.caption).foregroundStyle(.secondary)
+                            if !mission.reflection.isEmpty {
+                                Text(mission.reflection).font(.subheadline).lineLimit(2)
                             }
-                            .foregroundColor(HUDTheme.survivalText)
+                        }
+                    }
+                    .swipeActions {
+                        Button("置为主线") {
+                            if store.update({ $0.selectedMissionID = mission.id }) { dismiss() }
+                        }.tint(.blue)
+                    }
+                }
+                NavigationLink("新建主线") { MissionEditor(draft: Mission(), isNew: true) }
+            }
+        }
+        .expeditionForm()
+        .navigationTitle("任务日志")
+        .toolbar { Button("关闭") { dismiss() } }
+    }
+}
+
+private struct CheckEditor: View {
+    @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
+    let day: Date
+    @State var draft: DailyCheck
+
+    var body: some View {
+        Form {
+            Section("自评") {
+                Stepper("生命 \(draft.health)/5", value: $draft.health, in: 1...5)
+                Stepper("体力 \(draft.energy)/5", value: $draft.energy, in: 1...5)
+                Stepper("精神 \(draft.focus)/5", value: $draft.focus, in: 1...5)
+            }
+            Section("训练与恢复") {
+                Picker("计划", selection: $draft.plan) {
+                    ForEach(DailyCheck.Plan.allCases) { Text($0.rawValue).tag($0) }
+                }
+                if draft.plan == .training {
+                    ForEach(["深蹲", "推肩", "俯卧撑", "单臂划船"], id: \.self) { name in
+                        let binding = Binding(get: { draft.exerciseCounts?[name] ?? 0 }, set: { count in
+                            var counts = draft.exerciseCounts ?? [:]
+                            counts[name] = count
+                            draft.exerciseCounts = counts
+                        })
+                        Stepper("\(name) \(binding.wrappedValue) 组", value: binding, in: 0...5)
+                    }
+                    // 空击 is binary on the board (done / not done,
+                    // 5 minutes), so the editor caps it at 1 to match.
+                    let shadowBinding = Binding(
+                        get: { min(draft.exerciseCounts?["空击"] ?? 0, 1) },
+                        set: { count in
+                            var counts = draft.exerciseCounts ?? [:]
+                            counts["空击"] = count
+                            draft.exerciseCounts = counts
+                        })
+                    Stepper("空击 5 分钟（\(shadowBinding.wrappedValue > 0 ? "已完成" : "未完成")）",
+                            value: shadowBinding, in: 0...1)
+                }
+                TextField("今天做了什么？", text: $draft.training, axis: .vertical)
+            }
+            Section("最近七天") {
+                // Walk back from the window day, not the calendar day:
+                // at 01:00 the row labeled "昨天" must show yesterday's
+                // window record, not the one filed under today.
+                ForEach(0..<7) { offset in
+                    if let date = Calendar.current.date(byAdding: .day, value: -offset, to: HUDStore.dayDate(day)) {
+                        let previous = store.data.days[HUDStore.dayKey(date)]
+                        LabeledContent(date.formatted(.dateTime.month().day()),
+                                       value: previous?.plan.rawValue ?? "未记录")
+                    }
+                }
+            }
+        }
+        .expeditionForm()
+        .navigationTitle("角色状态")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    // Day at save time, not open time: an editor left
+                    // open across midnight records the window day at
+                    // save time (00:00-03:59 still counts as yesterday).
+                    if store.update({ $0.days[HUDStore.dayKey(Date())] = draft }) { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct FinanceEditor: View {
+    @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var text: String
+
+    init(reserve: Double, cost: Double) {
+        _text = State(initialValue: reserve == 0 && cost == 0 ? ""
+            : "\(Self.format(reserve)) / \(Self.format(cost))")
+    }
+
+    private static func format(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...6)).grouping(.never))
+    }
+
+    /// One input, two numbers: "可用储备 / 每月基本开销", same currency.
+    private var amounts: (reserve: Double, cost: Double)? { AmountPair.parse(text) }
+
+    var body: some View {
+        Form {
+            Section("保命垫（一次写完）") {
+                Text("注意项：可用储备、每月基本开销，用同一种货币，写成「储备 / 月开销」，例如 12000 / 3000。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextField("12000 / 3000", text: $text)
+                    .keyboardType(.numbersAndPunctuation)
+                    .accessibilityLabel("可用储备除以每月基本开销")
+                    .accessibilityHint("格式：储备斜杠月开销，例如 12000 斜杠 3000")
+                if amounts == nil,
+                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Label("格式应为：可用储备 / 每月基本开销，例如 12000 / 3000",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
+                }
+            }
+            if let amounts, amounts.cost > 0 {
+                LabeledContent("保命垫", value: (amounts.reserve / amounts.cost)
+                    .formatted(.number.precision(.fractionLength(1))) + " 个月")
+            }
+        }
+        .expeditionForm()
+        .navigationTitle("保命垫")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    guard let amounts else { return }
+                    if store.update({ $0.reserve = amounts.reserve; $0.monthlyCost = amounts.cost }) {
+                        dismiss()
+                    }
+                }.disabled(amounts == nil)
+            }
+        }
+    }
+}
+
+struct CrewList: View {
+    @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
+    let mission: Mission
+
+    var body: some View {
+        List {
+            Section {
+                if store.data.crew.filter({ $0.missionID == mission.id }).isEmpty {
+                    Text("还没有协战任务，点下方添加。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                ForEach(store.data.crew.filter { $0.missionID == mission.id }) { item in
+                    NavigationLink {
+                        CrewEditor(draft: item)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(item.title)
+                            Text([item.owner, item.state.rawValue].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
-
-                HStack {
-                    Spacer()
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { showHistory.toggle() }
-                    } label: {
-                        Circle()
-                            .fill(Color.white.opacity(0.7))
-                            .frame(width: 20, height: 20)
-                            .overlay(Image(systemName: showHistory ? "chevron.up" : "chevron.down")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(HUDTheme.survivalText))
-                    }
-                }
-            }
+                NavigationLink("添加协战任务") { CrewEditor(draft: CrewTask(missionID: mission.id)) }
+            } header: { Text(mission.title) }
+            footer: { Text("状态由你更新。可附上 Agent 会话、PR 或 CI 结果链接。") }
         }
-    }
-
-    private func exerciseRow(_ ex: FitnessExercise) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(ex.name)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(ex.unit)
-                    .font(.system(size: 11))
-                    .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
-                Spacer()
-                if ex.done == ex.total {
-                    Text("✓完成")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.white.opacity(0.75))
-                        .clipShape(Capsule())
-                }
-            }
-            HStack(spacing: 5) {
-                ForEach(0..<ex.total, id: \.self) { i in
-                    fitnessCell(done: i < ex.done)
-                }
-            }
-        }
-        .foregroundColor(HUDTheme.survivalText)
-        .background(
-            LinearGradient(
-                colors: [Color(hex: "8ECBF8").opacity(ex.done == ex.total ? 0.20 : 0),
-                         Color(hex: "63C7DE").opacity(ex.done == ex.total ? 0.10 : 0)],
-                startPoint: .topLeading, endPoint: .bottomTrailing)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-    }
-
-    private func fitnessCell(done: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 6)
-                .fill(done
-                      ? LinearGradient(colors: [HUDTheme.fitDoneFrom, HUDTheme.fitDoneTo],
-                                       startPoint: .top, endPoint: .bottom)
-                      : LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.35)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 20, height: 20)
-                .overlay(RoundedRectangle(cornerRadius: 6)
-                    .stroke(Color.white.opacity(0.8), lineWidth: 1))
-            if done {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(.white)
-            }
-        }
-    }
-
-    // MARK: - Wealth card (yellow pastel)
-    private var wealthCard: some View {
-        HUDCard(.wealth, scheme: scheme) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("财富")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(-0.2)
-                    Spacer()
-                    Text("BTC 永续")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(HUDTheme.wealthText.opacity(HUDTheme.cardSubtitleOpacity))
-                }
-                .foregroundColor(HUDTheme.wealthText)
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(SampleToday.btcPrice)
-                        .font(.system(size: 17, weight: .bold, design: .monospaced))
-                    Text(SampleToday.btcChange)
-                        .font(.system(size: 12, weight: .heavy))
-                        .foregroundColor(SampleToday.btcChangeUp ? Color(hex: "1E7A46") : Color(hex: "B3261E"))
-                }
-                .foregroundColor(HUDTheme.wealthText)
-                Sparkline(points: SampleToday.sparkline)
-                    .frame(height: 44)
-            }
-        }
-    }
-
-    // MARK: - Mission card (pink pastel)
-    private var missionCard: some View {
-        HUDCard(.mission, scheme: scheme) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("主线")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(-0.2)
-                    Spacer()
-                    PillBadge(text: "待填", color: HUDTheme.missionText)
-                }
-                .foregroundColor(HUDTheme.missionText)
-                Text(SampleToday.missionMain)
-                    .font(.system(size: 13))
-                    .foregroundColor(HUDTheme.missionText)
-                HStack {
-                    Text(SampleToday.missionToday)
-                        .font(.system(size: 13))
-                        .foregroundColor(HUDTheme.missionText)
-                    Spacer()
-                    Text("保存")
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundColor(HUDTheme.missionText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Color.white)
-                        .clipShape(Capsule())
-                }
-            }
-        }
-    }
-
-    // MARK: - Cognition card (green pastel)
-    private var cognitionCard: some View {
-        HUDCard(.cognition, scheme: scheme) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("认知")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(-0.2)
-                    Spacer()
-                    PillBadge(text: "\(SampleToday.cognition.count) 本在列", color: HUDTheme.cognitionText)
-                }
-                .foregroundColor(HUDTheme.cognitionText)
-                ForEach(SampleToday.cognition, id: \.title) { item in
-                    HStack {
-                        Text(item.title)
-                            .font(.system(size: 13, weight: .semibold))
-                        Spacer()
-                        Text(item.tag)
-                            .font(.system(size: 10, weight: .bold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.white.opacity(0.85))
-                            .clipShape(Capsule())
-                    }
-                    .foregroundColor(HUDTheme.cognitionText)
-                }
-            }
-        }
+        .expeditionForm()
+        .navigationTitle("协战")
+        .toolbar { Button("关闭") { dismiss() } }
     }
 }
 
-// MARK: - 锦囊 sheet (dark purple in dark mode, cream in light mode)
-// Height follows content: the sheet reports its VStack height so the
-// detent can hug it instead of leaving a blank half sheet.
-private struct WisdomHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
-    }
-}
-
-struct WisdomSheet: View {
-    let quote: (quote: String, source: String)
-    let onDraw: () -> Void
-    let onHeight: (CGFloat) -> Void
+private struct CrewEditor: View {
+    @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @State var draft: CrewTask
+    @State private var text: String
+
+    private static let labels = ["子任务", "负责人", "Agent 或协作者", "协作者", "成果链接", "链接"]
+
+    init(draft: CrewTask) {
+        _draft = State(initialValue: draft)
+        _text = State(initialValue: LabeledText.compose([
+            ("子任务", draft.title), ("负责人", draft.owner),
+            ("成果链接", draft.reference)
+        ]))
+    }
+
+    private var fields: (title: String, owner: String, reference: String) {
+        let raw = LabeledText.parse(text, labels: Self.labels)
+        var title = raw["子任务"] ?? ""
+        let preambleLines = (raw[""] ?? "").components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        if title.isEmpty {
+            // Keep unlabeled extra lines with the title instead of
+            // silently dropping them on save.
+            title = preambleLines.joined(separator: "\n")
+        } else if !preambleLines.isEmpty {
+            title += "\n" + preambleLines.joined(separator: "\n")
+        }
+        return (title,
+                raw["负责人"] ?? raw["Agent 或协作者"] ?? raw["协作者"] ?? "",
+                raw["成果链接"] ?? raw["链接"] ?? "")
+    }
+
+    private var link: URL? {
+        let reference = fields.reference.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: reference), url.scheme == "https", url.host != nil
+        else { return nil }
+        return url
+    }
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("刺客锦囊")
-                .font(.system(size: 18, weight: .bold))
-            Text("50 金币抽一张今日锦囊")
-                .font(.system(size: 12))
-                .foregroundColor(.secondary)
-            Text(quote.quote)
-                .font(.system(size: 16, weight: .medium))
-                .multilineTextAlignment(.center)
-                .lineSpacing(5)
-                .padding(.vertical, 8)
-            Text(quote.source)
-                .font(.system(size: 12))
-                .foregroundColor(.secondary)
-            HStack(spacing: 12) {
-                Button("关闭") { dismiss() }
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(.primary)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 11)
-                    .background(Color.primary.opacity(0.08))
-                    .clipShape(Capsule())
-                Button { onDraw() } label: {
-                    HStack(spacing: 6) {
-                        Text("抽一张 · 50")
-                        // Same radial gold coin as the header gold/diamond row
-                        Circle()
-                            .fill(RadialGradient(
-                                colors: [Color(hex: "FFEFA8"), HUDTheme.goldMid, Color(hex: "C77F00")],
-                                center: .center, startRadius: 1, endRadius: 7))
-                            .frame(width: 14, height: 14)
-                    }
+        Form {
+            Section("协战任务（一次写完）") {
+                Text("注意项：子任务、负责人（Agent 或协作者）、成果链接（选填，https）。第一行作为子任务标题。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextEditor(text: $text)
+                    .frame(minHeight: 120)
+                    .accessibilityLabel("协战任务，一次写完")
+                    .accessibilityHint("注意写清子任务、负责人和成果链接")
+            }
+            Section("状态") {
+                Picker("状态", selection: $draft.state) {
+                    ForEach(CrewTask.State.allCases) { Text($0.rawValue).tag($0) }
                 }
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(Color(hex: "3A2E00"))
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 11)
-                    .background(HUDTheme.goldText)
-                    .clipShape(Capsule())
+                if let link { Link("打开成果", destination: link) }
+                if fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("第一行要写子任务标题。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if !fields.reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                          link == nil {
+                    Label("成果链接需以 https:// 开头，或删掉链接一行再保存。",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
+                }
             }
-            .padding(.top, 4)
-            Text("智慧辨局，耐心等风，勇气出手 — 猎手")
-                .font(.system(size: 10.5))
-                .foregroundColor(.secondary)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(
-            GeometryReader { geo in
-                Color.clear.preference(key: WisdomHeightKey.self, value: geo.size.height)
+        .expeditionForm()
+        .navigationTitle("协战任务")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { dismiss() }
             }
-        )
-        .onPreferenceChange(WisdomHeightKey.self, perform: onHeight)
-        .background(
-            scheme == .dark
-                ? LinearGradient(colors: [Color(hex: "2A1F3D"), Color(hex: "1C2030")],
-                                 startPoint: .topLeading, endPoint: .bottomTrailing)
-                : LinearGradient(colors: [Color(hex: "FDF3D3"), Color(hex: "FDFAF0")],
-                                 startPoint: .topLeading, endPoint: .bottomTrailing)
-        )
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    draft.title = fields.title
+                    draft.owner = fields.owner
+                    draft.reference = fields.reference
+                    if store.update({ data in
+                        if let index = data.crew.firstIndex(where: { $0.id == draft.id }) {
+                            data.crew[index] = draft
+                        } else { data.crew.append(draft) }
+                        if draft.state != .review { data.readIDs.remove("review-\(draft.id)") }
+                    }) { dismiss() }
+                }.disabled(fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                           (!fields.reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && link == nil))
+            }
+        }
     }
 }
 
-// MARK: - Sparkline (brown/gold line)
-struct Sparkline: View {
-    let points: [Double]
-
+private struct TipView: View {
+    @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
+    let day: Date
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            let stepX = w / CGFloat(max(points.count - 1, 1))
-            let pts: [CGPoint] = points.enumerated().map { i, v in
-                CGPoint(x: CGFloat(i) * stepX, y: h - CGFloat(v) * h)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("当前锦囊", systemImage: "sparkles").font(.headline)
+                Text(store.tip(on: day)).font(.title3)
             }
-            ZStack {
-                Path { p in
-                    guard let first = pts.first else { return }
-                    p.move(to: CGPoint(x: first.x, y: h))
-                    for pt in pts { p.addLine(to: pt) }
-                    p.addLine(to: CGPoint(x: pts.last?.x ?? 0, y: h))
-                    p.closeSubpath()
-                }
-                .fill(HUDTheme.chartLine.opacity(0.18))
-                Path { p in
-                    guard let first = pts.first else { return }
-                    p.move(to: first)
-                    for pt in pts.dropFirst() { p.addLine(to: pt) }
-                }
-                .stroke(HUDTheme.chartLine, lineWidth: 2)
-            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(ExpeditionStyle.background)
+        .toolbar { Button("关闭") { dismiss() } }
+        .presentationDetents([.medium, .large])
     }
 }

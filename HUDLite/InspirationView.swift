@@ -1,128 +1,174 @@
 import SwiftUI
 
 struct InspirationView: View {
+    @EnvironmentObject private var store: HUDStore
     @Environment(\.colorScheme) private var scheme
-    @State private var notes = SampleInspiration.notes
+    @State private var text = ""
+    @State private var editing: Idea?
+    @State private var deleting: Idea?
+    @State private var openingMission: Mission?
+    @State private var chattingIdea: Idea?
+    @State private var expandedIdeas: Set<UUID> = []
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
-                influenceCard
-                notesList
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-        }
-    }
-
-    // MARK: - Influence card (light purple pastel)
-    private var influenceCard: some View {
-        HUDCard(.influence, scheme: scheme) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("影响力")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(-0.2)
-                    Spacer()
-                    Text("社交媒体 · 向外扩")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("FIELD NOTES  /  LAB").font(.caption2.bold().monospaced())
+                        .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
+                    Text("灵感").font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
                 }
-                .foregroundColor(HUDTheme.influenceText)
-
-                // X row
-                HStack(spacing: 10) {
-                    Text("𝕏")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.black)
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.85))
-                        .clipShape(Circle())
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(SampleInspiration.xHandle)
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(SampleInspiration.xName)
-                            .font(.system(size: 11.5))
-                            .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(SampleInspiration.xFollowers)
-                            .font(.system(size: 16, weight: .heavy, design: .monospaced))
-                        Text("粉丝")
-                            .font(.system(size: 10))
-                            .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
-                    }
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(SampleInspiration.xFollowing)
-                            .font(.system(size: 16, weight: .heavy, design: .monospaced))
-                        Text("正在关注")
-                            .font(.system(size: 10))
-                            .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
-                    }
-                }
-                .foregroundColor(HUDTheme.influenceText)
-
-                // 示例平台 row
-                HStack {
-                    Text("示例平台")
-                        .font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    Text("\(SampleInspiration.exampleFollowers) 粉丝")
-                        .font(.system(size: 12))
-                        .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
-                    Text("+ 更新")
-                        .font(.system(size: 11, weight: .bold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.85))
-                        .clipShape(Capsule())
-                }
-                .foregroundColor(HUDTheme.influenceText)
-
-                Text("\(SampleInspiration.totalFollowers) / 总粉丝")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(HUDTheme.influenceText.opacity(HUDTheme.cardSubtitleOpacity))
-            }
-        }
-    }
-
-    // MARK: - Inspiration notes (14px cards, faint checkbox)
-    private var notesList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("灵感记录")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundColor(HUDTheme.textColor(scheme))
-            ForEach($notes) { $note in
-                HStack(alignment: .top, spacing: 10) {
-                    Text(note.text)
-                        .font(.system(size: 13.5))
-                        .lineSpacing(2)
-                        .foregroundColor(HUDTheme.textColor(scheme))
-                        .opacity(note.done ? 0.55 : 1)
-                    Spacer()
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("低成本试探", systemImage: "flask.fill")
+                        .font(.headline).foregroundStyle(ExpeditionStyle.gold)
+                    Text("先记下想法。")
+                        .font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
+                    TextField("记一个灵感", text: $text, axis: .vertical)
+                        .lineLimit(1...6)
+                        .padding(12).background(ExpeditionStyle.background, in: RoundedRectangle(cornerRadius: 12))
                     Button {
-                        note.done.toggle()
+                        let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if store.update({ $0.ideas.insert(Idea(text: note), at: 0) }) { text = "" }
                     } label: {
-                        ZStack {
-                            Circle()
-                                .stroke(note.done ? HUDTheme.checkDoneBorder(scheme) : HUDTheme.checkBorder(scheme), lineWidth: 1.5)
-                                .frame(width: 20, height: 20)
-                            if note.done {
-                                Circle()
-                                    .fill(HUDTheme.checkDoneBg(scheme))
-                                    .frame(width: 20, height: 20)
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(.white)
-                            }
-                        }
+                        // Custom label: borderedProminent puts white text
+                        // on mint, unreadable against dark-mode mint.
+                        Text("保存灵感")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(ExpeditionStyle.background)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 44)
+                            .background(ExpeditionStyle.mint, in: Capsule())
+                            .contentShape(Capsule())
                     }
+                    .buttonStyle(.plain)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
+                }.padding(16).expeditionPanel()
+                ForEach(store.data.ideas) { idea in
+                    VStack(alignment: .leading, spacing: 10) {
+                        // Long ideas collapse to 6 lines so one note
+                        // cannot fill the screen; short ones never
+                        // show the toggle.
+                        let isLong = idea.text.count > 180
+                            || idea.text.filter { $0 == "\n" }.count > 6
+                        let isExpanded = expandedIdeas.contains(idea.id)
+                        Text(idea.text).font(.body).foregroundStyle(ExpeditionStyle.ink)
+                            .lineLimit(isLong && !isExpanded ? 6 : nil)
+                        if isLong {
+                            Button(isExpanded ? "收起" : "展开全文") {
+                                if isExpanded { expandedIdeas.remove(idea.id) }
+                                else { expandedIdeas.insert(idea.id) }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(ExpeditionStyle.mint)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        HStack(spacing: 8) {
+                            if let mission = store.data.missions.first(
+                                        where: { $0.id == idea.trialID }) {
+                                Button { openingMission = mission } label: {
+                                    Label("已转为任务 · 查看", systemImage: "checkmark.circle")
+                                }
+                                .font(.caption).foregroundStyle(ExpeditionStyle.mint)
+                                .padding(.horizontal, 8)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            } else if idea.trialID != nil {
+                                Label("已转为任务（不在任务日志中）",
+                                      systemImage: "checkmark.circle")
+                                    .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                                    .frame(minHeight: 44)
+                            }
+                            Spacer()
+                            Button("开始对话") { chattingIdea = idea }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(ExpeditionStyle.mint)
+                                .padding(.horizontal, 8)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            Button("编辑") { editing = idea }
+                                .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                                .padding(.horizontal, 8)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            // Extra gap so 删除 is not fat-fingered
+                            // when aiming for 编辑.
+                            Button("删除", role: .destructive) { deleting = idea }
+                                .font(.caption)
+                                .padding(.horizontal, 8)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                                .padding(.leading, 12)
+                        }
+                    }.padding(16).expeditionPanel()
                 }
-                .padding(14)
-                .background(scheme == .dark ? HUDTheme.darkCard : Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .shadow(color: Color.black.opacity(0.05), radius: 6, x: 0, y: 3)
+            }.padding(18)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .sheet(item: $editing) { idea in
+            NavigationStack { IdeaEditor(idea: idea) }
+        }
+        .sheet(item: $openingMission) { mission in
+            NavigationStack { MissionEditor(draft: mission, isNew: false) }
+        }
+        .sheet(item: $chattingIdea) { idea in
+            NavigationStack { ChatView(openingText: idea.text) }
+        }
+        .confirmationDialog("删除这条灵感？", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            titleVisibility: .visible, presenting: deleting) { idea in
+            Button("删除灵感", role: .destructive) {
+                _ = store.update { $0.ideas.removeAll { $0.id == idea.id } }
+                deleting = nil
+            }
+            Button("取消", role: .cancel) { deleting = nil }
+        } message: { idea in
+            Text(idea.trialID == nil
+                 ? idea.text
+                 : "只删灵感本身，已转出的任务会保留在任务日志中。")
+        }
+    }
+}
+
+private struct IdeaEditor: View {
+    @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
+    let idea: Idea
+    @State private var text: String
+
+    init(idea: Idea) {
+        self.idea = idea
+        _text = State(initialValue: idea.text)
+    }
+
+    var body: some View {
+        Form {
+            Section("灵感（一次写完）") {
+                TextEditor(text: $text)
+                    .frame(minHeight: 120)
+                    .accessibilityLabel("灵感内容，一次写完")
+                if idea.trialID != nil {
+                    Text("只改灵感本身，已转出的任务标题不变。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .expeditionForm()
+        .navigationTitle("编辑灵感")
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if store.update({ data in
+                        if let i = data.ideas.firstIndex(where: { $0.id == idea.id }) {
+                            data.ideas[i].text = note
+                        }
+                    }) { dismiss() }
+                }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
     }
