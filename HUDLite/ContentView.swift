@@ -42,7 +42,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            HUDTheme.pageBackground(scheme: scheme)
+            ExpeditionStyle.background
                 .ignoresSafeArea()
 
             Group {
@@ -106,7 +106,8 @@ struct ContentView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(maxWidth: 372)
-        .background(.ultraThinMaterial)
+        .background(ExpeditionStyle.panel.opacity(0.96))
+        .overlay(Capsule().stroke(ExpeditionStyle.line, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 999))
         .shadow(color: Color.black.opacity(0.14), radius: 18, x: 0, y: 8)
     }

@@ -6,31 +6,59 @@ struct InspirationView: View {
     @State private var text = ""
     @State private var selected: Idea?
 
+    private static let prompts = [
+        "用 30 分钟做一个小工具，解决本周重复最多的动作",
+        "写一篇内容，观察读者是否愿意继续提问",
+        "请教一位同行，验证当前最不确定的前提"
+    ]
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("灵感").font(.largeTitle.bold())
-                HUDCard(.influence, scheme: scheme) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        TextField("记一个灵感", text: $text, axis: .vertical)
-                        Button("保存灵感") {
-                            let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if store.update({ $0.ideas.insert(Idea(text: note), at: 0) }) { text = "" }
-                        }.buttonStyle(.borderedProminent)
-                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("FIELD NOTES  /  LAB").font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
+                    Text("灵感实验室").font(.system(size: 32, weight: .bold)).foregroundStyle(ExpeditionStyle.ink)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("低成本试探", systemImage: "flask.fill")
+                        .font(.headline).foregroundStyle(ExpeditionStyle.gold)
+                    Text("先记下想法，再给它一个最小行动、投入上限和观察信号。")
+                        .font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
+                    TextField("记一个灵感", text: $text, axis: .vertical)
+                        .padding(12).background(ExpeditionStyle.background, in: RoundedRectangle(cornerRadius: 12))
+                    Button("保存灵感") {
+                        let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if store.update({ $0.ideas.insert(Idea(text: note), at: 0) }) { text = "" }
+                    }
+                    .buttonStyle(.borderedProminent).tint(ExpeditionStyle.mint)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.padding(18).expeditionPanel()
+                if store.data.ideas.isEmpty {
+                    Text("试探灵感").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
+                    ForEach(Self.prompts, id: \.self) { prompt in
+                        Button { selected = Idea(text: prompt) } label: {
+                            HStack {
+                                Image(systemName: "sparkle").foregroundStyle(ExpeditionStyle.gold)
+                                Text(prompt).font(.subheadline).foregroundStyle(ExpeditionStyle.ink)
+                                Spacer()
+                                Image(systemName: "arrow.right").font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                            }.padding(15).expeditionPanel()
+                        }.buttonStyle(.plain)
                     }
                 }
                 ForEach(store.data.ideas) { idea in
-                    HUDCard(.cognition, scheme: scheme) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(idea.text)
-                            if idea.trialID == nil {
-                                Button("转为试探任务") { selected = idea }
-                            } else { Label("已转为任务", systemImage: "checkmark.circle").font(.caption) }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(idea.text).font(.body).foregroundStyle(ExpeditionStyle.ink)
+                        if idea.trialID == nil {
+                            Button("转为试探任务") { selected = idea }.tint(ExpeditionStyle.mint)
+                        } else {
+                            Label("已转为任务", systemImage: "checkmark.circle")
+                                .font(.caption).foregroundStyle(ExpeditionStyle.muted)
                         }
-                    }
+                    }.padding(16).expeditionPanel()
                 }
-            }.padding(16)
+            }.padding(18)
         }
         .sheet(item: $selected) { idea in
             NavigationStack { TrialEditor(idea: idea) }
@@ -62,6 +90,7 @@ private struct TrialEditor: View {
                 Button("加入任务日志") {
                     let mission = Mission(title: idea.text, next: action + "\n上限与停手 · " + limit, acceptance: signal)
                     if store.update({ data in
+                        if !data.ideas.contains(where: { $0.id == idea.id }) { data.ideas.insert(idea, at: 0) }
                         guard let i = data.ideas.firstIndex(where: { $0.id == idea.id }),
                               data.ideas[i].trialID == nil else { return }
                         data.ideas[i].trialID = mission.id

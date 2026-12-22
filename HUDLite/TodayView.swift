@@ -7,54 +7,74 @@ struct TodayView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var today = Date()
     @State private var sheet: Panel?
+    @AppStorage("starter.complete") private var starterComplete = false
     private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     enum Panel: String, Identifiable {
-        case mission, history, check, finance, crew, tip, muse
+        case mission, history, check, finance, crew, tip, muse, starter
         var id: String { rawValue }
     }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("今日").font(.largeTitle.bold())
-                        Text("Be cool, be proud.").font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("EARTH ONLINE  /  OUCHEF")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .tracking(1.6).foregroundStyle(ExpeditionStyle.mint)
+                        Text("今日面板").font(.system(size: 32, weight: .bold))
+                            .foregroundStyle(ExpeditionStyle.ink)
                     }
                     Spacer()
-                    Button("Muse") { sheet = .muse }
-                        .buttonStyle(.bordered)
-                    Button { sheet = .tip } label: { Label("锦囊", systemImage: "sparkles") }
-                        .tint(HUDTheme.textColor(scheme))
+                    Button { sheet = .muse } label: {
+                        Image(systemName: "sparkles").font(.system(size: 18, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                            .foregroundStyle(ExpeditionStyle.mint)
+                            .background(ExpeditionStyle.panel, in: Circle())
+                    }.accessibilityLabel("Muse 协作")
+                }
+                missionScene
+                if !starterComplete {
+                    Button { sheet = .starter } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "compass.drawing").font(.title2)
+                                .foregroundStyle(ExpeditionStyle.gold)
+                                .frame(width: 48, height: 48)
+                                .background(ExpeditionStyle.gold.opacity(0.13), in: RoundedRectangle(cornerRadius: 14))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("新手任务 · 30 分钟").font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                                Text("选山、倒推、划红线，写出你的第一条主线。")
+                                    .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(ExpeditionStyle.gold)
+                        }.padding(15).expeditionPanel()
+                    }.buttonStyle(.plain)
+                }
+                statusPanel
+                HStack(spacing: 12) {
+                    miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled", color: ExpeditionStyle.gold) { sheet = .finance }
+                    miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill", color: ExpeditionStyle.mint) { sheet = .history }
                 }
                 Button(action: openGuide) {
-                    HUDCard(.cognition, scheme: scheme) {
-                        HStack {
-                            Image(systemName: "book.closed.fill")
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("地球 Online · 生存指南").font(.headline)
-                                Text("速通卡、新手任务与八章攻略").font(.caption)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption)
-                        }.foregroundStyle(HUDTheme.cognitionText)
-                    }
+                    HStack(spacing: 12) {
+                        Image(systemName: "map.fill").foregroundStyle(ExpeditionStyle.mint)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("生存指南").font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                            Text("速通卡 · 八章攻略 · 工具箱").font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption.bold()).foregroundStyle(ExpeditionStyle.muted)
+                    }.padding(16).expeditionPanel()
                 }.buttonStyle(.plain)
-                missionCard
-                dayProgress
-                checkCard
-                HUDCard(.wealth, scheme: scheme) {
-                    shortcut("财富", value: wealthLabel, icon: "shield") { sheet = .finance }
+                Button { sheet = .tip } label: {
+                    Label("今日锦囊", systemImage: "lightbulb.fill").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(ExpeditionStyle.gold)
                 }
-                HUDCard(.cognition, scheme: scheme) {
-                    shortcut("战后复盘", value: "任务 · 角色 · 系统", icon: "arrow.uturn.backward") {
-                        sheet = .history
-                    }
-                }
-            }
-            .padding(16)
+            }.padding(18)
         }
+        .safeAreaPadding(.top, 3)
         .onReceive(timer) { today = $0 }
         .onAppear { today = Date() }
         .sheet(item: $sheet) { panel in
@@ -68,105 +88,91 @@ struct TodayView: View {
                     if let mission = store.current { CrewList(mission: mission) }
                 case .tip: TipView(day: today)
                 case .muse: MuseView()
+                case .starter: StarterQuestView()
                 }
             }
         }
     }
 
-    private var dayProgress: some View {
-        let calendar = Calendar.current
-        let window = calendar.dateInterval(of: .day, for: today)
-        let remaining = max(0, Int((window?.end.timeIntervalSince(today) ?? 0) / 60))
-        let elapsed = max(0, today.timeIntervalSince(window?.start ?? today))
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("今日还剩 \(remaining / 60) 小时 \(remaining % 60) 分").font(.caption)
-            ProgressView(value: min(elapsed, window?.duration ?? 1), total: window?.duration ?? 1)
-        }
-        .padding(.horizontal, 12)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var missionCard: some View {
-        HUDCard(.mission, scheme: scheme) {
-            VStack(alignment: .leading, spacing: 11) {
-                HStack {
-                    Label("今日主线", systemImage: "flag.fill").font(.headline)
-                    Spacer()
-                    Button("任务日志") { sheet = .history }.font(.subheadline)
-                }
-                if let mission = store.current {
-                    Text(mission.title).font(.title2.bold())
-                    if !mission.next.isEmpty { Text(mission.next).font(.body) }
-                    if !mission.acceptance.isEmpty { Text("验收 · " + mission.acceptance).font(.subheadline) }
-                    if mission.status == .blocked { Label(mission.obstacle, systemImage: "pause.circle") }
-                    if !mission.assumption.isEmpty && !mission.verified {
-                        Label("共同前提待核实", systemImage: "questionmark.circle")
-                    }
-                    HStack {
-                        Text(mission.status.rawValue)
-                        Spacer()
-                        if let margin = mission.margin(on: today) {
-                            Label("时间余量 \(margin) 天", systemImage: "hourglass")
-                                .foregroundStyle(margin < 0 ? Color.red : HUDTheme.missionText)
-                        }
-                    }.font(.subheadline.weight(.semibold))
-                    HStack {
-                        Button("协战") { sheet = .crew }.buttonStyle(.bordered)
-                        Spacer()
-                        Button { sheet = .mission } label: {
-                            Text(mission.finishedAt == nil ? "推进 / 验收" : "查看复盘").foregroundStyle(.white)
-                        }
-                            .buttonStyle(.borderedProminent).tint(HUDTheme.missionText)
-                    }
-                } else {
-                    Text("今天最值得推进什么？").font(.title2.bold())
-                    Button { sheet = .mission } label: { Text("设定主线").foregroundStyle(.white) }
-                        .buttonStyle(.borderedProminent).tint(HUDTheme.missionText)
-                }
-            }.foregroundStyle(HUDTheme.missionText)
-        }
-    }
-
-    private var checkCard: some View {
-        HUDCard(.survival, scheme: scheme) {
+    private var missionScene: some View {
+        let mission = store.current
+        return ZStack(alignment: .topLeading) {
+            LinearGradient(colors: [Color(hex: "183A45"), Color(hex: "101D2C")], startPoint: .topLeading, endPoint: .bottomTrailing)
+            ExpeditionArt().frame(height: 215).frame(maxHeight: .infinity, alignment: .bottom)
+            LinearGradient(colors: [Color(hex: "102631").opacity(0.95), Color(hex: "102631").opacity(0.55), .clear],
+                           startPoint: .leading, endPoint: .trailing)
             VStack(alignment: .leading, spacing: 10) {
-                shortcut("角色状态", value: "今日自评", icon: "heart") { sheet = .check }
-                if let check = store.data.days[HUDStore.dayKey(today)] {
-                    HStack(spacing: 12) {
-                        meter("生命", check.health, .pink)
-                        meter("体力", check.energy, .green)
-                        meter("精神", check.focus, .blue)
-                    }
-                    if check.plan != .unset { Text(check.plan.rawValue + (check.training.isEmpty ? "" : " · " + check.training)).font(.footnote) }
-                } else {
-                    Text("生命、体力和精神还未记录").font(.subheadline)
+                HStack(spacing: 7) {
+                    Image(systemName: "flag.fill")
+                    Text("主线任务").tracking(1)
+                }.font(.system(size: 11, weight: .bold)).foregroundStyle(ExpeditionStyle.gold)
+                Text(mission?.title ?? "选择今天的主线")
+                    .font(.system(size: 25, weight: .bold)).foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(mission?.next.isEmpty == false ? mission!.next : "确定目标与验收条件，开始推进。")
+                    .font(.subheadline).foregroundStyle(Color(hex: "C5D8DE"))
+                    .lineLimit(3)
+                Spacer(minLength: 20)
+                Button { sheet = .mission } label: {
+                    Label(mission == nil ? "设定主线" : "推进任务", systemImage: "arrow.right")
+                        .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
+                        .padding(.horizontal, 16).padding(.vertical, 11)
+                        .background(ExpeditionStyle.mint, in: Capsule())
                 }
-            }.foregroundStyle(HUDTheme.survivalText)
+            }.padding(19)
         }
+        .frame(minHeight: 225)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(ExpeditionStyle.line, lineWidth: 1))
     }
 
-    private var wealthLabel: String {
-        guard store.data.monthlyCost > 0 else { return "设定保命垫" }
-        return (store.data.reserve / store.data.monthlyCost).formatted(.number.precision(.fractionLength(1))) + " 个月"
-    }
-
-    private func shortcut(_ title: String, value: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private var statusPanel: some View {
+        let check = store.data.days[HUDStore.dayKey(today)]
+        return VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label(title, systemImage: icon).font(.headline)
+                Label("角色状态", systemImage: "waveform.path.ecg").font(.headline)
+                    .foregroundStyle(ExpeditionStyle.ink)
                 Spacer()
-                Text(value).font(.subheadline)
-                Image(systemName: "chevron.right").font(.caption)
-            }.frame(minHeight: 32).contentShape(Rectangle())
+                Button(check == nil ? "开始自评" : "更新") { sheet = .check }
+                    .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mint)
+            }
+            HStack(alignment: .top, spacing: 14) {
+                stat("生命", value: check?.health, color: Color(hex: "F28A97"))
+                stat("体力", value: check?.energy, color: ExpeditionStyle.mint)
+                stat("精神", value: check?.focus, color: Color(hex: "8BB5F5"))
+            }
+        }.padding(17).expeditionPanel()
+    }
+
+    private func stat(_ name: String, value: Int?, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(name).font(.caption.weight(.semibold)).foregroundStyle(ExpeditionStyle.muted)
+                Spacer(minLength: 0)
+                Text(value.map { "\($0)/5" } ?? "—").font(.caption.monospacedDigit()).foregroundStyle(color)
+            }
+            HStack(spacing: 3) {
+                ForEach(0..<5) { i in
+                    Capsule().fill(i < (value ?? 0) ? color : ExpeditionStyle.line).frame(height: 5)
+                }
+            }
+        }.frame(maxWidth: .infinity)
+    }
+
+    private func miniPanel(_ title: String, detail: String, icon: String, color: Color,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: icon).font(.system(size: 20)).foregroundStyle(color)
+                Text(title).font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                Text(detail).font(.caption).foregroundStyle(ExpeditionStyle.muted)
+            }.padding(15).expeditionPanel()
         }.buttonStyle(.plain)
     }
 
-    private func meter(_ title: String, _ value: Int, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("\(title) \(value)/5").font(.caption.weight(.semibold))
-            ProgressView(value: Double(value), total: 5).tint(color)
-                .accessibilityHidden(true)
-        }
+    private var wealthLabel: String {
+        guard store.data.monthlyCost > 0 else { return "设定储备" }
+        return (store.data.reserve / store.data.monthlyCost).formatted(.number.precision(.fractionLength(1))) + " 个月"
     }
 }
 

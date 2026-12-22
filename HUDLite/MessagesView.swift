@@ -8,35 +8,65 @@ struct MessagesView: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let alerts = store.alerts(on: context.date)
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("消息").font(.largeTitle.bold())
-                    if alerts.isEmpty {
-                        ContentUnavailableView("暂无待处理消息", systemImage: "tray")
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("DISPATCH  /  LOG").font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
+                        Text("任务通讯").font(.system(size: 32, weight: .bold)).foregroundStyle(ExpeditionStyle.ink)
                     }
-                    ForEach(alerts) { alert in
-                        Button {
-                            if store.update({
-                                $0.readIDs.insert(alert.id)
-                                $0.selectedMissionID = alert.missionID
-                            }) { openToday() }
-                        } label: {
-                            HStack {
-                                if !store.data.readIDs.contains(alert.id) {
-                                    Circle().fill(HUDTheme.unreadRed).frame(width: 7, height: 7)
-                                }
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(alert.title).font(.headline)
-                                    Text(alert.detail).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption)
-                            }
-                            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-                        }.buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("今日派遣", systemImage: "antenna.radiowaves.left.and.right")
+                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.gold)
+                        Text(dispatchTitle).font(.title2.bold()).foregroundStyle(ExpeditionStyle.ink)
+                        Text(dispatchDetail).font(.subheadline).lineSpacing(4).foregroundStyle(ExpeditionStyle.muted)
+                        Button(action: openToday) {
+                            Label("返回今日面板", systemImage: "arrow.right")
+                                .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .background(ExpeditionStyle.mint, in: Capsule())
+                        }
+                    }.padding(18).expeditionPanel()
+                    if !alerts.isEmpty {
+                        Text("待处理信号").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
+                        ForEach(alerts) { alert in
+                            Button {
+                                if store.update({
+                                    $0.readIDs.insert(alert.id)
+                                    $0.selectedMissionID = alert.missionID
+                                }) { openToday() }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(ExpeditionStyle.gold)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(alert.title).font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                                        Text(alert.detail).font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                                }.padding(16).expeditionPanel()
+                            }.buttonStyle(.plain)
+                        }
                     }
-                }.padding(16)
+                }.padding(18)
             }
         }
+    }
+
+    private var dispatchTitle: String {
+        guard let mission = store.current, mission.finishedAt == nil else { return "领取第一条主线" }
+        if !mission.assumption.isEmpty && !mission.verified { return "验证共同前提" }
+        if mission.status == .blocked { return "处理当前卡点" }
+        return "推进 · " + mission.title
+    }
+
+    private var dispatchDetail: String {
+        guard let mission = store.current, mission.finishedAt == nil else {
+            return "先写下通关条件和验收方。若还没有方向，打开新手任务，试着从十年后的结局倒推。"
+        }
+        if !mission.assumption.isEmpty && !mission.verified {
+            return "找任务 NPC 或独立来源核实这一前提：\(mission.assumption)"
+        }
+        if mission.status == .blocked { return "当前卡点：\(mission.obstacle)。先选一个能验证它的小动作。" }
+        return mission.next.isEmpty ? "选一个今天能完成的最小行动。" : mission.next
     }
 }
