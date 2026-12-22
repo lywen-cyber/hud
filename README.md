@@ -1,7 +1,6 @@
 # HUD Lite iOS
 
-HUD Lite is a SwiftUI companion to the 地球 Online survival guide. It turns
-the guide into a daily operating board: one active mission （主线）, character
+HUD Lite is a personal life-system app: one active mission （主线）, character
 and fitness check-ins, a reserve-runway calculation, ideas that can become
 bounded trial missions, and optional AI reports. The app is local-first;
 nothing leaves the device unless you explicitly use one of the AI paths
@@ -49,15 +48,12 @@ an unread feed item or an unread mission/crew alert.
   into one tappable row that opens the AI connection settings instead of
   showing dead cards. Connecting an AI path below does not by itself populate
   market or feed data.
-- **指南** — the v6 survival guide （生存地图）, with 11 entries in total: the
-  速通卡， 登录界面：服务器底层规则， eight numbered chapters （第一章 through
-  第八章）, and the 附录：工具箱. The guide home shows the 速通卡， a
-  继续阅读 entry for the last-opened chapter, and tiles for the remaining
-  entries. Chapters can be searched by title, display name, or body text;
-  opening a chapter records it as read （已读 x/11), read progress and the
-  last chapter are remembered on-device, and each chapter ends with a
-  下一章 link (the last entry ends the guide). The starter quest （新手任务）
-  is also reachable from here.
+- **指南** — the in-app survival guide, with a quick-start card, a
+  continue reading entry for the last-opened chapter, and tiles for the
+  remaining entries. Chapters can be searched by title or body text;
+  opening a chapter records it as read, read progress and the last chapter
+  are remembered on-device, and each chapter ends with a next-chapter link.
+  The starter quest （新手任务） is also reachable from here.
 - **灵感** — capture an idea in one input, edit or delete saved ideas, and
   turn one into a bounded trial mission （试探任务） by writing the minimum
   action, the input cap / stop condition, and what result to observe.
