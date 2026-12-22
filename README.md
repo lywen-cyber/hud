@@ -3,35 +3,74 @@
 A SwiftUI companion to the 地球 Online survival guide. Open
 `HUDLite.xcodeproj` in Xcode and run the HUDLite scheme on iOS 17 or later.
 
-- **今日** shows the active mission, next action, acceptance criteria, time
-  margin, and character check-in. The mission log tracks results, skills,
-  and system improvements separately.
-- **灵感** turns a note into a bounded experiment with a stop condition and
-  an observable result.
-- **消息** shows actionable mission alerts and crew items awaiting review.
-- **锦囊** uses the active mission and today's check-in to pick a relevant tip.
+Four tabs: **今日 / 指南 / 灵感 / 消息**.
 
-Records are stored on the device. Crew progress and financial reserves
-are entered manually. All monetary inputs for the reserve calculation
-should use the same currency.
+- **今日** — the daily board: wallet strip (gold / diamonds, tap to set),
+  configurable day-window progress (default 12:00 → next day 04:00; change
+  it under 外观， top-right), the starter quest on first run (shown before
+  the mission card), the active mission （主线任务）, character check-in
+  （生命 / 体力 / 精神）, will charge （意志充能）, fitness grid （生存）,
+  market card （行情， BTC 永续， empty until synced), cognition books
+  （认知）, a 简报与动态 preview, 保命垫 (reserve runway), 任务日志， and
+  今日锦囊. When nothing has synced yet, 行情 + 简报与动态 collapse into
+  one tappable row that opens the AI connection settings instead of
+  showing dead cards.
+- **指南** — the v6 survival guide （生存地图）: 速通卡， eight chapters,
+  and the 工具箱 appendix. Chapters can be searched by title or body
+  text, read progress is remembered on-device （已读 x/11), the last-read
+  chapter can be resumed from the guide home, and each chapter ends
+  with a 下一章 link. The starter quest （新手任务） also lives here.
+- **灵感** — capture a note, then turn it into a bounded trial mission.
+- **消息** — 今日派遣 (what to do next), 简报与动态 (briefing / X /
+  flash / CME feed, empty until synced), and 待处理信号 (mission alerts
+  and crew items awaiting review). Unread signals show a dot on the tab.
 
-## Muse 协作
+## One input per form
 
-在 iPhone 的 iCloud Drive 新建一个专用文件夹（例如 HUD Muse）。
-HUD 首页点「Muse」，选择该文件夹，再写入第一条请求。打开 Mac 上
-同一个文件夹，把「把接入说明发给 Muse」的文字以及该文件夹位置
-交给 Muse。首次处理后，在 HUD 的 Muse 页查看或刷新汇报。
+Narrative forms use **a single text input plus attention notes** — never
+one box per field. The mission editor, starter quest, trial mission,
+crew task, and 保命垫 all work this way: write everything in one place
+(labeled lines like `目标：…` / `下一步：…` are parsed back into fields;
+unlabeled text is kept, not dropped). Pickers, steppers, and toggles
+(status, deadline, counts) stay as controls. The only multi-field form
+is the backend connection page (service address + secure token + note),
+because the token must stay in a secure field.
 
-Muse 读取 `hud-request.json`，将建议写到同目录的 `hud-result.json`。
-新请求替换上一条请求，旧请求的结果不会被采纳。头部的请求 ID
-用于匹配回传结果，响应 ID 用于防止重复采纳。只有点「采纳到主线」
-才会更新下一步或卡点。主线在等待期间发生变化时，请重新发起请求。
+## Three AI paths
 
-需要循环汇报时，在 Muse 中为这项任务设定频率，并给出同一个文件夹。
-约定每次读取最新请求，只在进度变化时写新响应。iOS 在打开 Muse 页
-或该页回到前台时读回文件。定时执行由 Muse 提供，取决于 Muse 对
-共享文件夹和已授权来源的访问。
+In priority order:
 
-## 私人 AI 后台
+1. **Private AI backend (primary)** — `backend/server.py` (Python +
+   SQLite) runs jobs server-side, default model `openai/gpt-4o-mini`
+   via OpenRouter. Configure address + token in 今日 → Muse → 连接私人
+   AI 服务. Deployment and permissions: [backend/README.md](backend/README.md).
+2. **Muse file bridge (fallback)** — an iCloud Drive folder shared
+   with Muse on a Mac. HUD writes `hud-request.json`; Muse
+   writes `hud-result.json` in the same folder. Request/response IDs
+   match results to requests and prevent double-adoption; only tapping
+   「采纳到主线」 updates the mission. If the mission changed while
+   waiting, the stale result is rejected — send a new request. For
+   recurring reports, schedule the task in Muse against the same
+   folder; iOS reads results back when the Muse page opens or returns
+   to the foreground.
+3. **Direct OpenRouter (light tasks only)** — the app calls
+   `openai/gpt-4o-mini` directly to organize a new mission draft. The
+   result is shown as a preview first and never overwrites what you
+   already typed; empty AI fields keep your text.
 
-新增 Python 服务，支持 OpenAI Responses API、Muse 共享目录桥接、定时汇报和主线快照同步。App 在「今日 → Muse → 连接私人 AI 服务」配置服务地址和令牌。部署、权限和运行方式见 [backend/README.md](backend/README.md)。服务尚需自行部署和配置模型密钥或 Muse 运行器。
+AI replies are always adopted manually — nothing is applied silently.
+
+## Data storage
+
+Everything is on-device unless you connect a path above:
+
+- App state: `Application Support/HUDLite/state.json` (schema-versioned;
+  old files decode tolerantly, and a corrupt file blocks writes and can
+  be exported or backed up and reset from the banner — never silently
+  deleted).
+- Preferences (theme incl. 跟随系统， day window, starter text, guide
+  read progress, folder bookmark): `UserDefaults` / AppStorage.
+- Secrets (OpenRouter key, backend token): Keychain.
+- Crew progress, wallet numbers, and financial reserves are entered
+  manually. All monetary inputs for the reserve calculation should use
+  the same currency.

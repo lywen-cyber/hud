@@ -22,20 +22,20 @@ struct TodayView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("EARTH ONLINE  /  OUCEF")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.caption2.bold().monospaced())
                             .tracking(1.6).foregroundStyle(ExpeditionStyle.mint)
-                        Text("今日面板").font(.system(size: 32, weight: .bold))
+                        Text("今日").font(.largeTitle.bold())
                             .foregroundStyle(ExpeditionStyle.ink)
                     }
                     Spacer()
                     Button { sheet = .appearance } label: {
-                        Image(systemName: "circle.lefthalf.filled").font(.system(size: 18, weight: .semibold))
+                        Image(systemName: "circle.lefthalf.filled").font(.title3.weight(.semibold))
                             .frame(width: 44, height: 44)
                             .foregroundStyle(ExpeditionStyle.muted)
                             .background(ExpeditionStyle.panel, in: Circle())
-                    }.accessibilityLabel("切换主题")
+                    }.accessibilityLabel("外观与今日窗口")
                     Button { sheet = .muse } label: {
-                        Image(systemName: "sparkles").font(.system(size: 18, weight: .semibold))
+                        Image(systemName: "sparkles").font(.title3.weight(.semibold))
                             .frame(width: 44, height: 44)
                             .foregroundStyle(ExpeditionStyle.mint)
                             .background(ExpeditionStyle.panel, in: Circle())
@@ -44,7 +44,6 @@ struct TodayView: View {
                 // Restored HUD Lite board: wallet strip + day progress
                 HUDWalletStrip(sheet: $sheet, now: today)
                 HUDProgressBar(now: today)
-                missionScene
                 // Starter card stays after completion as 查看规划, so the
                 // answers remain reachable instead of vanishing.
                 Button { sheet = .starter } label: {
@@ -63,6 +62,7 @@ struct TodayView: View {
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(ExpeditionStyle.gold)
                     }.padding(15).expeditionPanel()
                 }.buttonStyle(.plain)
+                missionScene
                 statusPanel
                 // Restored HUD Lite board: will, fitness, wealth, cognition, feed
                 HUDBoardSection(sheet: $sheet, now: today, openMessages: openMessages)
@@ -84,6 +84,8 @@ struct TodayView: View {
                 Button { sheet = .tip } label: {
                     Label("今日锦囊", systemImage: "lightbulb.fill").font(.subheadline.weight(.semibold))
                         .foregroundStyle(ExpeditionStyle.gold)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
             }.padding(18)
         }
@@ -134,9 +136,9 @@ struct TodayView: View {
                 HStack(spacing: 7) {
                     Image(systemName: "flag.fill")
                     Text("主线任务").tracking(1)
-                }.font(.system(size: 11, weight: .bold)).foregroundStyle(ExpeditionStyle.gold)
+                }.font(.caption.bold()).foregroundStyle(ExpeditionStyle.gold)
                 Text(mission?.title ?? "选择今天的主线")
-                    .font(.system(size: 25, weight: .bold)).foregroundStyle(ExpeditionStyle.sceneInk)
+                    .font(.title.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(mission?.finishedAt != nil
                      ? "这条主线已收尾。设定下一条，继续推进。"
@@ -153,8 +155,10 @@ struct TodayView: View {
                               : mission?.finishedAt != nil ? "设定下一条主线"
                               : "查看 / 编辑", systemImage: "arrow.right")
                             .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
-                            .padding(.horizontal, 16).padding(.vertical, 11)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 44)
                             .background(ExpeditionStyle.mint, in: Capsule())
+                            .contentShape(Capsule())
                     }
                     if let mission {
                         Button { sheet = .crew } label: {
@@ -175,6 +179,9 @@ struct TodayView: View {
                             _ = store.save(finished, select: true)
                         }
                         .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                 }
             }.padding(19)
@@ -199,7 +206,9 @@ struct TodayView: View {
                     .foregroundStyle(ExpeditionStyle.ink)
                 Spacer()
                 Button(check == nil ? "开始自评" : "更新") { sheet = .check }
-                    .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mint)
+                    .font(.footnote.bold()).foregroundStyle(ExpeditionStyle.mint)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             HStack(alignment: .top, spacing: 14) {
                 stat("生命", value: check?.health, color: ExpeditionStyle.adaptive("A73B51", "F28A97"))
@@ -222,13 +231,16 @@ struct TodayView: View {
                 }
             }
         }.frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(value.map { "\($0)，共 5 格" } ?? "未自评")
     }
 
     private func miniPanel(_ title: String, detail: String, icon: String, color: Color,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: icon).font(.system(size: 20)).foregroundStyle(color)
+                Image(systemName: icon).font(.title2).foregroundStyle(color)
                 Text(title).font(.headline).foregroundStyle(ExpeditionStyle.ink)
                 Text(detail).font(.caption).foregroundStyle(ExpeditionStyle.muted)
             }.padding(15).expeditionPanel()

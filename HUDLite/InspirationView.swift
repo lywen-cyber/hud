@@ -19,9 +19,9 @@ struct InspirationView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("FIELD NOTES  /  LAB").font(.system(size: 10, weight: .bold, design: .monospaced))
+                    Text("FIELD NOTES  /  LAB").font(.caption2.bold().monospaced())
                         .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
-                    Text("灵感实验室").font(.system(size: 32, weight: .bold)).foregroundStyle(ExpeditionStyle.ink)
+                    Text("灵感").font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     Label("低成本试探", systemImage: "flask.fill")

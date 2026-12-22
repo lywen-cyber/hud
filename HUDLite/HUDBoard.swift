@@ -3,7 +3,8 @@ import SwiftUI
 // MARK: - Restored HUD Lite board
 // Content restored from main (HUD Lite v1): wallet strip, day progress,
 // will banner, fitness grid, wealth card, cognition card, feed preview.
-// Styling reuses the HUDTheme pastel cards (dark variants; the app forces dark mode).
+// Styling reuses the HUDTheme pastel cards (light and dark variants;
+// appearance is user-selectable, including follow-system).
 // All data starts empty: the user enters their own numbers on-device.
 // Nothing real is baked in, and the market card stays empty until a server
 // snapshot exists. Main's mission card is not duplicated here — the branch's
@@ -22,10 +23,16 @@ struct HUDWalletStrip: View {
                 .fill(Color.primary.opacity(0.12))
                 .frame(width: 36, height: 36)
                 .overlay(Image(systemName: "person.fill")
-                    .font(.system(size: 16))
+                    .font(.body)
                     .foregroundColor(.secondary))
 
             Spacer()
+
+            if store.data.gold == 0 && store.data.diamonds == 0 {
+                Text("点按设置金币 / 钻石")
+                    .font(.caption).foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
 
             Button { sheet = .wallet } label: {
                 HStack(spacing: 5) {
@@ -35,12 +42,14 @@ struct HUDWalletStrip: View {
                             center: .center, startRadius: 2, endRadius: 10))
                         .frame(width: 18, height: 18)
                     Text("\(store.data.gold)")
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .font(.footnote.weight(.semibold).monospacedDigit())
                         .foregroundColor(HUDTheme.goldNumber(scheme))
                 }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("金币，点按设置")
+            .accessibilityLabel("金币 \(store.data.gold)，点按设置")
 
             Button { sheet = .wallet } label: {
                 HStack(spacing: 5) {
@@ -50,15 +59,17 @@ struct HUDWalletStrip: View {
                         .frame(width: 13, height: 13)
                         .rotationEffect(.degrees(45))
                     Text("\(store.data.diamonds)")
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .font(.footnote.weight(.semibold).monospacedDigit())
                         .foregroundColor(HUDTheme.diamondNumber(scheme))
                 }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("钻石，点按设置")
+            .accessibilityLabel("钻石 \(store.data.diamonds)，点按设置")
 
             Text(clockText)
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundColor(HUDTheme.dimColor(scheme))
         }
     }
@@ -73,16 +84,18 @@ struct HUDWalletStrip: View {
 struct HUDProgressBar: View {
     let now: Date
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(DayWindow.startKey) private var startHour = DayWindow.defaultStart
+    @AppStorage(DayWindow.endKey) private var endHour = DayWindow.defaultEnd
 
     var body: some View {
         VStack(spacing: 6) {
             HStack {
-                Text("12:00 — 次日 04:00")
-                    .font(.system(size: 11.5, weight: .semibold))
+                Text(windowLabel)
+                    .font(.footnote.weight(.semibold))
                     .foregroundColor(scheme == .dark ? HUDTheme.daybarMetaDark : HUDTheme.daybarMetaLight)
                 Spacer()
-                Text("今日还剩 \(remainingText)")
-                    .font(.system(size: 11.5, weight: .semibold))
+                Text(statusText)
+                    .font(.footnote.weight(.semibold))
                     .foregroundColor(HUDTheme.daybarRemaining)
             }
             GeometryReader { geo in
@@ -99,38 +112,48 @@ struct HUDProgressBar: View {
         .padding(12)
         .background(Color.primary.opacity(0.05))
         .clipShape(RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("今日窗口 \(windowLabel)")
+        .accessibilityValue(accessibilityStatus)
     }
 
-    // Day window: 12:00 -> next day 04:00 (16h)
+    // Window length in minutes; end <= start means it ends next day.
+    // Equal start/end is treated as a full 24h window.
+    private var windowMinutes: Int {
+        let diff = (endHour - startHour + 24) % 24
+        return (diff == 0 ? 24 : diff) * 60
+    }
+
+    /// Minutes since the most recent window start.
+    private var elapsedMinutes: Int {
+        let cal = Calendar.current
+        let mins = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        return (mins - startHour * 60 + 24 * 60) % (24 * 60)
+    }
+
+    private var inWindow: Bool { elapsedMinutes < windowMinutes }
+
     private var progressFraction: Double {
-        let cal = Calendar.current
-        let h = cal.component(.hour, from: now)
-        let m = cal.component(.minute, from: now)
-        let mins = h * 60 + m
-        if mins >= 12 * 60 {
-            return Double(mins - 12 * 60) / Double(16 * 60)
-        } else if mins < 4 * 60 {
-            return Double(mins + 12 * 60) / Double(16 * 60)
-        }
-        // 04:00–12:00: today's window has ended, bar full.
-        return 1
+        guard inWindow else { return 0 }
+        return Double(elapsedMinutes) / Double(windowMinutes)
     }
 
-    private var remainingText: String {
-        let cal = Calendar.current
-        let h = cal.component(.hour, from: now)
-        let m = cal.component(.minute, from: now)
-        let mins = h * 60 + m
-        let remain: Int
-        if mins >= 12 * 60 {
-            remain = 16 * 60 - (mins - 12 * 60)
-        } else if mins < 4 * 60 {
-            remain = 4 * 60 - mins
-        } else {
-            // 04:00–12:00: today's window has ended, nothing left.
-            remain = 0
+    private var windowLabel: String {
+        let endSuffix = endHour <= startHour ? "次日 " : ""
+        return String(format: "%02d:00 — %@%02d:00", startHour, endSuffix, endHour)
+    }
+
+    private var statusText: String {
+        guard inWindow else {
+            return String(format: "窗口未开始 · %02d:00 开始", startHour)
         }
-        return "\(remain / 60) 小时 \(remain % 60) 分"
+        let remain = windowMinutes - elapsedMinutes
+        return "今日还剩 \(remain / 60) 小时 \(remain % 60) 分"
+    }
+
+    private var accessibilityStatus: String {
+        guard inWindow else { return statusText }
+        return "已过 \(Int((progressFraction * 100).rounded()))%，\(statusText)"
     }
 }
 
@@ -186,6 +209,8 @@ struct HUDBoardSection: View {
                     .foregroundStyle(ExpeditionStyle.muted)
             }
             .padding(16).expeditionPanel()
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 
@@ -194,8 +219,7 @@ struct HUDBoardSection: View {
         Button { sheet = .wallet } label: {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Oucef cool proud")
-                    .font(.system(size: 14, weight: .heavy))
-                    .tracking(0.7)
+                    .font(.headline)
                     .foregroundColor(HUDTheme.textColor(scheme))
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -208,11 +232,10 @@ struct HUDBoardSection: View {
                 }
                 .frame(height: 6)
                 HStack {
-                    Text("意志充能")
-                        .font(.system(size: 10, weight: .bold))
-                        .tracking(0.5)
+                    Text("点按调整")
+                        .font(.caption2.bold())
                     Text("\(store.data.willFilled)/5")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .font(.caption2.bold().monospacedDigit())
                 }
                 .foregroundColor(HUDTheme.willLabel(scheme))
             }
@@ -222,6 +245,8 @@ struct HUDBoardSection: View {
             .clipShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("意志充能，点按调整")
+        .accessibilityValue("\(store.data.willFilled)，共 5 格")
     }
 
     // MARK: - Fitness grid (reads today's DailyCheck; tap 打卡 to edit)
@@ -237,20 +262,21 @@ struct HUDBoardSection: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("生存")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(-0.2)
+                        .font(.headline)
                     Text("舌顶上颚、气沉丹田、背部撑住")
-                        .font(.system(size: 11.5))
+                        .font(.caption)
                         .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
                     Spacer()
                     PillBadge(text: "今日 \(done)/21", color: HUDTheme.survivalText)
                     Button("打卡") { sheet = .fitness }
-                        .font(.system(size: 11.5, weight: .bold))
+                        .font(.footnote.bold())
                         .foregroundColor(HUDTheme.survivalText)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
                         .background(Color.white.opacity(0.75))
                         .clipShape(Capsule())
+                        .contentShape(Capsule())
+                        .accessibilityLabel("今日训练打卡")
                 }
                 .foregroundColor(HUDTheme.survivalText)
 
@@ -262,9 +288,9 @@ struct HUDBoardSection: View {
 
                 HStack {
                     Text("空击")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                     Text("5 分钟")
-                        .font(.system(size: 11.5))
+                        .font(.caption)
                         .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
                     Spacer()
                     Button { incrementExercise("空击", cap: 1) } label: {
@@ -298,14 +324,14 @@ struct HUDBoardSection: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(name)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                 Text(unit)
-                    .font(.system(size: 11))
+                    .font(.caption)
                     .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
                 Spacer()
                 if done == 5 {
                     Text("✓完成")
-                        .font(.system(size: 9.5, weight: .bold))
+                        .font(.caption2.bold())
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Color.white.opacity(0.75))
@@ -353,26 +379,26 @@ struct HUDBoardSection: View {
         }
     }
 
-    // MARK: - Wealth card (empty until a server snapshot exists)
+    // MARK: - Market card 行情 (empty until a server snapshot exists;
+    // 保命垫 is the separate reserve card, so this is not called 财富)
     private var wealthCard: some View {
         HUDCard(.wealth, scheme: scheme) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("财富")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(-0.2)
+                    Text("行情")
+                        .font(.headline)
                     Spacer()
                     Text("BTC 永续")
-                        .font(.system(size: 11.5))
+                        .font(.caption)
                         .foregroundColor(HUDTheme.wealthText.opacity(HUDTheme.cardSubtitleOpacity))
                 }
                 .foregroundColor(HUDTheme.wealthText)
                 if let market = store.data.market {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(market.price)
-                            .font(.system(size: 17, weight: .bold, design: .monospaced))
+                            .font(.title3.bold().monospacedDigit())
                         Text(market.change)
-                            .font(.system(size: 12, weight: .heavy))
+                            .font(.caption.bold())
                             .foregroundColor(market.up ? Color(hex: "1E7A46") : Color(hex: "B3261E"))
                     }
                     .foregroundColor(HUDTheme.wealthText)
@@ -382,12 +408,14 @@ struct HUDBoardSection: View {
                     Button { sheet = .muse } label: {
                         HStack {
                             Text("暂无行情，未同步")
-                                .font(.system(size: 13))
+                                .font(.subheadline)
                             Spacer()
-                            Text("去连接").font(.system(size: 12, weight: .bold))
-                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
+                            Text("去连接").font(.footnote.bold())
+                            Image(systemName: "chevron.right").font(.caption.bold())
                         }
                         .foregroundColor(HUDTheme.wealthText.opacity(HUDTheme.cardSubtitleOpacity))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
             }
@@ -400,22 +428,23 @@ struct HUDBoardSection: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("认知")
-                        .font(.system(size: 16, weight: .bold))
-                        .tracking(-0.2)
+                        .font(.headline)
                     Spacer()
                     PillBadge(text: "\(store.data.cognition.count) 本在列", color: HUDTheme.cognitionText)
                     Button("添加") { sheet = .book }
-                        .font(.system(size: 11.5, weight: .bold))
+                        .font(.footnote.bold())
                         .foregroundColor(HUDTheme.cognitionText)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
                         .background(Color.white.opacity(0.75))
                         .clipShape(Capsule())
+                        .contentShape(Capsule())
+                        .accessibilityLabel("添加书目")
                 }
                 .foregroundColor(HUDTheme.cognitionText)
                 if store.data.cognition.isEmpty {
                     Text("还没有书目，点右上角添加。")
-                        .font(.system(size: 13))
+                        .font(.subheadline)
                         .foregroundColor(HUDTheme.cognitionText.opacity(HUDTheme.cardSubtitleOpacity))
                 } else {
                     ForEach(store.data.cognition) { book in
@@ -423,11 +452,11 @@ struct HUDBoardSection: View {
                             Button { editingBook = book } label: {
                                 HStack {
                                     Text(book.title)
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.subheadline.weight(.semibold))
                                         .multilineTextAlignment(.leading)
                                     Spacer(minLength: 8)
                                     Text(book.tag)
-                                        .font(.system(size: 10, weight: .bold))
+                                        .font(.caption2.bold())
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3)
                                         .background(Color.white.opacity(0.85))
@@ -440,8 +469,8 @@ struct HUDBoardSection: View {
                             .accessibilityLabel("编辑《\(book.title)》，\(book.tag)")
                             Button { deletingBook = book } label: {
                                 Image(systemName: "xmark")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .frame(width: 36, height: 44)
+                                    .font(.caption.bold())
+                                    .frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -458,13 +487,16 @@ struct HUDBoardSection: View {
     private var feedPreview: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("最新动态")
-                    .font(.system(size: 16, weight: .bold))
+                Text("简报与动态")
+                    .font(.headline)
                     .foregroundStyle(ExpeditionStyle.ink)
                 Spacer()
                 Button("全部") { openMessages() }
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.footnote.bold())
                     .foregroundStyle(ExpeditionStyle.mint)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel("在消息页查看全部简报与动态")
             }
             if store.data.feed.isEmpty {
                 Button { sheet = .muse } label: {
@@ -503,8 +535,10 @@ struct FeedRow: View {
         HStack(spacing: 10) {
             feedSourceIcon(item.source, scheme: scheme)
                 .frame(width: 26, height: 26)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(feedSourceName(item.source))
             Text(item.title)
-                .font(.system(size: 13.5, weight: item.unread ? .bold : .regular))
+                .font(item.unread ? .subheadline.bold() : .subheadline)
                 .foregroundColor(ExpeditionStyle.ink)
                 .opacity(item.unread ? 1 : 0.65)
                 .lineLimit(2)
@@ -512,15 +546,27 @@ struct FeedRow: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
                 Text(item.time)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.caption.monospacedDigit())
                     .foregroundColor(ExpeditionStyle.muted)
                 if item.unread {
                     Circle()
                         .fill(HUDTheme.unreadRed)
                         .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
                 }
             }
         }
+    }
+}
+
+/// Spoken name for a feed source icon (the glyphs alone are unreadable
+/// to VoiceOver).
+func feedSourceName(_ source: FeedItem.FeedSource) -> String {
+    switch source {
+    case .briefing: return "简报"
+    case .x: return "X 动态"
+    case .flash: return "快讯"
+    case .cme: return "CME 行情"
     }
 }
 
@@ -529,21 +575,21 @@ func feedSourceIcon(_ source: FeedItem.FeedSource, scheme: ColorScheme) -> some 
     switch source {
     case .briefing:
         Text("₿")
-            .font(.system(size: 15, weight: .bold))
+            .font(.body.bold())
             .foregroundColor(HUDTheme.msgBtc(scheme))
     case .x:
         Text("𝕏")
-            .font(.system(size: 14, weight: .bold))
+            .font(.subheadline.bold())
             .foregroundColor(HUDTheme.msgX(scheme))
     case .flash:
         // Text-presentation bolt so the color applies (emoji ignores it)
         Text("\u{26A1}\u{FE0E}")
-            .font(.system(size: 15, weight: .bold))
+            .font(.body.bold())
             .foregroundColor(HUDTheme.msgFlash(scheme))
     case .cme:
         // CME shares the flash color; SF Symbol so the color applies
         Image(systemName: "chart.line.uptrend.xyaxis")
-            .font(.system(size: 14, weight: .bold))
+            .font(.subheadline.bold())
             .foregroundColor(HUDTheme.msgFlash(scheme))
     }
 }

@@ -14,9 +14,9 @@ struct MessagesView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("DISPATCH  /  LOG").font(.system(size: 10, weight: .bold, design: .monospaced))
+                        Text("DISPATCH  /  LOG").font(.caption2.bold().monospaced())
                             .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
-                        Text("任务通讯").font(.system(size: 32, weight: .bold)).foregroundStyle(ExpeditionStyle.ink)
+                        Text("消息").font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         Label("今日派遣", systemImage: "antenna.radiowaves.left.and.right")
@@ -33,10 +33,12 @@ struct MessagesView: View {
                             }
                         }
                         Button(action: openToday) {
-                            Label("返回今日面板", systemImage: "arrow.right")
+                            Label("返回今日", systemImage: "arrow.right")
                                 .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
-                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
                                 .background(ExpeditionStyle.mint, in: Capsule())
+                                .contentShape(Capsule())
                         }
                     }.padding(18).expeditionPanel()
                     // Restored HUD Lite feed: briefing / X / flash / CME (empty until synced)

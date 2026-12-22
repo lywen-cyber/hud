@@ -96,31 +96,34 @@ struct ContentView: View {
     private var floatingTabBar: some View {
         HStack(spacing: 0) {
             ForEach(Tab.allCases, id: \.self) { item in
+                let hasUnread = item == .messages
+                    && (store.data.feed.contains(where: \.unread)
+                        || store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) }))
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { tab = item }
                 } label: {
                     VStack(spacing: 3) {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: item.icon)
-                                .font(.system(size: 19, weight: .semibold))
-                            if item == .messages,
-                               store.data.feed.contains(where: \.unread) ||
-                               store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) }) {
+                                .font(.title3.weight(.semibold))
+                            if hasUnread {
                                 Circle()
                                     .fill(HUDTheme.unreadRed)
                                     .frame(width: 7, height: 7)
                                     .offset(x: 4, y: -2)
+                                    .accessibilityHidden(true)
                             }
                         }
                         Text(item.title)
-                            .font(.system(size: 11.5, weight: tab == item ? .bold : .regular))
+                            .font(tab == item ? .caption.bold() : .caption)
                             .tracking(0.4)
                     }
                     .foregroundColor(tab == item
                         ? HUDTheme.navSelectedText(scheme)
                         : HUDTheme.navUnselected(scheme))
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .padding(.vertical, 10)
+                    .contentShape(Rectangle())
                     .background(
                         tab == item
                             ? HUDTheme.navSelectedBg(scheme)
@@ -128,6 +131,8 @@ struct ContentView: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 999))
                 }
+                .accessibilityLabel(hasUnread ? "\(item.title)，有未读信号" : item.title)
+                .accessibilityAddTraits(tab == item ? [.isSelected] : [])
             }
         }
         .padding(.horizontal, 10)
