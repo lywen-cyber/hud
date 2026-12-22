@@ -15,5 +15,6 @@ build/
 backend/data/
 backend/.env
 OpenRouterDefault.xcconfig
+OpenRouterDefault.swift
 __pycache__/
 *.pyc

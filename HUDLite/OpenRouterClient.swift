@@ -16,6 +16,9 @@ enum OpenRouterKey {
             let saved = String(decoding: data, as: UTF8.self)
             if !saved.isEmpty { return saved }
         }
+        if !OpenRouterDefault.key.isEmpty {
+            return OpenRouterDefault.key
+        }
         if let bundled = Bundle.main.object(forInfoDictionaryKey: "OpenRouterDefaultKey") as? String,
            !bundled.isEmpty {
             return bundled
