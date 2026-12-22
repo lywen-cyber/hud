@@ -449,8 +449,31 @@ final class HUDStore: ObservableObject {
         }
     }
 
-    static func dayKey(_ date: Date) -> String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+    /// The calendar day a timestamp belongs to under the Today day
+    /// window (default 12:00 -> next day 04:00, configurable in
+    /// Appearance; `DayWindow.endKey`). The window day starts at
+    /// startHour and runs past midnight to endHour, so 00:00-03:59
+    /// still belongs to the previous day's window. Shifting back by
+    /// the end hour and taking the calendar day gives exactly that.
+    /// `endHour` is injectable for tests; nil reads the configured
+    /// window end (default 4).
+    static func dayDate(_ date: Date, endHour: Int? = nil,
+                        calendar: Calendar = .current) -> Date {
+        let end = endHour
+            ?? (UserDefaults.standard.object(forKey: DayWindow.endKey) as? Int
+                ?? DayWindow.defaultEnd)
+        return calendar.date(byAdding: .hour, value: -end, to: date) ?? date
+    }
+
+    /// The single "day key" for check-ins and training records: every
+    /// read and write of `data.days` goes through here, so a record
+    /// made at 01:00 lands on the previous day, matching the Today
+    /// window instead of the calendar day.
+    static func dayKey(_ date: Date, endHour: Int? = nil,
+                       calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.year, .month, .day],
+                                        from: dayDate(date, endHour: endHour,
+                                                      calendar: calendar))
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 

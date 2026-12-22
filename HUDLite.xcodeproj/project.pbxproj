@@ -25,6 +25,7 @@
 		11AA00080000000000000008 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 11BB00080000000000000008 /* Assets.xcassets */; };
 		A23615480000000000000003 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A23615480000000000000004 /* PrivacyInfo.xcprivacy */; };
 		A23615480000000000000021 /* HUDDataMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23615480000000000000022 /* HUDDataMigrationTests.swift */; };
+		A23615480000000000000033 /* HUDDayKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A23615480000000000000034 /* HUDDayKeyTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -48,6 +49,7 @@
 		11BB00090000000000000009 /* HUDLite.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HUDLite.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A23615480000000000000004 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A23615480000000000000022 /* HUDDataMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HUDDataMigrationTests.swift; sourceTree = "<group>"; };
+		A23615480000000000000034 /* HUDDayKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HUDDayKeyTests.swift; sourceTree = "<group>"; };
 		11BB00100000000000000010 /* HUDLiteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HUDLiteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -60,7 +62,7 @@
 		11CC00010000000000000001 = {isa = PBXGroup; children = (11CC00020000000000000002 /* HUDLite */, A23615480000000000000030 /* OpenRouterDefault.xcconfig */, 11CC00040000000000000004 /* HUDLiteTests */, 11CC00030000000000000003 /* Products */); sourceTree = "<group>"; };
 		11CC00020000000000000002 /* HUDLite */ = {isa = PBXGroup; children = (A23615480000000000000014 /* OpenRouterClient.swift */, A23615480000000000000031 /* OpenRouterDefault.swift */, A23615480000000000000016 /* HUDBoard.swift */, A23615480000000000000012 /* BackendView.swift */, A23615480000000000000010 /* ExpeditionDesign.swift */, A23615480000000000000006 /* SurvivalGuide.swift */, A23615480000000000000008 /* GuideView.swift */, 11BB00010000000000000001 /* HUDLiteApp.swift */, 11BB00020000000000000002 /* Theme.swift */, 11BB00030000000000000003 /* HUDStore.swift */, 11BB00040000000000000004 /* ContentView.swift */, 11BB00050000000000000005 /* TodayView.swift */, A23615480000000000000002 /* MuseView.swift */, 11BB00060000000000000006 /* InspirationView.swift */, 11BB00070000000000000007 /* MessagesView.swift */, 11BB00080000000000000008 /* Assets.xcassets */, A23615480000000000000004 /* PrivacyInfo.xcprivacy */); path = HUDLite; sourceTree = "<group>"; };
 		11CC00030000000000000003 /* Products */ = {isa = PBXGroup; children = (11BB00090000000000000009 /* HUDLite.app */, 11BB00100000000000000010 /* HUDLiteTests.xctest */); name = Products; sourceTree = "<group>"; };
-		11CC00040000000000000004 /* HUDLiteTests */ = {isa = PBXGroup; children = (A23615480000000000000022 /* HUDDataMigrationTests.swift */); path = HUDLiteTests; sourceTree = "<group>"; };
+		11CC00040000000000000004 /* HUDLiteTests */ = {isa = PBXGroup; children = (A23615480000000000000022 /* HUDDataMigrationTests.swift */, A23615480000000000000034 /* HUDDayKeyTests.swift */); path = HUDLiteTests; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -79,7 +81,7 @@
 
 /* Begin PBXSourcesBuildPhase section */
 		11DD00030000000000000003 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A23615480000000000000013 /* OpenRouterClient.swift in Sources */, A23615480000000000000032 /* OpenRouterDefault.swift in Sources */, A23615480000000000000015 /* HUDBoard.swift in Sources */, A23615480000000000000011 /* BackendView.swift in Sources */, A23615480000000000000009 /* ExpeditionDesign.swift in Sources */, A23615480000000000000005 /* SurvivalGuide.swift in Sources */, A23615480000000000000007 /* GuideView.swift in Sources */, 11AA00010000000000000001 /* HUDLiteApp.swift in Sources */, 11AA00020000000000000002 /* Theme.swift in Sources */, 11AA00030000000000000003 /* HUDStore.swift in Sources */, 11AA00040000000000000004 /* ContentView.swift in Sources */, 11AA00050000000000000005 /* TodayView.swift in Sources */, A23615480000000000000001 /* MuseView.swift in Sources */, 11AA00060000000000000006 /* InspirationView.swift in Sources */, 11AA00070000000000000007 /* MessagesView.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
-		11DD00040000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A23615480000000000000021 /* HUDDataMigrationTests.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
+		11DD00040000000000000004 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A23615480000000000000021 /* HUDDataMigrationTests.swift in Sources */, A23615480000000000000033 /* HUDDayKeyTests.swift in Sources */); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXContainerItemProxy section */

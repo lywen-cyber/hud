@@ -594,8 +594,11 @@ private struct CheckEditor: View {
                 TextField("今天做了什么？", text: $draft.training, axis: .vertical)
             }
             Section("最近七天") {
+                // Walk back from the window day, not the calendar day:
+                // at 01:00 the row labeled "昨天" must show yesterday's
+                // window record, not the one filed under today.
                 ForEach(0..<7) { offset in
-                    if let date = Calendar.current.date(byAdding: .day, value: -offset, to: day) {
+                    if let date = Calendar.current.date(byAdding: .day, value: -offset, to: HUDStore.dayDate(day)) {
                         let previous = store.data.days[HUDStore.dayKey(date)]
                         LabeledContent(date.formatted(.dateTime.month().day()),
                                        value: previous?.plan.rawValue ?? "未记录")
@@ -610,7 +613,8 @@ private struct CheckEditor: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
                     // Day at save time, not open time: an editor left
-                    // open across midnight records the new day.
+                    // open across midnight records the window day at
+                    // save time (00:00-03:59 still counts as yesterday).
                     if store.update({ $0.days[HUDStore.dayKey(Date())] = draft }) { dismiss() }
                 }
             }
