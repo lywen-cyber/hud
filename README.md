@@ -31,3 +31,7 @@ Muse 读取 `hud-request.json`，将建议写到同目录的 `hud-result.json`�
 约定每次读取最新请求，只在进度变化时写新响应。iOS 在打开 Muse 页
 或该页回到前台时读回文件。定时执行由 Muse 提供，取决于 Muse 对
 共享文件夹和已授权来源的访问。
+
+## 私人 AI 后台
+
+新增 Python 服务，支持 OpenAI Responses API、Muse 共享目录桥接、定时汇报和主线快照同步。App 在「今日 → Muse → 连接私人 AI 服务」配置服务地址和令牌。部署、权限和运行方式见 [backend/README.md](backend/README.md)。服务尚需自行部署和配置模型密钥或 Muse 运行器。

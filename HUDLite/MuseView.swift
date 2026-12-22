@@ -11,8 +11,8 @@ struct MuseRequest: Codable, Equatable {
     let obstacle: String
     let sources: [String]
 
-    init(mission: Mission, note: String, sources: [String]) {
-        requestID = UUID()
+    init(mission: Mission, note: String, sources: [String], requestID: UUID = UUID()) {
+        self.requestID = requestID
         missionID = mission.id
         self.note = note
         title = mission.title
@@ -82,6 +82,14 @@ struct MuseView: View {
 
     var body: some View {
         Form {
+            Section("AI 后台") {
+                NavigationLink {
+                    BackendView()
+                } label: {
+                    Label("连接私人 AI 服务", systemImage: "server.rack")
+                }
+                Text("支持服务端定时汇报，需要先部署服务。").font(.footnote)
+            }
             Section("连接 Muse") {
                 Button(bookmark.isEmpty ? "选择共享文件夹" : "更换共享文件夹") { choosingFolder = true }
                 Text("请选择 Mac 和 iPhone 都能打开的 iCloud Drive 文件夹。")
