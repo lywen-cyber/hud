@@ -51,10 +51,11 @@ private struct ServiceJob: Decodable {
 }
 
 private enum ServiceError: LocalizedError {
-    case configuration, response, credential, rejected, missing, unauthorized, conflict
+    case configuration, weakToken, response, credential, rejected, missing, unauthorized, conflict
     var errorDescription: String? {
         switch self {
         case .configuration: return "请填写有效的 HTTPS 服务地址和访问令牌。"
+        case .weakToken: return "访问令牌太弱，服务端会拒绝。请用 32 位以上高熵随机字符，例如 python3 -c 'import secrets; print(secrets.token_urlsafe(32))' 生成。"
         case .response: return "服务没有返回有效结果，请检查地址、令牌和服务状态。"
         case .credential: return "无法将令牌保存到钥匙串。"
         case .rejected: return "服务拒绝了请求，请检查地址、令牌和任务内容。"
@@ -74,8 +75,11 @@ private struct ServiceClient {
               let url = components.url, let host = components.host, !host.isEmpty,
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,
-              !components.path.contains(".."),
-              token.trimmingCharacters(in: .whitespacesAndNewlines).count >= 32 else { throw ServiceError.configuration }
+              !components.path.contains("..") else { throw ServiceError.configuration }
+        // Mirror the server's token_is_strong check so a weak token is
+        // rejected here with a clear message instead of at deploy time.
+        guard Self.tokenIsStrong(token.trimmingCharacters(in: .whitespacesAndNewlines))
+        else { throw ServiceError.weakToken }
         var permitted = components.scheme == "https"
         #if DEBUG
         if components.scheme == "http" && ["localhost", "127.0.0.1"].contains(host) { permitted = true }
@@ -83,6 +87,21 @@ private struct ServiceClient {
         guard permitted else { throw ServiceError.configuration }
         base = url
         self.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Same floor as backend/server.py token_is_strong: 32+ characters,
+    /// at least 12 distinct, Shannon entropy x length >= 128 bits.
+    static func tokenIsStrong(_ token: String) -> Bool {
+        guard token.count >= 32 else { return false }
+        var counts: [Character: Int] = [:]
+        for char in token { counts[char, default: 0] += 1 }
+        guard counts.count >= 12 else { return false }
+        let length = Double(token.count)
+        let entropy = counts.values.reduce(0.0) { sum, count in
+            let p = Double(count) / length
+            return sum - p * log2(p)
+        }
+        return entropy * length >= 128
     }
 
     private func send(method: String, path: [String], query: [URLQueryItem] = [],
@@ -218,6 +237,8 @@ struct BackendView: View {
             Section("私人 AI 服务") {
                 Text("连接你运行的 Oucef 服务。服务端调用模型并保存任务，访问令牌保存在本机钥匙串。")
                     .font(.footnote)
+                Text("服务尚未部署，当前先走 OpenRouter 直连；此页为部署后使用。")
+                    .font(.footnote).foregroundStyle(.secondary)
                 TextField("HTTPS 服务地址", text: $draftAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -347,6 +368,7 @@ struct BackendView: View {
                 }
             }
         }
+        .expeditionForm()
         .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showNewMission) {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }

@@ -105,9 +105,9 @@ struct HUDProgressBar: View {
             }
             .frame(height: 8)
         }
-        .padding(12)
+        .padding(16)
         .background(Color.primary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("今日窗口 \(windowLabel)")
         .accessibilityValue(accessibilityStatus)
@@ -168,7 +168,7 @@ struct HUDBoardSection: View {
             fitnessCard
             if store.data.market == nil && store.data.feed.isEmpty {
                 // Unsynced server data collapses to one tappable row.
-                syncPlaceholder("行情与简报未同步 · 连接 AI 服务后显示")
+                syncPlaceholder("行情与简报尚未接入同步")
                 cognitionCard
             } else {
                 wealthCard
@@ -191,16 +191,23 @@ struct HUDBoardSection: View {
         }
     }
 
-    /// One-line collapsed row for unsynced server data; tapping goes to
-    /// the Muse / AI-service connection settings instead of a dead card.
+    /// One-line collapsed row while market/feed have no sync source.
+    /// Honest copy: connecting an AI service does not fetch market or
+    /// feed data yet, so the row says so instead of promising data
+    /// after connecting. It still opens connection settings, labeled
+    /// as such.
     private func syncPlaceholder(_ title: String) -> some View {
         Button { sheet = .muse } label: {
             HStack(spacing: 10) {
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .foregroundStyle(ExpeditionStyle.mint)
-                Text(title).font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
+                    Text("同步源未接入，连接 AI 服务也不会显示行情与简报")
+                        .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                }
                 Spacer()
-                Text("去连接").font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.mint)
+                Text("查看连接设置").font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.mint)
                 Image(systemName: "chevron.right").font(.caption.bold())
                     .foregroundStyle(ExpeditionStyle.muted)
             }
@@ -238,7 +245,7 @@ struct HUDBoardSection: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("意志充能，点按调整")
@@ -319,13 +326,18 @@ struct HUDBoardSection: View {
 
     private func exerciseRow(name: String, unit: String, done: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(name)
-                    .font(.subheadline.weight(.semibold))
-                Text(unit)
-                    .font(.caption)
-                    .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
-                Spacer()
+            // Name gets the full column width (unit goes underneath)
+            // so it never truncates in the half-width column; the
+            // done badge sits at the top-right without squeezing it.
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .font(.subheadline.weight(.semibold))
+                    Text(unit)
+                        .font(.caption)
+                        .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
+                }
+                Spacer(minLength: 4)
                 if done == 5 {
                     Text("✓完成")
                         .font(.caption2.bold())
@@ -407,10 +419,14 @@ struct HUDBoardSection: View {
                 } else {
                     Button { sheet = .muse } label: {
                         HStack {
-                            Text("暂无行情，未同步")
-                                .font(.subheadline)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("暂无行情")
+                                    .font(.subheadline)
+                                Text("同步源未接入，连接 AI 服务也不会显示行情")
+                                    .font(.caption)
+                            }
                             Spacer()
-                            Text("去连接").font(.footnote.bold())
+                            Text("查看连接设置").font(.footnote.bold())
                             Image(systemName: "chevron.right").font(.caption.bold())
                         }
                         .foregroundColor(HUDTheme.wealthText.opacity(HUDTheme.cardSubtitleOpacity))
@@ -502,9 +518,13 @@ struct HUDBoardSection: View {
             if store.data.feed.isEmpty {
                 Button { sheet = .muse } label: {
                     HStack {
-                        Text("暂无简报与动态，未同步")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("暂无简报与动态")
+                            Text("同步源未接入，连接 AI 服务也不会显示简报")
+                                .font(.caption)
+                        }
                         Spacer()
-                        Text("去连接").fontWeight(.bold)
+                        Text("查看连接设置").fontWeight(.bold)
                         Image(systemName: "chevron.right").font(.caption.bold())
                     }
                     .font(.subheadline)
@@ -633,29 +653,79 @@ struct Sparkline: View {
 struct WalletEditor: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
-    @State var gold: Int
-    @State var diamonds: Int
+    @Environment(\.colorScheme) private var scheme
+    @State private var text: String
     @State var will: Int
+
+    init(gold: Int, diamonds: Int, will: Int) {
+        _text = State(initialValue: gold == 0 && diamonds == 0 ? ""
+            : "\(gold) / \(diamonds)")
+        _will = State(initialValue: will)
+    }
+
+    /// One input, two integers: "金币 / 钻石". Thousands separators
+    /// (commas or spaces inside a number) are tolerated; anything
+    /// else, negatives, or values over the old stepper cap 99999 are
+    /// rejected with a reason instead of silently clamped.
+    private var amounts: (gold: Int, diamonds: Int)? {
+        let halves = text.split(whereSeparator: { "/／".contains($0) })
+        guard halves.count == 2,
+              let gold = Self.integer(String(halves[0])),
+              let diamonds = Self.integer(String(halves[1])),
+              gold <= 99999, diamonds <= 99999 else { return nil }
+        return (gold, diamonds)
+    }
+
+    private static func integer(_ raw: String) -> Int? {
+        let cleaned = raw.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "，", with: "")
+            .replacingOccurrences(of: " ", with: "")
+        guard !cleaned.isEmpty,
+              cleaned.allSatisfy(\.isNumber),
+              let value = Int(cleaned) else { return nil }
+        return value
+    }
+
+    private var invalidReason: String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "写成「金币 / 钻石」，例如 1200 / 30；都没有就写 0 / 0。" }
+        guard amounts == nil else { return nil }
+        return "格式应为两个非负整数「金币 / 钻石」，各不超过 99999，例如 1200 / 30。"
+    }
 
     var body: some View {
         Form {
-            Section("钱包") {
-                Stepper("金币 \(gold)", value: $gold, in: 0...99999)
-                Stepper("钻石 \(diamonds)", value: $diamonds, in: 0...99999)
+            Section("钱包（一次写完）") {
+                Text("注意项：金币、钻石，写成「金币 / 钻石」，例如 1200 / 30。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextField("1200 / 30", text: $text)
+                    .keyboardType(.numbersAndPunctuation)
+                    .accessibilityLabel("金币除以钻石")
+                    .accessibilityHint("格式：金币斜杠钻石，例如 1200 斜杠 30")
+                if let invalidReason {
+                    Label(invalidReason, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
+                }
             }
             Section("意志") {
                 Stepper("意志充能 \(will)/5", value: $will, in: 0...5)
             }
         }
+        .expeditionForm()
         .navigationTitle("钱包与意志")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
-                    if store.update({ $0.gold = gold; $0.diamonds = diamonds; $0.willFilled = will }) {
+                    guard let amounts else { return }
+                    if store.update({ $0.gold = amounts.gold
+                                      $0.diamonds = amounts.diamonds
+                                      $0.willFilled = will }) {
                         dismiss()
                     }
-                }
+                }.disabled(amounts == nil)
             }
         }
     }
@@ -697,6 +767,7 @@ struct CognitionEditor: View {
                 }
             }
         }
+        .expeditionForm()
         .navigationTitle(book == nil ? "添加书目" : "编辑书目")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }

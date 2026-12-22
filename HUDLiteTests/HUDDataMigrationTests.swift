@@ -85,6 +85,26 @@ final class HUDDataMigrationTests: XCTestCase {
             try JSONDecoder().decode(HUDData.self, from: Data(corrupt.utf8)))
     }
 
+    func testMalformedPendingRequestDropsExplicitlyNotSilently() throws {
+        // Present-but-malformed pending request: whole file still
+        // loads, request is nil, and the drop is flagged for the UI
+        // instead of silently pretending tracking continues.
+        let json = #"{"schemaVersion": 2, "backendRequest": {"requestID": "not-a-uuid"}, "gold": 7}"#
+        let data = try JSONDecoder().decode(HUDData.self, from: Data(json.utf8))
+        XCTAssertNil(data.backendRequest)
+        XCTAssertTrue(data.droppedPendingRequest)
+        XCTAssertEqual(data.gold, 7)
+        // Missing/null requests are normal and must not flag.
+        let clean = try JSONDecoder().decode(
+            HUDData.self, from: Data(#"{"schemaVersion": 2, "backendRequest": null}"#.utf8))
+        XCTAssertNil(clean.backendRequest)
+        XCTAssertFalse(clean.droppedPendingRequest)
+        // The flag is never encoded back to disk.
+        let reencoded = try JSONEncoder().encode(data)
+        XCTAssertFalse(String(decoding: reencoded, as: UTF8.self)
+            .contains("droppedPendingRequest"))
+    }
+
     func testFutureSchemaVersionThrowsInsteadOfDowngrading() {
         let future = #"{"schemaVersion": 99, "missions": []}"#
         XCTAssertThrowsError(

@@ -108,6 +108,18 @@ struct ExpeditionPanel: ViewModifier {
 
 extension View {
     func expeditionPanel() -> some View { modifier(ExpeditionPanel()) }
+
+    /// Sheets use the same page background as the four tabs instead of
+    /// the system grouped background, so opening an editor does not
+    /// feel like leaving the app. Form rows keep their system grouped
+    /// row background (readable in both schemes); only the page behind
+    /// the groups changes. Section headers/footers sit on
+    /// ExpeditionStyle.background: system secondary is ~3.3:1 there in
+    /// light mode (standard for grouped footers), ~5.9:1 in dark.
+    func expeditionForm() -> some View {
+        scrollContentBackground(.hidden)
+            .background(ExpeditionStyle.background)
+    }
 }
 
 enum AppTheme: String, CaseIterable {
@@ -149,11 +161,27 @@ struct AppearanceView: View {
     var body: some View {
         Form {
             Section("界面主题") {
-                Picker("主题", selection: $theme) {
-                    ForEach(AppTheme.allCases, id: \.self) { option in
-                        Text(option.title).tag(option)
+                // Option rows instead of a segmented picker: three
+                // segments truncate at accessibility text sizes,
+                // full-width rows never do.
+                ForEach(AppTheme.allCases, id: \.self) { option in
+                    Button { theme = option } label: {
+                        HStack {
+                            Text(option.title)
+                                .foregroundStyle(ExpeditionStyle.ink)
+                            Spacer()
+                            if theme == option {
+                                Image(systemName: "checkmark")
+                                    .font(.body.bold())
+                                    .foregroundStyle(ExpeditionStyle.mint)
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                }.pickerStyle(.segmented)
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(theme == option ? [.isSelected] : [])
+                }
                 Text("选择后立即应用，并保存在这台设备上。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -172,9 +200,10 @@ struct AppearanceView: View {
                     }
                     Spacer()
                     Circle().fill(ExpeditionStyle.mint).frame(width: 18, height: 18)
-                }.padding(14).expeditionPanel()
+                }.padding(16).expeditionPanel()
             }
         }
+        .expeditionForm()
         .preferredColorScheme(theme.scheme)
         .navigationTitle("外观")
         .navigationBarTitleDisplayMode(.inline)

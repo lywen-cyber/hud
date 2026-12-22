@@ -3,6 +3,16 @@ import Security
 
 enum OpenRouterKey {
     private static let service = "com.hudlite.app.openrouter"
+    /// Written to the Keychain on delete instead of removing the item.
+    /// Without it, deleting the stored key would fall through to the
+    /// prefilled default below and AI organizing would silently keep
+    /// working while the settings page claimed it was off.
+    private static let tombstone = "\u{0}deleted"
+
+    /// Prefilled builds supply the compiled-in default key here.
+    /// MERGE POINT: keep the tombstone check in read() ABOVE this
+    /// fallback, or deleting the key in settings stops working.
+    private static var embeddedDefaultKey: String { OpenRouterDefault.key }
 
     static func read() -> String {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
@@ -13,33 +23,27 @@ enum OpenRouterKey {
         var result: CFTypeRef?
         if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
            let data = result as? Data {
-            let saved = String(decoding: data, as: UTF8.self)
-            if !saved.isEmpty { return saved }
+            let stored = String(decoding: data, as: UTF8.self)
+            // Tombstone first: an explicit delete beats any default.
+            return stored == tombstone ? "" : stored
         }
-        if !OpenRouterDefault.key.isEmpty {
-            return OpenRouterDefault.key
-        }
-        if let bundled = Bundle.main.object(forInfoDictionaryKey: "OpenRouterDefaultKey") as? String,
-           !bundled.isEmpty {
-            return bundled
-        }
-        return ""
+        return embeddedDefaultKey
     }
 
     static func save(_ key: String) -> Bool {
+        // Saving empty means delete: write the tombstone so read()
+        // returns "" even when a prefilled default exists. Saving a
+        // real key overwrites the tombstone.
+        let value = key.isEmpty ? tombstone : key
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: "api-key"]
-        if key.isEmpty {
-            let status = SecItemDelete(query as CFDictionary)
-            return status == errSecSuccess || status == errSecItemNotFound
-        }
-        let value = [kSecValueData as String: Data(key.utf8)]
-        let status = SecItemUpdate(query as CFDictionary, value as CFDictionary)
+        let update = [kSecValueData as String: Data(value.utf8)]
+        let status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
         if status == errSecSuccess { return true }
         guard status == errSecItemNotFound else { return false }
         var item = query
-        item[kSecValueData as String] = Data(key.utf8)
+        item[kSecValueData as String] = Data(value.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
@@ -123,7 +127,9 @@ struct OpenRouterSettings: View {
                 SecureField(configured ? "输入新密钥以更换" : "OpenRouter API Key",
                             text: $key)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Text("App 直连只做整理任务这类轻活，模型 openai/gpt-4o-mini，与私人 AI 后台默认模型一致。密钥保存在本机钥匙串；整理时会将任务文字发送至 OpenRouter，调用可能计费。")
+                Text("当前先走直连：手机直接调用 OpenRouter（openai/gpt-4o-mini）整理任务草稿。密钥保存在本机钥匙串；整理时会将任务文字发送至 OpenRouter，调用可能计费。")
+                    .font(.footnote)
+                Text("若使用预填密钥，它随 App 分发、可从安装包提取；在此删除只停用本机使用，彻底停用需在 OpenRouter 后台吊销该密钥。")
                     .font(.footnote)
                 Button(configured ? "更换密钥" : "保存密钥") {
                     if OpenRouterKey.save(key.trimmingCharacters(in: .whitespacesAndNewlines)) {
@@ -152,7 +158,7 @@ struct OpenRouterSettings: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("只删除本机钥匙串里的密钥，不影响 OpenRouter 账户。")
+            Text("删除后本机 AI 整理将不可用（含预填密钥），直到重新保存密钥。不影响 OpenRouter 账户；预填密钥可从安装包提取，彻底停用需在 OpenRouter 后台吊销。")
         }
         .onAppear { configured = !OpenRouterKey.read().isEmpty }
     }

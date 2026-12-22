@@ -60,7 +60,7 @@ struct TodayView: View {
                         }
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(ExpeditionStyle.gold)
-                    }.padding(15).expeditionPanel()
+                    }.padding(16).expeditionPanel()
                 }.buttonStyle(.plain)
                 missionScene
                 statusPanel
@@ -139,13 +139,14 @@ struct TodayView: View {
                 }.font(.caption.bold()).foregroundStyle(ExpeditionStyle.gold)
                 Text(mission?.title ?? "选择今天的主线")
                     .font(.title.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
+                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(mission?.finishedAt != nil
                      ? "这条主线已收尾。设定下一条，继续推进。"
                      : mission?.next.isEmpty == false ? mission!.next
                      : "确定目标与验收条件，开始推进。")
                     .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
-                    .lineLimit(3)
+                    .lineLimit(2)
                 Spacer(minLength: 20)
                 // Three actions side by side when they fit, stacked
                 // at large Dynamic Type / narrow widths.
@@ -153,11 +154,11 @@ struct TodayView: View {
                     missionActions(mission: mission, vertical: false)
                     missionActions(mission: mission, vertical: true)
                 }
-            }.padding(19)
+            }.padding(16)
         }
         .frame(minHeight: 225)
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(ExpeditionStyle.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(ExpeditionStyle.line, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -230,7 +231,7 @@ struct TodayView: View {
                 stat("体力", value: check?.energy, color: ExpeditionStyle.mint)
                 stat("精神", value: check?.focus, color: ExpeditionStyle.adaptive("285EA8", "8BB5F5"))
             }
-        }.padding(17).expeditionPanel()
+        }.padding(16).expeditionPanel()
     }
 
     private func stat(_ name: String, value: Int?, color: Color) -> some View {
@@ -260,7 +261,7 @@ struct TodayView: View {
                 Text(detail).font(.caption).foregroundStyle(ExpeditionStyle.muted)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(15).expeditionPanel()
+            .padding(16).expeditionPanel()
         }.buttonStyle(.plain)
     }
 
@@ -377,6 +378,7 @@ struct MissionEditor: View {
                 }
             }
         }
+        .expeditionForm()
         .navigationTitle(isNew ? "新任务" : "编辑主线")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
@@ -546,6 +548,7 @@ struct MissionHistory: View {
                 NavigationLink("新建主线") { MissionEditor(draft: Mission(), isNew: true) }
             }
         }
+        .expeditionForm()
         .navigationTitle("任务日志")
         .toolbar { Button("关闭") { dismiss() } }
     }
@@ -601,6 +604,7 @@ private struct CheckEditor: View {
                 }
             }
         }
+        .expeditionForm()
         .navigationTitle("角色状态")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -655,6 +659,7 @@ private struct FinanceEditor: View {
                     .formatted(.number.precision(.fractionLength(1))) + " 个月")
             }
         }
+        .expeditionForm()
         .navigationTitle("保命垫")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -697,6 +702,7 @@ struct CrewList: View {
             } header: { Text(mission.title) }
             footer: { Text("状态由你更新。可附上 Agent 会话、PR 或 CI 结果链接。") }
         }
+        .expeditionForm()
         .navigationTitle("协战")
         .toolbar { Button("关闭") { dismiss() } }
     }
@@ -772,6 +778,7 @@ private struct CrewEditor: View {
                 }
             }
         }
+        .expeditionForm()
         .navigationTitle("协战任务")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -805,8 +812,9 @@ private struct TipView: View {
                 Label("当前锦囊", systemImage: "sparkles").font(.headline)
                 Text(store.tip(on: day)).font(.title3)
             }
-            .padding(24).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(ExpeditionStyle.background)
         .toolbar { Button("关闭") { dismiss() } }
         .presentationDetents([.medium, .large])
     }

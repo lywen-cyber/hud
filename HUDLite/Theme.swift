@@ -242,12 +242,12 @@ enum HUDTheme {
     }
 
     static func cardGradient(_ from: Color, _ to: Color) -> LinearGradient {
-        // 135 deg pastel gradient, 22px corners in HUDCard
+        // 135 deg pastel gradient; HUDCard corners are the unified 20
         LinearGradient(colors: [from, to], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 
-// MARK: - Pastel card (22px corners, soft shadow)
+// MARK: - Pastel card (unified 16 padding / 20 corners, soft shadow)
 struct HUDCard<Content: View>: View {
     let from: Color
     let to: Color
@@ -271,7 +271,7 @@ struct HUDCard<Content: View>: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(HUDTheme.cardGradient(from, to))
-            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
             .shadow(color: Color.black.opacity(0.08), radius: 12, x: 0, y: 6)
     }
 }

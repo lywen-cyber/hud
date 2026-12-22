@@ -116,29 +116,29 @@ struct MuseView: View {
             if !message.isEmpty {
                 Section { Text(message).font(.footnote) }
             }
-            Section("AI 后台（主推）") {
+            Section("OpenRouter 直连（当前路线）") {
+                NavigationLink { OpenRouterSettings() } label: {
+                    Label("GPT-4o mini 密钥设置", systemImage: "key")
+                }
+                Text("当前先走直连：手机直接调用 OpenRouter（openai/gpt-4o-mini）把一句话整理成任务草稿。定时汇报等私人 AI 服务部署后再有。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("连接 Muse（文件桥）") {
+                Button(bookmark.isEmpty ? "选择共享文件夹" : "更换共享文件夹") { choosingFolder = true }
+                Text("与 Mac 上的 Muse 协作的通道：通过 iCloud Drive 文件夹交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                ShareLink(item: Self.museInstructions) {
+                    Label("把接入说明发给 Muse", systemImage: "square.and.arrow.up")
+                }
+            }
+            Section("AI 后台（以后再说，尚未部署）") {
                 NavigationLink {
                     BackendView()
                 } label: {
                     Label("连接私人 AI 服务", systemImage: "server.rack")
                 }
-                Text("主线汇报和定时汇报走这条：服务端调用模型（默认 openai/gpt-4o-mini）并保存任务，需要先部署服务。")
+                Text("私人 AI 服务尚未部署，当前先走上面的 OpenRouter 直连。部署后这条路会在服务端调用模型（默认 openai/gpt-4o-mini）并保存任务，一次性和定时汇报都走它；此入口为部署后保留。")
                     .font(.footnote).foregroundStyle(.secondary)
-            }
-            Section("OpenRouter 直连（轻活）") {
-                NavigationLink { OpenRouterSettings() } label: {
-                    Label("GPT-4o mini 密钥设置", systemImage: "key")
-                }
-                Text("只用于把一句话整理成任务草稿，手机直连 OpenRouter（openai/gpt-4o-mini），不做定时汇报。")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            Section("连接 Muse（文件桥后备）") {
-                Button(bookmark.isEmpty ? "选择共享文件夹" : "更换共享文件夹") { choosingFolder = true }
-                Text("后台不可用时的后备通道：通过 iCloud Drive 文件夹与 Mac 上的 Muse 交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
-                    .font(.footnote).foregroundStyle(.secondary)
-                ShareLink(item: Self.museInstructions) {
-                    Label("把接入说明发给 Muse", systemImage: "square.and.arrow.up")
-                }
             }
             Section("交给 Muse") {
                 if let mission = store.current, mission.finishedAt == nil {
@@ -185,6 +185,7 @@ struct MuseView: View {
                 }
             }
         }
+        .expeditionForm()
         .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showNewMission) {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
@@ -217,6 +218,7 @@ struct MuseView: View {
                         }
                     }
                 }
+                .expeditionForm()
                 .navigationTitle("粘贴汇报")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("取消") { showPaste = false } }

@@ -57,19 +57,25 @@ struct GuideView: View {
                     ZStack(alignment: .topLeading) {
                         ExpeditionStyle.sceneTop
                         ExpeditionArt()
-                        LinearGradient(colors: [ExpeditionStyle.sceneShade.opacity(0.95), .clear],
-                                       startPoint: .leading, endPoint: .trailing)
+                        // Stronger, longer shade on the text side so
+                        // title/subtitle never run over the art's
+                        // ridge lines, even at accessibility sizes.
+                        LinearGradient(stops: [
+                            .init(color: ExpeditionStyle.sceneShade.opacity(0.97), location: 0),
+                            .init(color: ExpeditionStyle.sceneShade.opacity(0.85), location: 0.55),
+                            .init(color: .clear, location: 1)
+                        ], startPoint: .leading, endPoint: .trailing)
                         VStack(alignment: .leading, spacing: 7) {
                             Text("WORLD ATLAS  /  V6").font(.caption2.bold().monospaced())
                                 .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
                             Text("生存地图").font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
                             Text("你上线是为了体验这个世界。")
                                 .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
-                        }.padding(20)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }.padding(16)
+                            .frame(maxWidth: 320, alignment: .leading)
                     }
                     .frame(minHeight: 175)
-                    .clipShape(RoundedRectangle(cornerRadius: 24))
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
 
                     searchField
 
@@ -127,7 +133,7 @@ struct GuideView: View {
                                         Image(systemName: "chevron.right").font(.caption)
                                             .foregroundStyle(ExpeditionStyle.muted)
                                     }
-                                    .padding(14).expeditionPanel()
+                                    .padding(16).expeditionPanel()
                                     .frame(minHeight: 44)
                                     .contentShape(Rectangle())
                                 }.buttonStyle(.plain)
@@ -197,7 +203,7 @@ struct GuideView: View {
                     quickReadLink
                 }
             }
-        }.padding(18).expeditionPanel()
+        }.padding(16).expeditionPanel()
     }
 
     private var starterLink: some View {
@@ -276,11 +282,11 @@ private struct ChapterTile: View {
                     .font(.caption2.bold().monospaced())
                     .tracking(1).foregroundStyle(design.color)
                 Text(design.name).font(.headline).foregroundStyle(ExpeditionStyle.ink)
-            }.padding(15)
+            }.padding(16)
         }
         .frame(minHeight: 124)
-        .clipShape(RoundedRectangle(cornerRadius: 19))
-        .overlay(RoundedRectangle(cornerRadius: 19).stroke(design.color.opacity(0.25), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(design.color.opacity(0.25), lineWidth: 1))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(design.name)，\(isRead ? "已读" : "未读")")
     }
@@ -320,7 +326,7 @@ private struct GuideChapterView: View {
                     } label: {
                         Label(starterComplete ? "查看新手规划" : "开始新手任务", systemImage: "arrow.right")
                             .font(.headline).foregroundStyle(ExpeditionStyle.background)
-                            .padding(15).frame(maxWidth: .infinity, minHeight: 44)
+                            .padding(16).frame(maxWidth: .infinity, minHeight: 44)
                             .background(ExpeditionStyle.mint, in: RoundedRectangle(cornerRadius: 15))
                     }
                 }
@@ -431,6 +437,7 @@ struct StarterQuestView: View {
                 }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
+        .expeditionForm()
         .navigationTitle("新手任务")
         .toolbar { Button("完成") { dismiss() } }
         .onAppear {

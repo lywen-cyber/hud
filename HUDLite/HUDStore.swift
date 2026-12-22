@@ -119,6 +119,11 @@ struct HUDData: Codable, Sendable {
     var cognition: [CognitionBook] = []
     var feed: [FeedItem] = []
     var market: MarketSnapshot?
+    /// Set during decoding when a present-but-malformed pending
+    /// request had to be dropped. Not in CodingKeys, so it is never
+    /// encoded; HUDStore surfaces it once at launch and update()
+    /// clears it.
+    var droppedPendingRequest = false
 }
 
 
@@ -255,8 +260,21 @@ extension HUDData {
         reserve = try c.decodeIfPresent(Double.self, forKey: .reserve) ?? 0
         monthlyCost = try c.decodeIfPresent(Double.self, forKey: .monthlyCost) ?? 0
         readIDs = try c.decodeIfPresent(Set<String>.self, forKey: .readIDs) ?? []
-        backendRequest = (try? c.decodeIfPresent(MuseRequest.self, forKey: .backendRequest)) ?? nil
-        museRequest = (try? c.decodeIfPresent(MuseRequest.self, forKey: .museRequest)) ?? nil
+        // A malformed pending request must not brick the whole file,
+        // but dropping it silently would leave the user thinking a
+        // job is still being tracked. Distinguish missing/null
+        // (normal) from present-but-malformed (flag it for the UI).
+        func pendingRequest(_ key: CodingKeys) -> (request: MuseRequest?, dropped: Bool) {
+            guard c.contains(key),
+                  (try? c.decodeNil(forKey: key)) != true else { return (nil, false) }
+            do { return (try c.decode(MuseRequest.self, forKey: key), false) }
+            catch { return (nil, true) }
+        }
+        let backend = pendingRequest(.backendRequest)
+        let muse = pendingRequest(.museRequest)
+        backendRequest = backend.request
+        museRequest = muse.request
+        droppedPendingRequest = backend.dropped || muse.dropped
         museAppliedIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .museAppliedIDs)
         gold = try c.decodeIfPresent(Int.self, forKey: .gold) ?? 0
         diamonds = try c.decodeIfPresent(Int.self, forKey: .diamonds) ?? 0
@@ -300,6 +318,9 @@ final class HUDStore: ObservableObject {
             loadFailed = true
             storageError = "无法读取本地记录。原文件已保留，可导出后重置。"
         }
+        if data.droppedPendingRequest {
+            storageError = "待处理请求记录损坏，已停止跟踪该请求；其他记录不受影响。"
+        }
         // Drop read markers for alerts that no longer exist (finished
         // missions, yesterday's margin reminder, removed crew tasks).
         data.readIDs.formIntersection(
@@ -321,6 +342,7 @@ final class HUDStore: ObservableObject {
     func update(_ edit: (inout HUDData) -> Void) -> Bool {
         guard canWrite else { return false }
         var next = data
+        next.droppedPendingRequest = false
         edit(&next)
         next.readIDs.formIntersection(
             Set(Self.makeAlerts(data: next, on: Date()).map(\.id)))

@@ -8,6 +8,7 @@ struct InspirationView: View {
     @State private var editing: Idea?
     @State private var deleting: Idea?
     @State private var openingMission: Mission?
+    @State private var expandedIdeas: Set<UUID> = []
 
     private static let prompts = [
         "用 30 分钟做一个小工具，解决本周重复最多的动作",
@@ -48,7 +49,7 @@ struct InspirationView: View {
                     .buttonStyle(.plain)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
-                }.padding(18).expeditionPanel()
+                }.padding(16).expeditionPanel()
                 if store.data.ideas.isEmpty {
                     Text("试探灵感").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
                     ForEach(Self.prompts, id: \.self) { prompt in
@@ -58,13 +59,30 @@ struct InspirationView: View {
                                 Text(prompt).font(.subheadline).foregroundStyle(ExpeditionStyle.ink)
                                 Spacer()
                                 Image(systemName: "arrow.right").font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                            }.padding(15).expeditionPanel()
+                            }.padding(16).expeditionPanel()
                         }.buttonStyle(.plain)
                     }
                 }
                 ForEach(store.data.ideas) { idea in
                     VStack(alignment: .leading, spacing: 10) {
+                        // Long ideas collapse to 6 lines so one note
+                        // cannot fill the screen; short ones never
+                        // show the toggle.
+                        let isLong = idea.text.count > 180
+                            || idea.text.filter { $0 == "\n" }.count > 6
+                        let isExpanded = expandedIdeas.contains(idea.id)
                         Text(idea.text).font(.body).foregroundStyle(ExpeditionStyle.ink)
+                            .lineLimit(isLong && !isExpanded ? 6 : nil)
+                        if isLong {
+                            Button(isExpanded ? "收起" : "展开全文") {
+                                if isExpanded { expandedIdeas.remove(idea.id) }
+                                else { expandedIdeas.insert(idea.id) }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(ExpeditionStyle.mint)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
                         HStack(spacing: 8) {
                             if idea.trialID == nil {
                                 Button("转为试探任务") { selected = idea }
@@ -151,6 +169,7 @@ private struct TrialEditor: View {
                     .accessibilityHint("注意写清最小行动、投入上限与停手条件、观察什么结果")
             }
         }
+        .expeditionForm()
         .navigationTitle("试探任务")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -211,6 +230,7 @@ private struct IdeaEditor: View {
                 }
             }
         }
+        .expeditionForm()
         .navigationTitle("编辑灵感")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

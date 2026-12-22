@@ -95,23 +95,21 @@ field.
 
 ## Three AI paths
 
-Open 今日 → Muse （协作） to reach all three. In priority order:
+Open 今日 → Muse （协作） to reach all three. The current route is direct
+OpenRouter; the private backend is planned but **not yet deployed**.
 
-1. **Private AI backend (primary)** — `backend/server.py` (zero-dependency
-   Python + SQLite) runs one-shot or recurring report jobs server-side while
-   the phone app is closed. The default provider is OpenRouter with model
-   `openai/gpt-4o-mini`; the backend can also be configured for OpenAI
-   direct or the Muse file bridge (see
-   [backend/README.md](backend/README.md)). In the app, configure the HTTPS
-   address (a subpath such as `https://example.com/hud/` is supported) and
-   token under 连接私人 AI 服务， test the connection, then submit the current
-   mission with an analysis note and an optional recurring interval
-   (1–168 hours in the app). From the same page you can refresh, sync the
-   current mission snapshot to the next run, run/retry immediately, stop
-   future runs, delete the server-side data, or abandon local tracking
-   (which leaves the server job untouched). Syncing keeps the previous
-   report and labels it as an old snapshot.
-2. **Muse file bridge (fallback)** — a folder shared between iPhone and Mac
+1. **Direct OpenRouter (current route)** — when creating a mission, the
+   app calls `openai/gpt-4o-mini` directly from the phone to organize the
+   draft text into title / next step / acceptance / assumption. The result
+   is shown as an editable single-input preview first; adopting it never
+   overwrites fields the AI left empty, and abandoning the preview restores
+   your original text. The API key lives in the Keychain; deleting it in
+   settings writes a tombstone so organizing really stops, even on builds
+   with a prefilled default key (a prefilled key ships inside the app and
+   can be extracted from the IPA — revoking it at OpenRouter is the only
+   complete kill switch). Recurring reports are not part of this path;
+   they arrive with the private backend below.
+2. **Muse file bridge** — a folder shared between iPhone and Mac
    (for example iCloud Drive). The app writes `hud-request.json`; Muse
    on the Mac reads it and writes `hud-result.json` in the same folder. The
    app can share ready-made instructions for Muse, read the latest result
@@ -119,12 +117,22 @@ Open 今日 → Muse （协作） to reach all three. In priority order:
    refresh while the page stays open, or accept a pasted JSON reply. For recurring reports, schedule the check in Claude
    Code against the same folder; the app itself does not run anything in the
    background.
-3. **Direct OpenRouter (light tasks only)** — when creating a mission, the
-   app can call `openai/gpt-4o-mini` directly from the phone to organize the
-   draft text into title / next step / acceptance / assumption. The result
-   is shown as an editable single-input preview first; adopting it never
-   overwrites fields the AI left empty, and abandoning the preview restores
-   your original text. This path does not do recurring reports.
+3. **Private AI backend (planned, not yet deployed)** — `backend/server.py`
+   (zero-dependency Python + SQLite) will run one-shot or recurring report
+   jobs server-side while the phone app is closed, once it is deployed.
+   The default provider is OpenRouter with model `openai/gpt-4o-mini`; the
+   backend can also be configured for OpenAI direct or the Muse file
+   bridge (see [backend/README.md](backend/README.md)). In the app, the
+   connection page （连接私人 AI 服务） is kept ready for deployment:
+   configure the HTTPS address (a subpath such as
+   `https://example.com/hud/` is supported) and token, test the
+   connection, then submit the current mission with an analysis note and
+   an optional recurring interval (1–168 hours in the app). From the same
+   page you can refresh, sync the current mission snapshot to the next
+   run, run/retry immediately, stop future runs, delete the server-side
+   data, or abandon local tracking (which leaves the server job
+   untouched). Syncing keeps the previous report and labels it as an old
+   snapshot.
 
 ### Adoption rules (all paths)
 

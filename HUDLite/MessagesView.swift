@@ -34,24 +34,31 @@ struct MessagesView: View {
                                     .contentShape(Capsule())
                             }
                         }
+                        // Secondary action: outline capsule, so the
+                        // primary 设定主线 above stays the one filled
+                        // mint button on this card.
                         Button(action: openToday) {
                             Label("返回今日", systemImage: "arrow.right")
-                                .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
+                                .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.mint)
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: 44)
-                                .background(ExpeditionStyle.mint, in: Capsule())
+                                .overlay(Capsule().stroke(ExpeditionStyle.mint, lineWidth: 1))
                                 .contentShape(Capsule())
                         }
-                    }.padding(18).expeditionPanel()
+                    }.padding(16).expeditionPanel()
                     // Restored HUD Lite feed: briefing / X / flash / CME (empty until synced)
                     VStack(alignment: .leading, spacing: 10) {
                         Text("简报与动态").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
                         if store.data.feed.isEmpty {
                             Button { showConnection = true } label: {
                                 HStack {
-                                    Text("暂无简报与动态，未同步")
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("暂无简报与动态")
+                                        Text("同步源未接入，连接 AI 服务也不会显示简报")
+                                            .font(.caption)
+                                    }
                                     Spacer()
-                                    Text("去连接").fontWeight(.bold)
+                                    Text("查看连接设置").fontWeight(.bold)
                                     Image(systemName: "chevron.right").font(.caption.bold())
                                 }
                                 .font(.subheadline)
@@ -72,7 +79,7 @@ struct MessagesView: View {
                                     selectedFeed = read
                                 } label: {
                                     FeedRow(item: item)
-                                        .padding(14)
+                                        .padding(16)
                                         .expeditionPanel()
                                 }
                                 .buttonStyle(.plain)
