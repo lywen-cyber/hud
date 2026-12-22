@@ -93,6 +93,10 @@ struct CrewTask: Codable, Identifiable {
 }
 
 struct HUDData: Codable {
+    /// 1 = files written before the restored HUD board fields existed
+    /// (no schemaVersion key on disk). 2 = current layout.
+    static let currentSchemaVersion = 2
+    var schemaVersion = HUDData.currentSchemaVersion
     var missions: [Mission] = []
     var selectedMissionID: UUID?
     var days: [String: DailyCheck] = [:]
@@ -113,12 +117,163 @@ struct HUDData: Codable {
     var market: MarketSnapshot?
 }
 
+
+// MARK: - Tolerant decoding for older state.json layouts
+//
+// Synthesized Codable throws when a non-optional key is missing, even if the
+// property has a default value. Older builds wrote state.json without the
+// restored-board fields (gold/diamonds/willFilled/cognition/feed/market)
+// and without schemaVersion, so every model decodes missing keys as its
+// default instead of failing the whole file. A present-but-wrong-typed
+// value still throws, which routes to the export/reset recovery UI.
+extension Mission {
+    enum CodingKeys: String, CodingKey {
+        case id, title, next, acceptance, assumption, verified, deadline
+        case recoveryDays, status, obstacle, reflection, gains, finishedAt
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        next = try c.decodeIfPresent(String.self, forKey: .next) ?? ""
+        acceptance = try c.decodeIfPresent(String.self, forKey: .acceptance) ?? ""
+        assumption = try c.decodeIfPresent(String.self, forKey: .assumption) ?? ""
+        verified = try c.decodeIfPresent(Bool.self, forKey: .verified) ?? false
+        deadline = try c.decodeIfPresent(Date.self, forKey: .deadline)
+        recoveryDays = try c.decodeIfPresent(Int.self, forKey: .recoveryDays) ?? 1
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)).flatMap { $0 }.flatMap(Status.init(rawValue:)) ?? .active
+        obstacle = try c.decodeIfPresent(String.self, forKey: .obstacle) ?? ""
+        reflection = try c.decodeIfPresent(String.self, forKey: .reflection) ?? ""
+        gains = Set(((try? c.decodeIfPresent([String].self, forKey: .gains)) ?? nil ?? []).compactMap(Gain.init(rawValue:)))
+        finishedAt = try c.decodeIfPresent(Date.self, forKey: .finishedAt)
+    }
+}
+
+extension DailyCheck {
+    enum CodingKeys: String, CodingKey {
+        case health, energy, focus, plan, training, exerciseCounts
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        health = try c.decodeIfPresent(Int.self, forKey: .health) ?? 3
+        energy = try c.decodeIfPresent(Int.self, forKey: .energy) ?? 3
+        focus = try c.decodeIfPresent(Int.self, forKey: .focus) ?? 3
+        plan = (try? c.decodeIfPresent(String.self, forKey: .plan)).flatMap { $0 }.flatMap(Plan.init(rawValue:)) ?? .unset
+        training = try c.decodeIfPresent(String.self, forKey: .training) ?? ""
+        exerciseCounts = try c.decodeIfPresent([String: Int].self, forKey: .exerciseCounts)
+    }
+}
+
+extension Idea {
+    enum CodingKeys: String, CodingKey { case id, text, trialID }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        trialID = try c.decodeIfPresent(UUID.self, forKey: .trialID)
+    }
+}
+
+extension CognitionBook {
+    enum CodingKeys: String, CodingKey { case id, title, tag }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        tag = try c.decodeIfPresent(String.self, forKey: .tag) ?? "待读"
+    }
+}
+
+extension FeedItem {
+    enum CodingKeys: String, CodingKey { case id, source, title, time, unread }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        source = (try? c.decodeIfPresent(String.self, forKey: .source)).flatMap { $0 }.flatMap(FeedSource.init(rawValue:)) ?? .briefing
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        time = try c.decodeIfPresent(String.self, forKey: .time) ?? ""
+        unread = try c.decodeIfPresent(Bool.self, forKey: .unread) ?? true
+    }
+}
+
+extension MarketSnapshot {
+    enum CodingKeys: String, CodingKey { case price, change, up, points }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        price = try c.decodeIfPresent(String.self, forKey: .price) ?? ""
+        change = try c.decodeIfPresent(String.self, forKey: .change) ?? ""
+        up = try c.decodeIfPresent(Bool.self, forKey: .up) ?? true
+        points = try c.decodeIfPresent([Double].self, forKey: .points) ?? []
+    }
+}
+
+extension CrewTask {
+    enum CodingKeys: String, CodingKey {
+        case id, missionID, title, owner, state, reference
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        missionID = try c.decodeIfPresent(UUID.self, forKey: .missionID) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        owner = try c.decodeIfPresent(String.self, forKey: .owner) ?? ""
+        state = (try? c.decodeIfPresent(String.self, forKey: .state)).flatMap { $0 }.flatMap(State.init(rawValue:)) ?? .queued
+        reference = try c.decodeIfPresent(String.self, forKey: .reference) ?? ""
+    }
+}
+
+extension HUDData {
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion, missions, selectedMissionID, days, ideas, crew
+        case reserve, monthlyCost, readIDs, backendRequest, museRequest
+        case museAppliedIDs, gold, diamonds, willFilled, cognition, feed, market
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Missing schemaVersion means a pre-board (v1) file; the fields
+        // below fall back to defaults and the next save writes v2.
+        let fileVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        guard fileVersion <= HUDData.currentSchemaVersion else {
+            // Written by a newer build: refuse rather than silently
+            // dropping fields this build does not know about.
+            throw DecodingError.dataCorruptedError(
+                forKey: .schemaVersion, in: c,
+                debugDescription: "state.json schemaVersion \(fileVersion) is newer than supported \(HUDData.currentSchemaVersion)")
+        }
+        schemaVersion = HUDData.currentSchemaVersion
+        missions = try c.decodeIfPresent([Mission].self, forKey: .missions) ?? []
+        selectedMissionID = try c.decodeIfPresent(UUID.self, forKey: .selectedMissionID)
+        days = try c.decodeIfPresent([String: DailyCheck].self, forKey: .days) ?? [:]
+        ideas = try c.decodeIfPresent([Idea].self, forKey: .ideas) ?? []
+        crew = try c.decodeIfPresent([CrewTask].self, forKey: .crew) ?? []
+        reserve = try c.decodeIfPresent(Double.self, forKey: .reserve) ?? 0
+        monthlyCost = try c.decodeIfPresent(Double.self, forKey: .monthlyCost) ?? 0
+        readIDs = try c.decodeIfPresent(Set<String>.self, forKey: .readIDs) ?? []
+        backendRequest = (try? c.decodeIfPresent(MuseRequest.self, forKey: .backendRequest)) ?? nil
+        museRequest = (try? c.decodeIfPresent(MuseRequest.self, forKey: .museRequest)) ?? nil
+        museAppliedIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .museAppliedIDs)
+        gold = try c.decodeIfPresent(Int.self, forKey: .gold) ?? 0
+        diamonds = try c.decodeIfPresent(Int.self, forKey: .diamonds) ?? 0
+        willFilled = try c.decodeIfPresent(Int.self, forKey: .willFilled) ?? 0
+        cognition = try c.decodeIfPresent([CognitionBook].self, forKey: .cognition) ?? []
+        feed = try c.decodeIfPresent([FeedItem].self, forKey: .feed) ?? []
+        market = try c.decodeIfPresent(MarketSnapshot.self, forKey: .market)
+    }
+}
+
 @MainActor
 final class HUDStore: ObservableObject {
     @Published private(set) var data: HUDData
     @Published private(set) var storageError: String?
+    /// True when an existing state.json could not be decoded at launch.
+    /// Writes stay blocked until the user exports the file and resets,
+    /// so a corrupt file is never silently overwritten.
+    @Published private(set) var loadFailed = false
     private let file: URL
     private var canWrite = true
+
+    /// The on-disk state file, for the export/share recovery action.
+    var stateFileURL: URL { file }
 
     init(file: URL = URL.applicationSupportDirectory.appending(path: "HUDLite/state.json")) {
         self.file = file
@@ -129,7 +284,8 @@ final class HUDStore: ObservableObject {
         } catch {
             data = HUDData()
             canWrite = false
-            storageError = "无法读取本地记录。原文件已保留。"
+            loadFailed = true
+            storageError = "无法读取本地记录。原文件已保留，可导出后重置。"
         }
     }
 
@@ -147,6 +303,40 @@ final class HUDStore: ObservableObject {
             return true
         } catch {
             storageError = "保存失败，请检查本机存储后重试。"
+            return false
+        }
+    }
+
+    /// Recovery from an undecodable state.json: move the original aside
+    /// (never delete it), then start from an empty current-schema file.
+    @discardableResult
+    func resetStorage() -> Bool {
+        let stamp = Int(Date().timeIntervalSince1970)
+        let backup = file.deletingLastPathComponent()
+            .appending(path: "state-backup-\(stamp)-\(UUID().uuidString.prefix(8)).json")
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            var movedAside = false
+            if FileManager.default.fileExists(atPath: file.path) {
+                try FileManager.default.moveItem(at: file, to: backup)
+                movedAside = true
+            }
+            let fresh = HUDData()
+            do {
+                try JSONEncoder().encode(fresh).write(to: file, options: .atomic)
+            } catch {
+                // Put the original back so export still reaches it.
+                if movedAside { try? FileManager.default.moveItem(at: backup, to: file) }
+                throw error
+            }
+            data = fresh
+            canWrite = true
+            loadFailed = false
+            storageError = nil
+            return true
+        } catch {
+            storageError = "重置失败，原文件仍保留。请先导出原文件再重试。"
             return false
         }
     }

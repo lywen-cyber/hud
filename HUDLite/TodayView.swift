@@ -217,6 +217,8 @@ struct MissionEditor: View {
     @State private var settings = false
     @State private var busy = false
     @State private var error = ""
+    // AI整理结果先放这里预览确认，不直接覆盖用户已填内容。
+    @State private var preview: RouterDraft?
     private let isNew: Bool
 
     init(draft: Mission) {
@@ -232,16 +234,30 @@ struct MissionEditor: View {
                 if isNew {
                     Button {
                         if OpenRouterKey.read().isEmpty { settings = true }
-                        else { Task { await organizeAndSave() } }
+                        else { Task { await organizePreview() } }
                     } label: {
                         if busy { ProgressView() }
-                        else { Label("GPT-4o 整理并保存", systemImage: "sparkles") }
+                        else { Label("GPT-4o mini 整理预览", systemImage: "sparkles") }
                     }
                     .disabled(busy || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Text("AI 会整理下一步和验收条件。也可以直接保存。")
+                    Text("AI（openai/gpt-4o-mini）会整理下一步和验收条件，结果先预览确认，不会覆盖你已填的内容。也可以直接保存。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
+            }
+            if preview != nil {
+                Section("AI 整理预览") {
+                    TextField("目标", text: previewBinding(\.title), axis: .vertical)
+                    TextField("今天的下一步", text: previewBinding(\.next), axis: .vertical)
+                    TextField("怎样算通过 / 谁验收", text: previewBinding(\.acceptance), axis: .vertical)
+                    TextField("共同前提", text: previewBinding(\.assumption), axis: .vertical)
+                    Text("可以先改再采用。AI 留空的项不会覆盖你已填的内容；放弃预览则保留原文。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("采用预览并保存") { adoptPreview() }
+                        .disabled(busy || (preview?.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false && draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                    Button("放弃预览", role: .destructive) { preview = nil }
+                        .disabled(busy)
+                }
             }
             Section {
                 DisclosureGroup("任务详情（选填）", isExpanded: $details) {
@@ -282,27 +298,59 @@ struct MissionEditor: View {
         (draft.status != .blocked || !draft.obstacle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
-    @MainActor private func organizeAndSave() async {
+    private func previewBinding(_ keyPath: WritableKeyPath<RouterDraft, String>) -> Binding<String> {
+        Binding(get: { preview?[keyPath: keyPath] ?? "" },
+                set: { preview?[keyPath: keyPath] = $0 })
+    }
+
+    @MainActor private func organizePreview() async {
         guard !busy else { return }
         busy = true
         error = ""
         defer { busy = false }
         do {
-            let result = try await OpenRouterClient.organize(draft.title)
-            draft.title = result.title
-            draft.next = result.next
-            draft.acceptance = result.acceptance
-            draft.assumption = result.assumption
-            draft.verified = false
-            save()
+            preview = try await OpenRouterClient.organize(draft.title)
         } catch { self.error = error.localizedDescription }
     }
 
-    private func save() {
+    private func adoptPreview() {
+        guard let preview else { return }
+        // Only non-empty AI fields replace the draft, so details the
+        // user already filled in survive an empty AI answer.
+        if !preview.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draft.title = preview.title
+        }
+        if !preview.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draft.next = preview.next
+        }
+        if !preview.acceptance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draft.acceptance = preview.acceptance
+        }
+        if !preview.assumption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draft.assumption = preview.assumption
+            draft.verified = false
+        }
+        guard valid else {
+            error = "还不能保存：状态为已验收需要验收条件，卡住了需要写卡点。预览已保留，补齐后再采用。"
+            return
+        }
+        if save() { self.preview = nil }
+        // On save failure the preview and the original text both stay,
+        // and save() has already set the error message.
+    }
+
+    @discardableResult
+    private func save() -> Bool {
         draft.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if draft.status == .passed || draft.status == .closed { draft.finishedAt = draft.finishedAt ?? Date() }
         else { draft.finishedAt = nil }
-        if store.save(draft) { dismiss() }
+        if store.save(draft) {
+            error = ""
+            dismiss()
+            return true
+        }
+        error = "保存失败，内容未丢失。请检查本机存储后重试。"
+        return false
     }
 }
 

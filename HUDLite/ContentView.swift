@@ -26,6 +26,7 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var tab: Tab
     @EnvironmentObject private var store: HUDStore
+    @State private var confirmReset = false
 
     init() {
         var initial: Tab = .today
@@ -62,9 +63,26 @@ struct ContentView: View {
         }
         .safeAreaInset(edge: .top) {
             if let error = store.storageError {
-                Text(error).font(.footnote).padding(8).frame(maxWidth: .infinity)
-                    .background(.regularMaterial)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(error).font(.footnote)
+                    if store.loadFailed {
+                        HStack(spacing: 16) {
+                            ShareLink(item: store.stateFileURL) {
+                                Label("导出原文件", systemImage: "square.and.arrow.up")
+                            }
+                            Button("重置本地记录", role: .destructive) { confirmReset = true }
+                        }.font(.footnote.weight(.semibold))
+                    }
+                }
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.regularMaterial)
             }
+        }
+        .confirmationDialog("重置本地记录？", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("备份原文件并重置", role: .destructive) { store.resetStorage() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("原 state.json 会改名备份保留，不会删除；App 将从空记录重新开始。建议先导出原文件。")
         }
     }
 

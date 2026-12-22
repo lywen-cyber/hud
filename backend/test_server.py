@@ -122,6 +122,14 @@ class ServiceTests(unittest.TestCase):
                 urllib.request.urlopen(base + "/v1/jobs")
             self.assertEqual(error.exception.code, 401)
             error.exception.close()
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(base + "/v1/health")
+            self.assertEqual(error.exception.code, 401)
+            error.exception.close()
+            req = urllib.request.Request(base + "/v1/health",
+                                         headers={"Authorization": "Bearer " + token})
+            with urllib.request.urlopen(req) as response:
+                self.assertEqual(json.load(response), {"ok": True})
             data = json.dumps({"request": request(), "intervalSeconds": 0}).encode()
             req = urllib.request.Request(base + "/v1/jobs", data,
                                          {"Authorization": "Bearer " + token, "Content-Type": "application/json"})

@@ -3,6 +3,7 @@ import SwiftUI
 struct MessagesView: View {
     @EnvironmentObject private var store: HUDStore
     let openToday: () -> Void
+    @State private var showConnection = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -30,11 +31,18 @@ struct MessagesView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("简报与动态").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
                         if store.data.feed.isEmpty {
-                            Text("暂无简报与动态，连接服务器同步后显示。")
+                            Button { showConnection = true } label: {
+                                HStack {
+                                    Text("暂无简报与动态，未同步")
+                                    Spacer()
+                                    Text("去连接").fontWeight(.bold)
+                                    Image(systemName: "chevron.right").font(.caption.bold())
+                                }
                                 .font(.subheadline)
                                 .foregroundStyle(ExpeditionStyle.muted)
                                 .padding(16)
                                 .expeditionPanel()
+                            }.buttonStyle(.plain)
                         } else {
                             ForEach(store.data.feed) { item in
                                 Button {
@@ -75,6 +83,9 @@ struct MessagesView: View {
                     }
                 }.padding(18)
             }
+        }
+        .sheet(isPresented: $showConnection) {
+            NavigationStack { MuseView() }
         }
     }
 

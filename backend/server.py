@@ -297,6 +297,13 @@ def handler_for(jobs, token):
                 self.reply(409, {"error": "cannot update job"})
 
         def do_GET(self):
+            # Authenticated connection test for the app: proves the
+            # address reaches this service and the token is accepted,
+            # without creating or touching a job.
+            if self.path == "/v1/health":
+                if self.authorized():
+                    self.reply(200, {"ok": True})
+                return
             self.job_route()
 
         def do_DELETE(self):

@@ -145,10 +145,33 @@ struct HUDBoardSection: View {
         Group {
             willBanner
             fitnessCard
-            wealthCard
-            cognitionCard
-            feedPreview
+            if store.data.market == nil && store.data.feed.isEmpty {
+                // Unsynced server data collapses to one tappable row.
+                syncPlaceholder("行情与简报未同步 · 连接 AI 服务后显示")
+                cognitionCard
+            } else {
+                wealthCard
+                cognitionCard
+                feedPreview
+            }
         }
+    }
+
+    /// One-line collapsed row for unsynced server data; tapping goes to
+    /// the Muse / AI-service connection settings instead of a dead card.
+    private func syncPlaceholder(_ title: String) -> some View {
+        Button { sheet = .muse } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .foregroundStyle(ExpeditionStyle.mint)
+                Text(title).font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
+                Spacer()
+                Text("去连接").font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.mint)
+                Image(systemName: "chevron.right").font(.caption.bold())
+                    .foregroundStyle(ExpeditionStyle.muted)
+            }
+            .padding(16).expeditionPanel()
+        }.buttonStyle(.plain)
     }
 
     // MARK: - Will banner (tap to set)
@@ -315,9 +338,16 @@ struct HUDBoardSection: View {
                     Sparkline(points: market.points)
                         .frame(height: 44)
                 } else {
-                    Text("暂无行情，连接服务器同步后显示。")
-                        .font(.system(size: 13))
+                    Button { sheet = .muse } label: {
+                        HStack {
+                            Text("暂无行情，未同步")
+                                .font(.system(size: 13))
+                            Spacer()
+                            Text("去连接").font(.system(size: 12, weight: .bold))
+                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
+                        }
                         .foregroundColor(HUDTheme.wealthText.opacity(HUDTheme.cardSubtitleOpacity))
+                    }.buttonStyle(.plain)
                 }
             }
         }
@@ -386,9 +416,16 @@ struct HUDBoardSection: View {
                     .foregroundStyle(ExpeditionStyle.mint)
             }
             if store.data.feed.isEmpty {
-                Text("暂无简报与动态，连接服务器同步后显示。")
+                Button { sheet = .muse } label: {
+                    HStack {
+                        Text("暂无简报与动态，未同步")
+                        Spacer()
+                        Text("去连接").fontWeight(.bold)
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }
                     .font(.subheadline)
                     .foregroundStyle(ExpeditionStyle.muted)
+                }.buttonStyle(.plain)
             } else {
                 ForEach(store.data.feed.prefix(2)) { item in
                     FeedRow(item: item)

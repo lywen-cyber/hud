@@ -47,7 +47,7 @@ private struct ServiceJob: Decodable {
 }
 
 private enum ServiceError: LocalizedError {
-    case configuration, response, credential, rejected, missing
+    case configuration, response, credential, rejected, missing, unauthorized
     var errorDescription: String? {
         switch self {
         case .configuration: return "请填写有效的 HTTPS 服务地址和访问令牌。"
@@ -55,6 +55,7 @@ private enum ServiceError: LocalizedError {
         case .credential: return "无法将令牌保存到钥匙串。"
         case .rejected: return "服务拒绝了请求，请检查地址、令牌和任务内容。"
         case .missing: return "服务中找不到这项任务。"
+        case .unauthorized: return "服务拒绝了令牌，请检查访问令牌是否正确。"
         }
     }
 }
@@ -69,19 +70,20 @@ private struct ServiceClient {
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,
               components.path.isEmpty || components.path == "/",
-              token.count >= 32 else { throw ServiceError.configuration }
+              token.trimmingCharacters(in: .whitespacesAndNewlines).count >= 32 else { throw ServiceError.configuration }
         var permitted = components.scheme == "https"
         #if DEBUG
         if components.scheme == "http" && ["localhost", "127.0.0.1"].contains(host) { permitted = true }
         #endif
         guard permitted else { throw ServiceError.configuration }
         base = url
-        self.token = token
+        self.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func call(method: String, id: UUID? = nil, body: JobSubmission? = nil) async throws -> ServiceJob {
-        var url = base.appendingPathComponent("v1").appendingPathComponent("jobs")
-        if let id { url.appendPathComponent(id.uuidString.lowercased()) }
+    private func send(method: String, path: [String],
+                      body: JobSubmission? = nil) async throws -> (Data, Int) {
+        var url = base
+        for component in path { url.appendPathComponent(component) }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = method
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -91,11 +93,39 @@ private struct ServiceClient {
         }
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ServiceError.response }
-        if http.statusCode == 404 { throw ServiceError.missing }
-        if (400..<500).contains(http.statusCode), http.statusCode != 408, http.statusCode != 429 {
+        return (data, http.statusCode)
+    }
+
+    /// Proves the address reaches the service and the token is accepted,
+    /// without creating a job. Older servers without /v1/health fall
+    /// back to looking up a random job ID: 404 after auth means OK.
+    func testConnection() async throws {
+        let (healthData, health) = try await send(method: "GET", path: ["v1", "health"])
+        if (200..<300).contains(health) {
+            struct Health: Decodable { let ok: Bool }
+            guard (try? JSONDecoder().decode(Health.self, from: healthData))?.ok == true
+            else { throw ServiceError.response }
+            return
+        }
+        if health == 401 || health == 403 { throw ServiceError.unauthorized }
+        guard health == 404 else { throw ServiceError.response }
+        let (_, probe) = try await send(method: "GET",
+                                        path: ["v1", "jobs", UUID().uuidString.lowercased()])
+        if probe == 404 { return }
+        if probe == 401 || probe == 403 { throw ServiceError.unauthorized }
+        throw ServiceError.response
+    }
+
+    func call(method: String, id: UUID? = nil, body: JobSubmission? = nil) async throws -> ServiceJob {
+        var path = ["v1", "jobs"]
+        if let id { path.append(id.uuidString.lowercased()) }
+        let (data, status) = try await send(method: method, path: path, body: body)
+        if status == 404 { throw ServiceError.missing }
+        if status == 401 || status == 403 { throw ServiceError.unauthorized }
+        if (400..<500).contains(status), status != 408, status != 429 {
             throw ServiceError.rejected
         }
-        guard (200..<300).contains(http.statusCode), data.count < 32768 else { throw ServiceError.response }
+        guard (200..<300).contains(status), data.count < 32768 else { throw ServiceError.response }
         return try JSONDecoder().decode(ServiceJob.self, from: data)
     }
 }
@@ -112,6 +142,7 @@ struct BackendView: View {
     @State private var job: ServiceJob?
     @State private var message = ""
     @State private var busy = false
+    @State private var confirmAbandon = false
 
     private var active: Bool {
         guard let request = store.data.backendRequest else { return false }
@@ -126,10 +157,18 @@ struct BackendView: View {
                     .font(.footnote)
                 TextField("HTTPS 服务地址", text: $draftAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .keyboardType(.URL).disabled(active)
+                    .keyboardType(.URL)
                 SecureField("服务访问令牌", text: $token)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().disabled(active)
-                Button("保存连接") { saveConnection() }.disabled(active || busy)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                HStack {
+                    Button("测试连接") { Task { await testConnection() } }.buttonStyle(.borderless).disabled(busy)
+                    Spacer()
+                    Button("保存连接") { saveConnection() }.buttonStyle(.borderless).disabled(busy || active)
+                }
+                if active {
+                    Text("有任务在跟踪中：可以先改地址/令牌并测试连接，但保存新连接前要先在下方放弃本机跟踪，避免跟踪被新服务误清。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
             Section("提交主线") {
                 if let mission = store.current, mission.finishedAt == nil {
@@ -178,16 +217,22 @@ struct BackendView: View {
                     Button("刷新汇报") { Task { await refresh() } }.disabled(busy)
                     if active {
                         Button("停止服务任务", role: .destructive) { Task { await stop() } }.disabled(busy)
-                    } else {
-                        Button("清除本机任务入口") {
-                            if store.update({ $0.backendRequest = nil }) { job = nil }
-                        }
                     }
+                    Button("放弃本机跟踪", role: .destructive) { confirmAbandon = true }
+                        .disabled(busy)
+                    Text("地址或令牌填错、服务已迁移时用这个：只清除本机入口，服务端任务可能仍在运行。")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             if !message.isEmpty { Section { Text(message).font(.footnote) } }
         }
         .navigationTitle("AI 服务").navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("放弃本机跟踪？", isPresented: $confirmAbandon, titleVisibility: .visible) {
+            Button("放弃跟踪", role: .destructive) { abandonTracking() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("本机将不再跟踪这项任务，可以修改连接后重新提交。服务端任务不会被删除，可能仍在运行并产生费用。")
+        }
         .onAppear { draftAddress = address; token = ServiceCredential.read() }
         .task(id: phase) {
             guard phase == .active else { return }
@@ -200,11 +245,34 @@ struct BackendView: View {
 
     private func saveConnection() {
         do {
-            _ = try ServiceClient(address: draftAddress, token: token)
-            guard ServiceCredential.save(token) else { throw ServiceError.credential }
+            let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            _ = try ServiceClient(address: draftAddress, token: trimmed)
+            guard ServiceCredential.save(trimmed) else { throw ServiceError.credential }
+            token = trimmed
             address = draftAddress.trimmingCharacters(in: .whitespacesAndNewlines)
             message = "连接已保存。"
         } catch { message = error.localizedDescription }
+    }
+
+    @MainActor private func testConnection() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await ServiceClient(address: draftAddress, token: token).testConnection()
+            message = draftAddress.trimmingCharacters(in: .whitespacesAndNewlines) == address && token == ServiceCredential.read()
+                ? "连接正常，地址可达且令牌被接受。"
+                : "连接正常，地址可达且令牌被接受。记得点保存连接。"
+        } catch { message = error.localizedDescription }
+    }
+
+    private func abandonTracking() {
+        if store.update({ $0.backendRequest = nil }) {
+            job = nil
+            message = "已放弃本机跟踪。可以修改连接，测试通过后重新提交。"
+        } else {
+            message = "本机保存失败，跟踪入口未清除。"
+        }
     }
 
     private func client() throws -> ServiceClient {

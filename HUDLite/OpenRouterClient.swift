@@ -36,10 +36,10 @@ enum OpenRouterKey {
 }
 
 struct RouterDraft: Decodable {
-    let title: String
-    let next: String
-    let acceptance: String
-    let assumption: String
+    var title: String
+    var next: String
+    var acceptance: String
+    var assumption: String
 }
 
 enum RouterError: LocalizedError {
@@ -53,7 +53,7 @@ enum RouterError: LocalizedError {
 }
 
 enum OpenRouterClient {
-    static let model = "openai/gpt-4o"
+    static let model = "openai/gpt-4o-mini"
 
     static func organize(_ text: String) async throws -> RouterDraft {
         let key = OpenRouterKey.read()
@@ -101,10 +101,10 @@ struct OpenRouterSettings: View {
 
     var body: some View {
         Form {
-            Section("OpenRouter · GPT-4o") {
+            Section("OpenRouter · GPT-4o mini") {
                 SecureField("OpenRouter API Key", text: $key)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Text("密钥保存在本机钥匙串。AI 整理时会将任务文字发送至 OpenRouter，调用可能计费。")
+                Text("App 直连只做整理任务这类轻活，模型 openai/gpt-4o-mini，与私人 AI 后台默认模型一致。密钥保存在本机钥匙串；整理时会将任务文字发送至 OpenRouter，调用可能计费。")
                     .font(.footnote)
                 Button("保存密钥") {
                     if OpenRouterKey.save(key.trimmingCharacters(in: .whitespacesAndNewlines)) {

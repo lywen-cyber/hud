@@ -82,22 +82,23 @@ struct MuseView: View {
 
     var body: some View {
         Form {
-            Section("OpenRouter") {
-                NavigationLink { OpenRouterSettings() } label: {
-                    Label("GPT-4o 密钥设置", systemImage: "key")
-                }
-            }
-            Section("AI 后台") {
+            Section("AI 后台（主推）") {
                 NavigationLink {
                     BackendView()
                 } label: {
                     Label("连接私人 AI 服务", systemImage: "server.rack")
                 }
-                Text("支持服务端定时汇报，需要先部署服务。").font(.footnote)
+                Text("主线汇报和定时汇报走这条：服务端调用模型（默认 openai/gpt-4o-mini）并保存任务，需要先部署服务。").font(.footnote)
             }
-            Section("连接 Muse") {
+            Section("OpenRouter 直连（轻活）") {
+                NavigationLink { OpenRouterSettings() } label: {
+                    Label("GPT-4o mini 密钥设置", systemImage: "key")
+                }
+                Text("只用于把一句话整理成任务草稿，手机直连 OpenRouter（openai/gpt-4o-mini），不做定时汇报。").font(.footnote)
+            }
+            Section("连接 Muse（文件桥后备）") {
                 Button(bookmark.isEmpty ? "选择共享文件夹" : "更换共享文件夹") { choosingFolder = true }
-                Text("请选择 Mac 和 iPhone 都能打开的 iCloud Drive 文件夹。")
+                Text("后台不可用时的后备通道：通过 iCloud Drive 文件夹与 Mac 上的 Muse 交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
                     .font(.footnote)
                 ShareLink(item: Self.museInstructions) {
                     Label("把接入说明发给 Muse", systemImage: "square.and.arrow.up")

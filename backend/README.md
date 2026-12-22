@@ -39,4 +39,4 @@ python3 -m unittest discover -s backend -v
 
 默认模型为 `openai/gpt-4o-mini`，服务使用 `OPENROUTER_API_KEY` 和 `OUCHEF_SERVICE_TOKEN`。可用 `OPENROUTER_MODEL` 覆盖模型。设置 `OUCHEF_PROVIDER=openai` 可切换回 OpenAI 直连，设置 `OUCHEF_PROVIDER=muse` 使用文件桥。
 
-App 也支持个人 OpenRouter 密钥。进入今日页的 Muse → GPT-4o 密钥设置，密钥保存在设备钥匙串。创建主线时点击「GPT-4o 整理并保存」会发送该任务文字至 OpenRouter，可能产生费用。服务端密钥和手机上的个人密钥相互独立。
+App 也支持个人 OpenRouter 密钥。进入今日页的 Muse → GPT-4o mini 密钥设置，密钥保存在设备钥匙串。创建主线时点击「GPT-4o mini 整理预览」会发送该任务文字至 OpenRouter（模型 openai/gpt-4o-mini，与服务端默认一致），整理结果先预览确认再保存，可能产生费用。服务端密钥和手机上的个人密钥相互独立。
