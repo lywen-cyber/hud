@@ -213,24 +213,38 @@ struct MissionEditor: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
     @State var draft: Mission
-    @State private var details = false
+    @State private var text: String
     @State private var settings = false
     @State private var busy = false
     @State private var error = ""
     // AI整理结果先放这里预览确认，不直接覆盖用户已填内容。
-    @State private var preview: RouterDraft?
+    @State private var previewText: String?
     private let isNew: Bool
+
+    private static let labels = ["目标", "下一步", "今天的下一步", "验收", "怎样算通过",
+                                 "前提", "共同前提", "卡点", "复盘", "下次会改变哪一步"]
 
     init(draft: Mission) {
         _draft = State(initialValue: draft)
         isNew = draft.title.isEmpty
+        _text = State(initialValue: LabeledText.compose([
+            ("目标", draft.title), ("下一步", draft.next),
+            ("验收", draft.acceptance), ("前提", draft.assumption),
+            ("卡点", draft.obstacle), ("复盘", draft.reflection)
+        ]))
     }
 
     var body: some View {
         Form {
-            Section(isNew ? "一句话创建任务" : "主线") {
-                TextField("想完成什么？直接说一句话", text: $draft.title, axis: .vertical)
-                    .lineLimit(2...6).disabled(busy)
+            if previewText == nil {
+            Section(isNew ? "一次写完" : "主线（一次写完）") {
+                Text("注意项：目标、今天的下一步、怎样算通过 / 谁验收、共同前提；卡住时写卡点，收尾时写复盘。可以分行标注，也可以写成一段，第一行作为标题。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextEditor(text: $text)
+                    .frame(minHeight: 160)
+                    .disabled(busy)
+                    .accessibilityLabel("任务内容，一次写完")
+                    .accessibilityHint("注意写清目标、下一步、验收和共同前提")
                 if isNew {
                     Button {
                         if OpenRouterKey.read().isEmpty { settings = true }
@@ -239,68 +253,116 @@ struct MissionEditor: View {
                         if busy { ProgressView() }
                         else { Label("GPT-4o mini 整理预览", systemImage: "sparkles") }
                     }
-                    .disabled(busy || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Text("AI（openai/gpt-4o-mini）会整理下一步和验收条件，结果先预览确认，不会覆盖你已填的内容。也可以直接保存。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
             }
-            if preview != nil {
+            } else {
+                Section("原文") {
+                    Text(text).font(.footnote).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
                 Section("AI 整理预览") {
-                    TextField("目标", text: previewBinding(\.title), axis: .vertical)
-                    TextField("今天的下一步", text: previewBinding(\.next), axis: .vertical)
-                    TextField("怎样算通过 / 谁验收", text: previewBinding(\.acceptance), axis: .vertical)
-                    TextField("共同前提", text: previewBinding(\.assumption), axis: .vertical)
+                    TextEditor(text: Binding(get: { previewText ?? "" },
+                                             set: { previewText = $0 }))
+                        .frame(minHeight: 140)
+                        .accessibilityLabel("AI 整理预览，一次改完")
+                        .accessibilityHint("注意目标、下一步、验收和共同前提")
                     Text("可以先改再采用。AI 留空的项不会覆盖你已填的内容；放弃预览则保留原文。")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Button("采用预览并保存") { adoptPreview() }
-                        .disabled(busy || (preview?.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false && draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
-                    Button("放弃预览", role: .destructive) { preview = nil }
+                    if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
+                    Button("采用预览并保存") { adoptPreview() }.disabled(busy)
+                    Button("放弃预览", role: .destructive) { previewText = nil }
                         .disabled(busy)
                 }
             }
-            Section {
-                DisclosureGroup("任务详情（选填）", isExpanded: $details) {
-                    TextField("今天的下一步", text: $draft.next, axis: .vertical)
-                    TextField("怎样算通过 / 谁验收", text: $draft.acceptance, axis: .vertical)
-                    TextField("共同前提", text: $draft.assumption)
-                    if !draft.assumption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Toggle("已核实前提", isOn: $draft.verified)
-                    }
-                    Toggle("设截止日", isOn: Binding(get: { draft.deadline != nil },
-                                                       set: { draft.deadline = $0 ? Date() : nil }))
-                    if let deadline = draft.deadline {
-                        DatePicker("截止日", selection: Binding(get: { draft.deadline ?? deadline },
-                                                                 set: { draft.deadline = $0 }), displayedComponents: .date)
-                        Stepper("发现与补救 \(draft.recoveryDays) 天", value: $draft.recoveryDays, in: 0...365)
-                    }
-                    Picker("状态", selection: $draft.status) {
-                        ForEach(Mission.Status.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    if draft.status == .blocked { TextField("卡在哪一步？", text: $draft.obstacle) }
-                    TextField("下次会改变哪一步？", text: $draft.reflection, axis: .vertical)
+            Section("状态与截止") {
+                if let invalidReason {
+                    Text(invalidReason).font(.footnote).foregroundStyle(.orange)
+                }
+                Picker("状态", selection: $draft.status) {
+                    ForEach(Mission.Status.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                if !parsed.assumption.isEmpty || draft.verified {
+                    Toggle("已核实前提", isOn: $draft.verified)
+                }
+                Toggle("设截止日", isOn: Binding(get: { draft.deadline != nil },
+                                                   set: { draft.deadline = $0 ? Date() : nil }))
+                if let deadline = draft.deadline {
+                    DatePicker("截止日", selection: Binding(get: { draft.deadline ?? deadline },
+                                                             set: { draft.deadline = $0 }), displayedComponents: .date)
+                    Stepper("发现与补救 \(draft.recoveryDays) 天", value: $draft.recoveryDays, in: 0...365)
                 }
             }
         }
         .navigationTitle(isNew ? "新任务" : "编辑主线")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
-            ToolbarItem(placement: .confirmationAction) { Button("保存", action: save).disabled(!valid || busy) }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") { _ = save() }.disabled(!valid || busy)
+            }
         }
         .sheet(isPresented: $settings) { NavigationStack { OpenRouterSettings() } }
         .interactiveDismissDisabled(busy)
-        .onChange(of: draft.assumption) { _, _ in draft.verified = false }
     }
 
-    private var valid: Bool {
-        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        (draft.status != .passed || !draft.acceptance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) &&
-        (draft.status != .blocked || !draft.obstacle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    private struct Fields {
+        var title = "", next = "", acceptance = "", assumption = ""
+        var obstacle = "", reflection = ""
     }
 
-    private func previewBinding(_ keyPath: WritableKeyPath<RouterDraft, String>) -> Binding<String> {
-        Binding(get: { preview?[keyPath: keyPath] ?? "" },
-                set: { preview?[keyPath: keyPath] = $0 })
+    private func parse(_ body: String) -> Fields {
+        let raw = LabeledText.parse(body, labels: Self.labels)
+        var fields = Fields(
+            title: raw["目标"] ?? "",
+            next: raw["下一步"] ?? raw["今天的下一步"] ?? "",
+            acceptance: raw["验收"] ?? raw["怎样算通过"] ?? "",
+            assumption: raw["前提"] ?? raw["共同前提"] ?? "",
+            obstacle: raw["卡点"] ?? "",
+            reflection: raw["复盘"] ?? raw["下次会改变哪一步"] ?? "")
+        let preambleLines = (raw[""] ?? "").components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        if fields.title.isEmpty {
+            fields.title = preambleLines.first.map {
+                LabeledText.firstLine($0, labels: Self.labels)
+            } ?? ""
+            // Unlabeled lines after the title are kept as the next step,
+            // ahead of any labeled 下一步, instead of being dropped.
+            let rest = preambleLines.dropFirst().joined(separator: "\n")
+            if !rest.isEmpty {
+                fields.next = fields.next.isEmpty ? rest : rest + "\n" + fields.next
+            }
+        } else if !preambleLines.isEmpty {
+            let preamble = preambleLines.joined(separator: "\n")
+            fields.next = fields.next.isEmpty ? preamble : preamble + "\n" + fields.next
+        }
+        fields.title = LabeledText.firstLine(fields.title)
+        return fields
+    }
+
+    private var parsed: Fields { parse(text) }
+
+    private func isValid(_ fields: Fields) -> Bool {
+        !fields.title.isEmpty &&
+            (draft.status != .passed || !fields.acceptance.isEmpty) &&
+            (draft.status != .blocked || !fields.obstacle.isEmpty)
+    }
+
+    private var valid: Bool { isValid(parsed) }
+
+    private var invalidReason: String? {
+        let fields = parsed
+        if fields.title.isEmpty { return "先写目标，第一行作为标题。" }
+        if draft.status == .passed && fields.acceptance.isEmpty {
+            return "状态为已验收时，文本里要写「验收：…」。"
+        }
+        if draft.status == .blocked && fields.obstacle.isEmpty {
+            return "状态为卡住了时，文本里要写「卡点：…」。"
+        }
+        return nil
     }
 
     @MainActor private func organizePreview() async {
@@ -309,39 +371,50 @@ struct MissionEditor: View {
         error = ""
         defer { busy = false }
         do {
-            preview = try await OpenRouterClient.organize(draft.title)
+            let result = try await OpenRouterClient.organize(text)
+            previewText = LabeledText.compose([
+                ("目标", result.title), ("下一步", result.next),
+                ("验收", result.acceptance), ("前提", result.assumption)
+            ])
         } catch { self.error = error.localizedDescription }
     }
 
     private func adoptPreview() {
-        guard let preview else { return }
+        guard let previewText else { return }
+        var merged = parsed
+        let preview = parse(previewText)
         // Only non-empty AI fields replace the draft, so details the
         // user already filled in survive an empty AI answer.
-        if !preview.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            draft.title = preview.title
-        }
-        if !preview.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            draft.next = preview.next
-        }
-        if !preview.acceptance.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            draft.acceptance = preview.acceptance
-        }
-        if !preview.assumption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            draft.assumption = preview.assumption
-            draft.verified = false
-        }
-        guard valid else {
+        if !preview.title.isEmpty { merged.title = preview.title }
+        if !preview.next.isEmpty { merged.next = preview.next }
+        if !preview.acceptance.isEmpty { merged.acceptance = preview.acceptance }
+        if !preview.assumption.isEmpty { merged.assumption = preview.assumption }
+        guard isValid(merged) else {
             error = "还不能保存：状态为已验收需要验收条件，卡住了需要写卡点。预览已保留，补齐后再采用。"
             return
         }
-        if save() { self.preview = nil }
-        // On save failure the preview and the original text both stay,
-        // and save() has already set the error message.
+        // Only replace the original text after a successful save, so
+        // abandoning the preview always returns to what the user wrote.
+        if save(merged) {
+            text = LabeledText.compose([
+                ("目标", merged.title), ("下一步", merged.next),
+                ("验收", merged.acceptance), ("前提", merged.assumption),
+                ("卡点", merged.obstacle), ("复盘", merged.reflection)
+            ])
+            self.previewText = nil
+        }
     }
 
     @discardableResult
-    private func save() -> Bool {
-        draft.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func save(_ fields: Fields? = nil) -> Bool {
+        let fields = fields ?? parsed
+        draft.title = fields.title
+        draft.next = fields.next
+        draft.acceptance = fields.acceptance
+        if fields.assumption != draft.assumption { draft.verified = false }
+        draft.assumption = fields.assumption
+        draft.obstacle = fields.obstacle
+        draft.reflection = fields.reflection
         if draft.status == .passed || draft.status == .closed { draft.finishedAt = draft.finishedAt ?? Date() }
         else { draft.finishedAt = nil }
         if store.save(draft) {
@@ -444,33 +517,45 @@ private struct CheckEditor: View {
 private struct FinanceEditor: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
-    @State var reserve: Double
-    @State var cost: Double
+    @State private var text: String
+
+    init(reserve: Double, cost: Double) {
+        _text = State(initialValue: reserve == 0 && cost == 0 ? ""
+            : "\(Self.format(reserve)) / \(Self.format(cost))")
+    }
+
+    private static func format(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...6)).grouping(.never))
+    }
+
+    /// One input, two numbers: "可用储备 / 每月基本开销", same currency.
+    private var amounts: (reserve: Double, cost: Double)? { AmountPair.parse(text) }
 
     var body: some View {
         Form {
-            Section("用同一种货币填写") {
-                LabeledContent("可用储备") {
-                    TextField("0", value: $reserve, format: .number).keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                }
-                LabeledContent("每月基本开销") {
-                    TextField("0", value: $cost, format: .number).keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                }
+            Section("保命垫（一次写完）") {
+                Text("注意项：可用储备、每月基本开销，用同一种货币，写成「储备 / 月开销」，例如 12000 / 3000。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextField("12000 / 3000", text: $text)
+                    .keyboardType(.numbersAndPunctuation)
+                    .accessibilityLabel("可用储备除以每月基本开销")
+                    .accessibilityHint("格式：储备斜杠月开销，例如 12000 斜杠 3000")
             }
-            if cost > 0 && (reserve / cost).isFinite {
-                LabeledContent("保命垫", value: (reserve / cost).formatted(.number.precision(.fractionLength(1))) + " 个月")
+            if let amounts, amounts.cost > 0 {
+                LabeledContent("保命垫", value: (amounts.reserve / amounts.cost)
+                    .formatted(.number.precision(.fractionLength(1))) + " 个月")
             }
         }
-        .navigationTitle("财富")
+        .navigationTitle("保命垫")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
-                    if store.update({ $0.reserve = reserve; $0.monthlyCost = cost }) { dismiss() }
-                }.disabled(!reserve.isFinite || !cost.isFinite || reserve < 0 || cost < 0 ||
-                           (cost > 0 && !(reserve / cost).isFinite))
+                    guard let amounts else { return }
+                    if store.update({ $0.reserve = amounts.reserve; $0.monthlyCost = amounts.cost }) {
+                        dismiss()
+                    }
+                }.disabled(amounts == nil)
             }
         }
     }
@@ -508,36 +593,75 @@ private struct CrewEditor: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
     @State var draft: CrewTask
+    @State private var text: String
+
+    private static let labels = ["子任务", "负责人", "Agent 或协作者", "协作者", "成果链接", "链接"]
+
+    init(draft: CrewTask) {
+        _draft = State(initialValue: draft)
+        _text = State(initialValue: LabeledText.compose([
+            ("子任务", draft.title), ("负责人", draft.owner),
+            ("成果链接", draft.reference)
+        ]))
+    }
+
+    private var fields: (title: String, owner: String, reference: String) {
+        let raw = LabeledText.parse(text, labels: Self.labels)
+        var title = raw["子任务"] ?? ""
+        let preambleLines = (raw[""] ?? "").components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        if title.isEmpty {
+            // Keep unlabeled extra lines with the title instead of
+            // silently dropping them on save.
+            title = preambleLines.joined(separator: "\n")
+        } else if !preambleLines.isEmpty {
+            title += "\n" + preambleLines.joined(separator: "\n")
+        }
+        return (title,
+                raw["负责人"] ?? raw["Agent 或协作者"] ?? raw["协作者"] ?? "",
+                raw["成果链接"] ?? raw["链接"] ?? "")
+    }
 
     private var link: URL? {
-        guard let url = URL(string: draft.reference.trimmingCharacters(in: .whitespacesAndNewlines)),
-              url.scheme == "https", url.host != nil else { return nil }
+        let reference = fields.reference.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: reference), url.scheme == "https", url.host != nil
+        else { return nil }
         return url
     }
 
     var body: some View {
         Form {
-            TextField("子任务", text: $draft.title)
-            TextField("Agent 或协作者", text: $draft.owner)
-            Picker("状态", selection: $draft.state) {
-                ForEach(CrewTask.State.allCases) { Text($0.rawValue).tag($0) }
+            Section("协战任务（一次写完）") {
+                Text("注意项：子任务、负责人（Agent 或协作者）、成果链接（选填，https）。第一行作为子任务标题。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextEditor(text: $text)
+                    .frame(minHeight: 120)
+                    .accessibilityLabel("协战任务，一次写完")
+                    .accessibilityHint("注意写清子任务、负责人和成果链接")
             }
-            TextField("成果链接（选填）", text: $draft.reference)
-                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-            if let link { Link("打开成果", destination: link) }
+            Section("状态") {
+                Picker("状态", selection: $draft.state) {
+                    ForEach(CrewTask.State.allCases) { Text($0.rawValue).tag($0) }
+                }
+                if let link { Link("打开成果", destination: link) }
+            }
         }
         .navigationTitle("协战任务")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
+                    draft.title = fields.title
+                    draft.owner = fields.owner
+                    draft.reference = fields.reference
                     if store.update({ data in
                         if let index = data.crew.firstIndex(where: { $0.id == draft.id }) {
                             data.crew[index] = draft
                         } else { data.crew.append(draft) }
                         if draft.state != .review { data.readIDs.remove("review-\(draft.id)") }
                     }) { dismiss() }
-                }.disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                           (!draft.reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && link == nil))
+                }.disabled(fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                           (!fields.reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && link == nil))
             }
         }
     }

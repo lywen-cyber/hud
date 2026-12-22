@@ -186,56 +186,67 @@ private struct GuideChapterView: View {
 struct StarterQuestView: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("starter.answers") private var saved = ""
+    @AppStorage("starter.text") private var savedText = ""
+    @AppStorage("starter.answers") private var legacyAnswers = ""
     @AppStorage("starter.complete") private var complete = false
-    @State private var answers = Array(repeating: "", count: 8)
-    @State private var details = false
+    @State private var text = ""
     @State private var loaded = false
+
+    private static let labels = ["我的目标", "目标", "今年", "本月", "本周",
+                                 "截止日与时间余量", "不碰的红线",
+                                 "今天能做的一步", "试探上限与停手条件"]
 
     var body: some View {
         Form {
-            Section("从一句话开始") {
-                Text("你最想实现什么？写下来就可以开始，其他规划都可以以后补。")
+            Section("一次写完") {
+                Text("注意项：我的目标、今年 / 本月 / 本周、截止日与时间余量、不碰的红线、今天能做的一步、试探上限与停手条件。想到多少写多少，分行或一段都可以，第一行会作为主线标题。")
                     .font(.footnote).foregroundStyle(.secondary)
-                TextField("我的目标", text: $answers[0], axis: .vertical)
-                TextField("今天能做的一步（选填）", text: $answers[6], axis: .vertical)
-            }
-            Section {
-                DisclosureGroup("更多规划（选填）", isExpanded: $details) {
-                    TextField("今年", text: $answers[1], axis: .vertical)
-                    TextField("本月", text: $answers[2], axis: .vertical)
-                    TextField("本周", text: $answers[3], axis: .vertical)
-                    TextField("截止日与时间余量", text: $answers[4], axis: .vertical)
-                    TextField("不碰的红线", text: $answers[5], axis: .vertical)
-                    TextField("试探上限与停手条件", text: $answers[7], axis: .vertical)
-                }
+                TextEditor(text: $text)
+                    .frame(minHeight: 180)
+                    .accessibilityLabel("新手任务，一次写完")
+                    .accessibilityHint("注意写清目标、本周、红线和今天能做的一步")
             }
             Section {
                 Button(store.current == nil ? "保存并设为主线" : "保存规划") {
+                    let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if store.current == nil {
-                        let title = answers[3].isEmpty ? answers[0] : answers[3]
-                        let mission = Mission(title: title, next: answers[6],
+                        let fields = LabeledText.parse(body, labels: Self.labels)
+                        let title = LabeledText.firstLine(
+                            fields["本周"] ?? fields["我的目标"] ?? fields["目标"]
+                                ?? LabeledText.firstLine(body, labels: Self.labels))
+                        let mission = Mission(title: title,
+                                              next: fields["今天能做的一步"] ?? "",
                                               acceptance: "", assumption: "")
                         guard store.save(mission) else { return }
                     }
                     complete = true
                     dismiss()
-                }.disabled(answers[0].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .navigationTitle("新手任务")
         .toolbar { Button("关闭") { dismiss() } }
         .onAppear {
             guard !loaded else { return }
-            if let data = saved.data(using: .utf8),
-               let decoded = try? JSONDecoder().decode([String].self, from: data), decoded.count == 8 {
-                answers = decoded
+            if !savedText.isEmpty {
+                text = savedText
+                legacyAnswers = ""
+            } else if let data = legacyAnswers.data(using: .utf8),
+                      let decoded = try? JSONDecoder().decode([String].self, from: data),
+                      decoded.count == 8 {
+                // Migrate the old eight-field answers into one text.
+                let names = ["我的目标", "今年", "本月", "本周", "截止日与时间余量",
+                             "不碰的红线", "今天能做的一步", "试探上限与停手条件"]
+                text = LabeledText.compose(Array(zip(names, decoded)))
+                // Migrated: clear the old format so clearing the text
+                // later does not resurrect the old answers.
+                legacyAnswers = ""
+                savedText = text
             }
             loaded = true
         }
-        .onChange(of: answers) { _, value in
-            guard loaded, let data = try? JSONEncoder().encode(value) else { return }
-            saved = String(decoding: data, as: UTF8.self)
+        .onChange(of: text) { _, value in
+            if loaded { savedText = value }
         }
     }
 }

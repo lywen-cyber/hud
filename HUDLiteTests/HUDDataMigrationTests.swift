@@ -141,3 +141,45 @@ final class HUDDataMigrationTests: XCTestCase {
                       "original file must be kept as a backup, got \(names)")
     }
 }
+
+
+final class LabeledTextTests: XCTestCase {
+    func testParseLabeledLines() {
+        let fields = LabeledText.parse(
+            "目标：上架\n下一步：核对验收\n验收：通过审核",
+            labels: ["目标", "下一步", "验收"])
+        XCTAssertEqual(fields["目标"], "上架")
+        XCTAssertEqual(fields["下一步"], "核对验收")
+        XCTAssertEqual(fields["验收"], "通过审核")
+    }
+
+    func testParseUnlabeledKeepsWholeText() {
+        let fields = LabeledText.parse("先做一版\n观察反馈", labels: ["目标", "下一步"])
+        XCTAssertEqual(fields[""], "先做一版\n观察反馈")
+        XCTAssertEqual(LabeledText.firstLine("目标：上架\n下一步：核对", labels: ["目标"]), "上架")
+    }
+
+    func testComposeSkipsEmptyFields() {
+        XCTAssertEqual(
+            LabeledText.compose([("目标", "上架"), ("下一步", ""), ("验收", "通过")]),
+            "目标：上架\n验收：通过")
+    }
+}
+
+final class AmountPairTests: XCTestCase {
+    func testParseSlashPair() {
+        XCTAssertEqual(AmountPair.parse("12000 / 3000")?.reserve, 12000)
+        XCTAssertEqual(AmountPair.parse("12000 / 3000")?.cost, 3000)
+        XCTAssertEqual(AmountPair.parse("12,000／3,000")?.reserve, 12000)
+        XCTAssertEqual(AmountPair.parse("12000,50 / 3000")?.reserve, 12000.5)
+        XCTAssertNil(AmountPair.parse("12000"))
+        XCTAssertNil(AmountPair.parse("abc / 3000"))
+        XCTAssertNil(AmountPair.parse("-1 / 3000"))
+    }
+
+    func testRepeatedLabelsAppend() {
+        let fields = LabeledText.parse("下一步：先核对\n下一步：再提交",
+                                       labels: ["下一步"])
+        XCTAssertEqual(fields["下一步"], "先核对\n再提交")
+    }
+}

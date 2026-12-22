@@ -408,3 +408,97 @@ final class HUDStore: ObservableObject {
         return "做完这一步，记一句下次会改变什么。"
     }
 }
+
+// MARK: - Single-input labeled text
+//
+// Narrative forms use ONE text input. The prompts that used to be
+// separate fields are shown as attention notes, and if the user writes
+// labeled lines ("下一步：…") they are parsed back into structured
+// fields on save. Unlabeled text is kept whole under the "" key.
+enum LabeledText {
+    static func compose(_ fields: [(label: String, value: String)]) -> String {
+        fields.filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map { "\($0.label)：\($0.value)" }
+            .joined(separator: "\n")
+    }
+
+    static func parse(_ text: String, labels: [String]) -> [String: String] {
+        var result: [String: String] = [:]
+        var current = ""
+        var buffer: [String] = []
+        func flush() {
+            let value = buffer.joined(separator: "\n")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty {
+                // Repeated labels append instead of overwriting, so a
+                // compose -> parse round trip does not lose earlier text.
+                result[current] = result[current].map { $0 + "\n" + value } ?? value
+            }
+            buffer = []
+        }
+        for line in text.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if let label = labels.first(where: {
+                trimmed.hasPrefix($0 + "：") || trimmed.hasPrefix($0 + ":")
+            }) {
+                flush()
+                current = label
+                let rest = trimmed.dropFirst(label.count + 1)
+                    .trimmingCharacters(in: .whitespaces)
+                if !rest.isEmpty { buffer.append(rest) }
+            } else {
+                buffer.append(line)
+            }
+        }
+        flush()
+        return result
+    }
+
+    /// First non-empty line, with any "标签：" prefix stripped.
+    static func firstLine(_ text: String, labels: [String] = []) -> String {
+        for line in text.components(separatedBy: .newlines) {
+            var trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            for label in labels where trimmed.hasPrefix(label + "：") || trimmed.hasPrefix(label + ":") {
+                trimmed = String(trimmed.dropFirst(label.count + 1))
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            return trimmed
+        }
+        return ""
+    }
+}
+
+
+/// Parses the finance single input "可用储备 / 每月基本开销".
+/// Thousands separators and a decimal comma are tolerated.
+enum AmountPair {
+    static func parse(_ text: String) -> (reserve: Double, cost: Double)? {
+        let halves = text.split(whereSeparator: { "/／".contains($0) })
+        guard halves.count == 2,
+              let reserve = number(String(halves[0])),
+              let cost = number(String(halves[1])),
+              reserve >= 0, cost >= 0,
+              cost == 0 || (reserve / cost).isFinite else { return nil }
+        return (reserve, cost)
+    }
+
+    private static func number(_ raw: String) -> Double? {
+        var value = raw.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "，", with: ",")
+        if value.contains(".") {
+            value = value.replacingOccurrences(of: ",", with: "")
+        } else if value.contains(",") {
+            let parts = value.split(separator: ",")
+            // "12,000" is a thousands separator; "12000,50" is decimal.
+            if parts.count == 2 && parts[1].count == 3 && parts[0].count <= 3 {
+                value = value.replacingOccurrences(of: ",", with: "")
+            } else {
+                value = value.replacingOccurrences(of: ",", with: ".")
+            }
+        }
+        guard let number = Double(value), number.isFinite else { return nil }
+        return number
+    }
+}
