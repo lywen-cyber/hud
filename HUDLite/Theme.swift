@@ -265,7 +265,7 @@ struct PillBadge: View {
     var color: Color = HUDTheme.cardText
     var body: some View {
         Text(text)
-            .font(.system(size: 10, weight: .bold))
+            .font(.caption2.bold())
             .tracking(0.2)
             .foregroundColor(color)
             .padding(.horizontal, 8)

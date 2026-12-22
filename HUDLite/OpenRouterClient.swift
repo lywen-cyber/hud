@@ -36,10 +36,10 @@ enum OpenRouterKey {
 }
 
 struct RouterDraft: Decodable {
-    let title: String
-    let next: String
-    let acceptance: String
-    let assumption: String
+    var title: String
+    var next: String
+    var acceptance: String
+    var assumption: String
 }
 
 enum RouterError: LocalizedError {
@@ -53,7 +53,7 @@ enum RouterError: LocalizedError {
 }
 
 enum OpenRouterClient {
-    static let model = "openai/gpt-4o"
+    static let model = "openai/gpt-4o-mini"
 
     static func organize(_ text: String) async throws -> RouterDraft {
         let key = OpenRouterKey.read()
@@ -97,25 +97,53 @@ enum OpenRouterClient {
 struct OpenRouterSettings: View {
     @Environment(\.dismiss) private var dismiss
     @State private var key = ""
+    @State private var configured = false
+    @State private var confirmDelete = false
     @State private var message = ""
 
     var body: some View {
         Form {
-            Section("OpenRouter · GPT-4o") {
-                SecureField("OpenRouter API Key", text: $key)
+            Section("OpenRouter · GPT-4o mini") {
+                // Configured state only; the stored key is never shown
+                // back, and deleting it is an explicit action below
+                // (saving an empty field no longer deletes anything).
+                Label(configured ? "已配置密钥" : "未配置密钥",
+                      systemImage: configured ? "checkmark.circle.fill" : "key.slash")
+                    .foregroundStyle(configured ? .green : .secondary)
+                SecureField(configured ? "输入新密钥以更换" : "OpenRouter API Key",
+                            text: $key)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                Text("密钥保存在本机钥匙串。AI 整理时会将任务文字发送至 OpenRouter，调用可能计费。")
+                Text("App 直连只做整理任务这类轻活，模型 openai/gpt-4o-mini，与私人 AI 后台默认模型一致。密钥保存在本机钥匙串；整理时会将任务文字发送至 OpenRouter，调用可能计费。")
                     .font(.footnote)
-                Button("保存密钥") {
+                Button(configured ? "更换密钥" : "保存密钥") {
                     if OpenRouterKey.save(key.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                        configured = true
+                        key = ""
                         message = "已保存。"
                     } else { message = "保存失败，请重试。" }
+                }
+                .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if configured {
+                    Button("删除密钥", role: .destructive) { confirmDelete = true }
                 }
             }
             if !message.isEmpty { Text(message).font(.footnote) }
         }
         .navigationTitle("AI 设置")
         .toolbar { Button("完成") { dismiss() } }
-        .onAppear { key = OpenRouterKey.read() }
+        .confirmationDialog("删除 OpenRouter 密钥？", isPresented: $confirmDelete,
+                            titleVisibility: .visible) {
+            Button("删除密钥", role: .destructive) {
+                if OpenRouterKey.save("") {
+                    configured = false
+                    key = ""
+                    message = "已删除。AI 整理将不可用，直到重新保存密钥。"
+                } else { message = "删除失败，请重试。" }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只删除本机钥匙串里的密钥，不影响 OpenRouter 账户。")
+        }
+        .onAppear { configured = !OpenRouterKey.read().isEmpty }
     }
 }

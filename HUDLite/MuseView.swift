@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct MuseRequest: Codable, Equatable {
+struct MuseRequest: Codable, Equatable, Sendable {
     let requestID: UUID
     let missionID: UUID
     let note: String
@@ -36,12 +36,24 @@ struct MuseReply: Codable, Equatable {
     let next: String?
     let obstacle: String?
     let sources: [String]
+    /// Backend only: when the producing run finished, and its run ID.
+    /// Lets the UI label a kept-over result as an old snapshot.
+    var completedAt: Double? = nil
+    var runID: String? = nil
+
+    /// Adopt is only offered when there is a non-empty suggestion.
+    var hasAdoptableSuggestion: Bool {
+        [next, obstacle].contains {
+            !($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
 
     func validate(for request: MuseRequest) throws {
         guard requestID == request.requestID,
               !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               summary.count <= 3000, (next?.count ?? 0) <= 1000, (obstacle?.count ?? 0) <= 1000,
-              sources.count <= 15, sources.allSatisfy({ $0.count <= 500 }) else {
+              sources.count <= 15, sources.allSatisfy({ $0.count <= 500 }),
+              Set(sources).isSubset(of: Set(request.sources)) else {
             throw MuseError.invalidReply
         }
     }
@@ -79,25 +91,27 @@ struct MuseView: View {
     @State private var reply: MuseReply?
     @State private var pastedReply = ""
     @State private var showPaste = false
+    @State private var showNewMission = false
 
     var body: some View {
         Form {
-            Section("OpenRouter") {
-                NavigationLink { OpenRouterSettings() } label: {
-                    Label("GPT-4o 密钥设置", systemImage: "key")
-                }
-            }
-            Section("AI 后台") {
+            Section("AI 后台（主推）") {
                 NavigationLink {
                     BackendView()
                 } label: {
                     Label("连接私人 AI 服务", systemImage: "server.rack")
                 }
-                Text("支持服务端定时汇报，需要先部署服务。").font(.footnote)
+                Text("主线汇报和定时汇报走这条：服务端调用模型（默认 openai/gpt-4o-mini）并保存任务，需要先部署服务。").font(.footnote)
             }
-            Section("连接 Muse") {
+            Section("OpenRouter 直连（轻活）") {
+                NavigationLink { OpenRouterSettings() } label: {
+                    Label("GPT-4o mini 密钥设置", systemImage: "key")
+                }
+                Text("只用于把一句话整理成任务草稿，手机直连 OpenRouter（openai/gpt-4o-mini），不做定时汇报。").font(.footnote)
+            }
+            Section("连接 Muse（文件桥后备）") {
                 Button(bookmark.isEmpty ? "选择共享文件夹" : "更换共享文件夹") { choosingFolder = true }
-                Text("请选择 Mac 和 iPhone 都能打开的 iCloud Drive 文件夹。")
+                Text("后台不可用时的后备通道：通过 iCloud Drive 文件夹与 Mac 上的 Muse 交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
                     .font(.footnote)
                 ShareLink(item: Self.museInstructions) {
                     Label("把接入说明发给 Muse", systemImage: "square.and.arrow.up")
@@ -111,7 +125,12 @@ struct MuseView: View {
                         .disabled(bookmark.isEmpty || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || note.count > 3000)
                     Text("发送主线、验收条件及此主线的协战成果链接。").font(.footnote)
                 } else {
-                    Text("请先设定一条进行中的主线。")
+                    Text(store.current == nil
+                         ? "还没有主线，先设定一条再交给 Muse。"
+                         : "当前主线已收尾，设定下一条再交给 Muse。")
+                    Button(store.current == nil ? "设定主线" : "设定下一条主线") {
+                        showNewMission = true
+                    }
                 }
                 if store.data.museRequest != nil {
                     Button("读取最新汇报") { refresh(quiet: false) }
@@ -126,12 +145,15 @@ struct MuseView: View {
                     ForEach(Array(reply.sources.enumerated()), id: \.offset) { Text($0.element).font(.footnote) }
                     if store.data.museAppliedIDs?.contains(reply.responseID) == true {
                         Label("已采纳", systemImage: "checkmark")
-                    } else if reply.next != nil || reply.obstacle != nil {
+                    } else if reply.hasAdoptableSuggestion {
                         Button("采纳到主线") { apply(reply) }
                     }
                 }
             }
             if !message.isEmpty { Text(message).font(.footnote) }
+        }
+        .sheet(isPresented: $showNewMission) {
+            NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
         }
         .navigationTitle("Muse 协作")
         .toolbar { Button("关闭") { dismiss() } }
@@ -195,6 +217,14 @@ struct MuseView: View {
         let links = store.data.crew.filter { $0.missionID == mission.id }
             .map(\.reference).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let request = MuseRequest(mission: mission, note: note, sources: Array(links.prefix(15)))
+        // Save the local request first: if the file write then fails, the
+        // app still knows which requestID a reply must match, and no
+        // orphan request file is left that the app cannot adopt.
+        guard store.update({ $0.museRequest = request }) else {
+            message = "本机保存失败，尚未写入共享文件夹。"
+            return
+        }
+        reply = nil
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -202,14 +232,11 @@ struct MuseView: View {
             try withFolder { folder in
                 try data.write(to: folder.appending(path: "hud-request.json"), options: [.atomic])
             }
-            guard store.update({ $0.museRequest = request }) else {
-                message = "请求已写入，但本机未能保存它。请重试。"
-                return
-            }
             note = ""
-            reply = nil
             message = "已写入请求，等待 Muse 回传。"
-        } catch { message = error.localizedDescription }
+        } catch {
+            message = "请求已保存在本机，但写入共享文件夹失败，请检查文件夹后重试写入。"
+        }
     }
 
     private func refresh(quiet: Bool) {

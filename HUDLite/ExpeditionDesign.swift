@@ -111,14 +111,39 @@ extension View {
 }
 
 enum AppTheme: String, CaseIterable {
-    case light, dark
+    case system, light, dark
 
-    var scheme: ColorScheme { self == .light ? .light : .dark }
-    var title: String { self == .light ? "浅色" : "深色" }
+    /// nil lets the system appearance decide.
+    var scheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+    var title: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+}
+
+/// Configurable "day window" for the Today progress bar (batch 5).
+/// Stored as whole hours; the end hour may fall on the next day
+/// (default 12:00 -> next day 04:00).
+enum DayWindow {
+    static let startKey = "dayWindow.startHour"
+    static let endKey = "dayWindow.endHour"
+    static let defaultStart = 12
+    static let defaultEnd = 4
 }
 
 struct AppearanceView: View {
     @AppStorage("appearance.theme") private var theme = AppTheme.light
+    @AppStorage(DayWindow.startKey) private var dayStart = DayWindow.defaultStart
+    @AppStorage(DayWindow.endKey) private var dayEnd = DayWindow.defaultEnd
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -130,6 +155,12 @@ struct AppearanceView: View {
                     }
                 }.pickerStyle(.segmented)
                 Text("选择后立即应用，并保存在这台设备上。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("今日窗口") {
+                Stepper("开始 \(String(format: "%02d:00", dayStart))", value: $dayStart, in: 0...23)
+                Stepper("结束 \(String(format: "%02d:00", dayEnd))", value: $dayEnd, in: 0...23)
+                Text("今日页的进度条按这个窗口计算；结束早于开始时按次日算（默认 12:00 到次日 04:00）。窗口开始前显示「窗口未开始」。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section("预览") {
