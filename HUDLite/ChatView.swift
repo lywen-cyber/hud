@@ -2,21 +2,49 @@ import SwiftUI
 
 struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var store: HUDStore
     let openingText: String?
+    var showsCloseButton = true
+    var persistHistory = false
 
     @State private var messages: [ChatMessage] = []
     @State private var text = ""
     @State private var isSending = false
     @State private var didSendOpening = false
     @State private var error: String?
+    @State private var showSettings = false
 
-    init(openingText: String? = nil) {
+    init(openingText: String? = nil, showsCloseButton: Bool = true, persistHistory: Bool = false) {
         self.openingText = openingText
+        self.showsCloseButton = showsCloseButton
+        self.persistHistory = persistHistory
     }
 
     var body: some View {
         ScrollViewReader { reader in
             VStack(spacing: 0) {
+                if !ChatWorkerConfig.isConfigured {
+                    Button { showSettings = true } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(ExpeditionStyle.gold)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("还没有 Worker 地址或访问令牌")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(ExpeditionStyle.ink)
+                                Text("点这里保存 Cloudflare Worker 的 HTTPS 地址和 HUD_ACCESS_TOKEN。没有这两项时无法对话。")
+                                    .font(.caption)
+                                    .foregroundStyle(ExpeditionStyle.muted)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(14)
+                        .expeditionPanel()
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if messages.isEmpty && openingText == nil {
@@ -36,6 +64,7 @@ struct ChatView: View {
                                     .background(message.role == .user
                                                 ? ExpeditionStyle.mint : ExpeditionStyle.panel,
                                                 in: RoundedRectangle(cornerRadius: 16))
+                                    .textSelection(.enabled)
                                 if message.role == .assistant { Spacer(minLength: 48) }
                             }
                             .id(message.id)
@@ -89,7 +118,27 @@ struct ChatView: View {
         }
         .navigationTitle("AI 对话")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("关闭") { dismiss() } }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("连接") { showSettings = true }
+            }
+            if showsCloseButton {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            NavigationStack { ChatWorkerSettings() }
+        }
+        .onAppear {
+            if persistHistory, messages.isEmpty {
+                messages = ChatHistoryStore.load()
+            }
+        }
+        .onChange(of: messages) { _, newValue in
+            if persistHistory { ChatHistoryStore.save(newValue) }
+        }
         .task {
             guard !didSendOpening, let openingText else { return }
             didSendOpening = true
@@ -100,14 +149,20 @@ struct ChatView: View {
     private func send(_ content: String) {
         let content = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isSending, !content.isEmpty else { return }
+        guard ChatWorkerConfig.isConfigured else {
+            error = ChatWorkerError.missingConfig.localizedDescription
+            showSettings = true
+            return
+        }
         messages.append(ChatMessage(role: .user, content: content))
         text = ""
         error = nil
         isSending = true
-        let history = [ChatMessage(role: .system, content: OpenRouterClient.chatSystemPrompt)] + messages
+        let history = messages
+        let mission = ChatMissionContext(mission: store.current)
         Task {
             do {
-                let reply = try await OpenRouterClient.chat(messages: history)
+                let reply = try await OpenRouterClient.chat(messages: history, mission: mission)
                 messages.append(ChatMessage(role: .assistant, content: reply))
             } catch {
                 self.error = error.localizedDescription

@@ -5,8 +5,9 @@
 一次或定期生成结构化汇报；App 关闭后服务仍可运行。服务不会主动读取手机
 上的其他数据，同步新快照需要在 App 中点击。
 
-**当前状态：尚未部署。** App 现在先走 OpenRouter 直连（手机直接调用
-`openai/gpt-4o-mini` 整理任务草稿）；本服务是以后部署时启用的路线，
+**当前状态：尚未部署。** App 现在的聊天和一句话任务整理走独立的
+Cloudflare Worker（见 [worker/README.md](../worker/README.md)），不再由
+手机直连 OpenRouter。本 Python 服务仍是以后部署时启用的汇报路线，
 部署后一次性与定期汇报都走它。本文档为部署时准备，内容按当前代码写。
 
 服务是单用户设计：一个私人 Bearer 令牌、一个进程独占一个 SQLite 数据库，
@@ -27,9 +28,9 @@
 文件桥模式下，运行器是否读取链接由你自己的 Muse 配置决定。本项目
 没有 Muse 官方直连凭据，也不会自动启动 Muse。
 
-模型调用可能计费。手机端个人 OpenRouter 密钥（App 直连整理任务，模型同为
-`openai/gpt-4o-mini`）与服务端密钥相互独立，分别保存在手机钥匙串和服务
-环境变量中。
+模型调用可能计费。聊天 / 任务整理用的 OpenRouter 密钥放在 Cloudflare
+Worker secret `OPENROUTER_API_KEY` 中；本 Python 服务若以后部署，应使用
+自己的服务端密钥，不要把密钥写进 App。
 
 ## 环境变量
 
