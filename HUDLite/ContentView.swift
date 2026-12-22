@@ -41,7 +41,7 @@ struct ContentView: View {
             // selected tab is visible, tappable and exposed to VoiceOver.
             ZStack {
                 tabPage(.today) {
-                    TodayView(openGuide: { tab = .guide }, openMessages: { tab = .messages })
+                    TodayView(openGuide: { tab = .guide })
                 }
                 tabPage(.guide) { GuideView() }
                 tabPage(.inspiration) { InspirationView() }

@@ -3,7 +3,6 @@ import SwiftUI
 
 struct TodayView: View {
     let openGuide: () -> Void
-    let openMessages: () -> Void
     @EnvironmentObject private var store: HUDStore
     @Environment(\.colorScheme) private var scheme
     @State private var today = Date()
@@ -64,8 +63,8 @@ struct TodayView: View {
                 }.buttonStyle(.plain)
                 missionScene
                 statusPanel
-                // Restored HUD Lite board: will, fitness, wealth, cognition, feed
-                HUDBoardSection(sheet: $sheet, now: today, openMessages: openMessages)
+                // Restored HUD Lite board: will, fitness, cognition
+                HUDBoardSection(sheet: $sheet, now: today)
                 HStack(spacing: 12) {
                     miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled", color: ExpeditionStyle.gold) { sheet = .finance }
                     miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill", color: ExpeditionStyle.mint) { sheet = .history }

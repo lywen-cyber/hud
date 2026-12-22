@@ -157,7 +157,6 @@ struct HUDBoardSection: View {
     @EnvironmentObject private var store: HUDStore
     @Binding var sheet: TodayView.Panel?
     let now: Date
-    let openMessages: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var editingBook: CognitionBook?
     @State private var deletingBook: CognitionBook?
@@ -166,15 +165,7 @@ struct HUDBoardSection: View {
         Group {
             willBanner
             fitnessCard
-            if store.data.market == nil && store.data.feed.isEmpty {
-                // Unsynced server data collapses to one tappable row.
-                syncPlaceholder("行情与简报尚未接入同步")
-                cognitionCard
-            } else {
-                wealthCard
-                cognitionCard
-                feedPreview
-            }
+            cognitionCard
         }
         .sheet(item: $editingBook) { book in
             NavigationStack { CognitionEditor(book: book) }
@@ -189,32 +180,6 @@ struct HUDBoardSection: View {
             }
             Button("取消", role: .cancel) { deletingBook = nil }
         }
-    }
-
-    /// One-line collapsed row while market/feed have no sync source.
-    /// Honest copy: connecting an AI service does not fetch market or
-    /// feed data yet, so the row says so instead of promising data
-    /// after connecting. It still opens connection settings, labeled
-    /// as such.
-    private func syncPlaceholder(_ title: String) -> some View {
-        Button { sheet = .muse } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .foregroundStyle(ExpeditionStyle.mint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
-                    Text("同步源未接入，连接 AI 服务也不会显示行情与简报")
-                        .font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                }
-                Spacer()
-                Text("查看连接设置").font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.mint)
-                Image(systemName: "chevron.right").font(.caption.bold())
-                    .foregroundStyle(ExpeditionStyle.muted)
-            }
-            .padding(16).expeditionPanel()
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain)
     }
 
     // MARK: - Will banner (tap to set)
@@ -391,53 +356,6 @@ struct HUDBoardSection: View {
         }
     }
 
-    // MARK: - Market card 行情 (empty until a server snapshot exists;
-    // 保命垫 is the separate reserve card, so this is not called 财富)
-    private var wealthCard: some View {
-        HUDCard(.wealth, scheme: scheme) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("行情")
-                        .font(.headline)
-                    Spacer()
-                    Text("BTC 永续")
-                        .font(.caption)
-                        .foregroundColor(HUDTheme.wealthText.opacity(HUDTheme.cardSubtitleOpacity))
-                }
-                .foregroundColor(HUDTheme.wealthText)
-                if let market = store.data.market {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(market.price)
-                            .font(.title3.bold().monospacedDigit())
-                        Text(market.change)
-                            .font(.caption.bold())
-                            .foregroundColor(market.up ? Color(hex: "14532D") : Color(hex: "8F1D16"))
-                    }
-                    .foregroundColor(HUDTheme.wealthText)
-                    Sparkline(points: market.points)
-                        .frame(height: 44)
-                } else {
-                    Button { sheet = .muse } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("暂无行情")
-                                    .font(.subheadline)
-                                Text("同步源未接入，连接 AI 服务也不会显示行情")
-                                    .font(.caption)
-                            }
-                            Spacer()
-                            Text("查看连接设置").font(.footnote.bold())
-                            Image(systemName: "chevron.right").font(.caption.bold())
-                        }
-                        .foregroundColor(HUDTheme.wealthText.opacity(HUDTheme.cardSubtitleOpacity))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
     // MARK: - Cognition card (user adds their own books on-device)
     private var cognitionCard: some View {
         HUDCard(.cognition, scheme: scheme) {
@@ -500,53 +418,6 @@ struct HUDBoardSection: View {
         }
     }
 
-    // MARK: - Feed preview (full list lives in Messages)
-    private var feedPreview: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("简报与动态")
-                    .font(.headline)
-                    .foregroundStyle(ExpeditionStyle.ink)
-                Spacer()
-                Button("全部") { openMessages() }
-                    .font(.footnote.bold())
-                    .foregroundStyle(ExpeditionStyle.mint)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .accessibilityLabel("在消息页查看全部简报与动态")
-            }
-            if store.data.feed.isEmpty {
-                Button { sheet = .muse } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("暂无简报与动态")
-                            Text("同步源未接入，连接 AI 服务也不会显示简报")
-                                .font(.caption)
-                        }
-                        Spacer()
-                        Text("查看连接设置").fontWeight(.bold)
-                        Image(systemName: "chevron.right").font(.caption.bold())
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(ExpeditionStyle.muted)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            } else {
-                ForEach(store.data.feed.prefix(2)) { item in
-                    Button { openMessages() } label: {
-                        FeedRow(item: item)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(item.title)，打开消息查看详情")
-                }
-            }
-        }
-        .padding(16)
-        .expeditionPanel()
-    }
 }
 
 // MARK: - Feed row + source icon (shared by Today preview and Messages)
@@ -614,38 +485,6 @@ func feedSourceIcon(_ source: FeedItem.FeedSource, scheme: ColorScheme) -> some 
         Image(systemName: "chart.line.uptrend.xyaxis")
             .font(.subheadline.bold())
             .foregroundColor(HUDTheme.msgFlash(scheme))
-    }
-}
-
-// MARK: - Sparkline (brown/gold line)
-struct Sparkline: View {
-    let points: [Double]
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            let stepX = w / CGFloat(max(points.count - 1, 1))
-            let pts: [CGPoint] = points.enumerated().map { i, v in
-                CGPoint(x: CGFloat(i) * stepX, y: h - CGFloat(v) * h)
-            }
-            ZStack {
-                Path { p in
-                    guard let first = pts.first else { return }
-                    p.move(to: CGPoint(x: first.x, y: h))
-                    for pt in pts { p.addLine(to: pt) }
-                    p.addLine(to: CGPoint(x: pts.last?.x ?? 0, y: h))
-                    p.closeSubpath()
-                }
-                .fill(HUDTheme.chartLine.opacity(0.18))
-                Path { p in
-                    guard let first = pts.first else { return }
-                    p.move(to: first)
-                    for pt in pts.dropFirst() { p.addLine(to: pt) }
-                }
-                .stroke(HUDTheme.chartLine, lineWidth: 2)
-            }
-        }
     }
 }
 
