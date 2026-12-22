@@ -96,7 +96,9 @@ struct ContentView: View {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: item.icon)
                                 .font(.system(size: 19, weight: .semibold))
-                            if item == .messages, store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) }) {
+                            if item == .messages,
+                               store.data.feed.contains(where: \.unread) ||
+                               store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) }) {
                                 Circle()
                                     .fill(HUDTheme.unreadRed)
                                     .frame(width: 7, height: 7)

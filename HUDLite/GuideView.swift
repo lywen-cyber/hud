@@ -21,6 +21,7 @@ private struct ChapterDesign {
 }
 
 struct GuideView: View {
+    @AppStorage("starter.complete") private var starterComplete = false
     private let chapters = SurvivalGuide.chapters
 
     var body: some View {
@@ -59,7 +60,9 @@ struct GuideView: View {
                             NavigationLink {
                                 StarterQuestView()
                             } label: {
-                                Label("新手任务", systemImage: "flag.fill").font(.subheadline.bold())
+                                Label(starterComplete ? "新手任务 · 已完成" : "新手任务",
+                                      systemImage: starterComplete ? "checkmark.circle.fill" : "flag.fill")
+                                    .font(.subheadline.bold())
                                     .foregroundStyle(ExpeditionStyle.mint)
                             }
                             Spacer()
@@ -120,6 +123,7 @@ private struct ChapterTile: View {
 }
 
 private struct GuideChapterView: View {
+    @AppStorage("starter.complete") private var starterComplete = false
     let chapter: GuideChapter
     let design: ChapterDesign
     let index: Int
@@ -146,7 +150,7 @@ private struct GuideChapterView: View {
                     NavigationLink {
                         StarterQuestView()
                     } label: {
-                        Label("开始新手任务", systemImage: "arrow.right")
+                        Label(starterComplete ? "查看新手规划" : "开始新手任务", systemImage: "arrow.right")
                             .font(.headline).foregroundStyle(ExpeditionStyle.background)
                             .padding(15).frame(maxWidth: .infinity)
                             .background(ExpeditionStyle.mint, in: RoundedRectangle(cornerRadius: 15))
@@ -211,8 +215,9 @@ struct StarterQuestView: View {
                     let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if store.current == nil {
                         let fields = LabeledText.parse(body, labels: Self.labels)
+                        // Goal first: the weekly step is not the mission title.
                         let title = LabeledText.firstLine(
-                            fields["本周"] ?? fields["我的目标"] ?? fields["目标"]
+                            fields["我的目标"] ?? fields["目标"] ?? fields["本周"]
                                 ?? LabeledText.firstLine(body, labels: Self.labels))
                         let mission = Mission(title: title,
                                               next: fields["今天能做的一步"] ?? "",

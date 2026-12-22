@@ -66,6 +66,10 @@ struct FeedItem: Codable, Identifiable {
     var title = ""
     var time = ""
     var unread = true
+    /// Optional detail content from the sync source; older state.json
+    /// files and title-only syncs simply leave these nil.
+    var body: String?
+    var link: String?
 
     enum FeedSource: String, Codable {
         case briefing = "加密简报", x = "X 动态", flash = "财经快讯", cme = "CME 候选池"
@@ -185,7 +189,7 @@ extension CognitionBook {
 }
 
 extension FeedItem {
-    enum CodingKeys: String, CodingKey { case id, source, title, time, unread }
+    enum CodingKeys: String, CodingKey { case id, source, title, time, unread, body, link }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
@@ -193,6 +197,8 @@ extension FeedItem {
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         time = try c.decodeIfPresent(String.self, forKey: .time) ?? ""
         unread = try c.decodeIfPresent(Bool.self, forKey: .unread) ?? true
+        body = try c.decodeIfPresent(String.self, forKey: .body)
+        link = try c.decodeIfPresent(String.self, forKey: .link)
     }
 }
 
@@ -367,6 +373,8 @@ final class HUDStore: ObservableObject {
         var title: String
         var detail: String
         var missionID: UUID
+        /// Crew-review alerts open the crew list, not just Today.
+        var isCrewReview = false
     }
 
     func alerts(on day: Date) -> [Alert] {
@@ -383,7 +391,8 @@ final class HUDStore: ObservableObject {
             }
             for task in data.crew where task.missionID == mission.id && task.state == .review {
                 items.append(Alert(id: "review-\(task.id)", title: "协战待验收",
-                                   detail: task.title, missionID: mission.id))
+                                   detail: task.title, missionID: mission.id,
+                                   isCrewReview: true))
             }
         }
         return items

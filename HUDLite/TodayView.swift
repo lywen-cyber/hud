@@ -13,7 +13,7 @@ struct TodayView: View {
     private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     enum Panel: String, Identifiable {
-        case mission, history, check, finance, crew, tip, muse, starter, wallet, book, appearance
+        case mission, history, check, fitness, finance, crew, tip, muse, starter, wallet, book, appearance
         var id: String { rawValue }
     }
 
@@ -46,23 +46,24 @@ struct TodayView: View {
                 HUDWalletStrip(sheet: $sheet, now: today)
                 HUDProgressBar(now: today)
                 missionScene
-                if !starterComplete {
-                    Button { sheet = .starter } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "compass.drawing").font(.title2)
-                                .foregroundStyle(ExpeditionStyle.gold)
-                                .frame(width: 48, height: 48)
-                                .background(ExpeditionStyle.gold.opacity(0.13), in: RoundedRectangle(cornerRadius: 14))
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("新手任务 · 30 分钟").font(.headline).foregroundStyle(ExpeditionStyle.ink)
-                                Text("选山、倒推、划红线，写出你的第一条主线。")
-                                    .font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(ExpeditionStyle.gold)
-                        }.padding(15).expeditionPanel()
-                    }.buttonStyle(.plain)
-                }
+                // Starter card stays after completion as 查看规划, so the
+                // answers remain reachable instead of vanishing.
+                Button { sheet = .starter } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: starterComplete ? "checkmark.circle.fill" : "compass.drawing").font(.title2)
+                            .foregroundStyle(ExpeditionStyle.gold)
+                            .frame(width: 48, height: 48)
+                            .background(ExpeditionStyle.gold.opacity(0.13), in: RoundedRectangle(cornerRadius: 14))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(starterComplete ? "查看规划" : "新手任务 · 30 分钟").font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                            Text(starterComplete ? "新手任务已完成，点开查看或修改你的规划。"
+                                 : "选山、倒推、划红线，写出你的第一条主线。")
+                                .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(ExpeditionStyle.gold)
+                    }.padding(15).expeditionPanel()
+                }.buttonStyle(.plain)
                 statusPanel
                 // Restored HUD Lite board: will, fitness, wealth, cognition, feed
                 HUDBoardSection(sheet: $sheet, now: today, openMessages: openMessages)
@@ -102,6 +103,10 @@ struct TodayView: View {
                 case .mission: MissionEditor(draft: store.current ?? Mission())
                 case .history: MissionHistory()
                 case .check: CheckEditor(day: today, draft: store.data.days[HUDStore.dayKey(today)] ?? DailyCheck())
+                case .fitness:
+                    // 打卡 from the fitness board: preset plan to 训练 so
+                    // the exercise steppers are visible right away.
+                    CheckEditor(day: today, draft: fitnessDraft)
                 case .finance: FinanceEditor(reserve: store.data.reserve, cost: store.data.monthlyCost)
                 case .crew:
                     if let mission = store.current { CrewList(mission: mission) }
@@ -114,6 +119,12 @@ struct TodayView: View {
                 }
             }
         }
+    }
+
+    private var fitnessDraft: DailyCheck {
+        var draft = store.data.days[HUDStore.dayKey(today)] ?? DailyCheck()
+        draft.plan = .training
+        return draft
     }
 
     private var missionScene: some View {
@@ -142,6 +153,15 @@ struct TodayView: View {
                             .padding(.horizontal, 16).padding(.vertical, 11)
                             .background(ExpeditionStyle.mint, in: Capsule())
                     }
+                    if let mission {
+                        Button { sheet = .crew } label: {
+                            Label(crewLabel(for: mission), systemImage: "person.2.fill")
+                                .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
+                                .padding(.horizontal, 14).padding(.vertical, 11)
+                                .background(ExpeditionStyle.panel.opacity(0.35), in: Capsule())
+                        }
+                        .accessibilityLabel("协战任务")
+                    }
                     if let mission, mission.finishedAt == nil {
                         Button("收尾") {
                             var finished = mission
@@ -157,6 +177,13 @@ struct TodayView: View {
         .frame(minHeight: 225)
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .overlay(RoundedRectangle(cornerRadius: 24).stroke(ExpeditionStyle.line, lineWidth: 1))
+    }
+
+    private func crewLabel(for mission: Mission) -> String {
+        let tasks = store.data.crew.filter { $0.missionID == mission.id }
+        let review = tasks.filter { $0.state == .review }.count
+        if review > 0 { return "协战 · \(review) 待验收" }
+        return tasks.isEmpty ? "协战" : "协战 · \(tasks.count)"
     }
 
     private var statusPanel: some View {
@@ -294,6 +321,21 @@ struct MissionEditor: View {
                     DatePicker("截止日", selection: Binding(get: { draft.deadline ?? deadline },
                                                              set: { draft.deadline = $0 }), displayedComponents: .date)
                     Stepper("发现与补救 \(draft.recoveryDays) 天", value: $draft.recoveryDays, in: 0...365)
+                }
+            }
+            if draft.status == .passed || draft.status == .closed {
+                Section("收尾收获") {
+                    Text("这次拿到了哪几种经验？会记入任务日志的三种经验计数。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    ForEach(Mission.Gain.allCases) { gain in
+                        Toggle(gain.rawValue, isOn: Binding(
+                            get: { draft.gains.contains(gain) },
+                            set: { on in
+                                var gains = draft.gains
+                                if on { gains.insert(gain) } else { gains.remove(gain) }
+                                draft.gains = gains
+                            }))
+                    }
                 }
             }
         }
@@ -487,7 +529,7 @@ private struct CheckEditor: View {
                             counts[name] = count
                             draft.exerciseCounts = counts
                         })
-                        Stepper("\(name) \(binding.wrappedValue) 组", value: binding, in: 0...20)
+                        Stepper("\(name) \(binding.wrappedValue) 组", value: binding, in: 0...5)
                     }
                 }
                 TextField("今天做了什么？", text: $draft.training, axis: .vertical)
@@ -561,7 +603,7 @@ private struct FinanceEditor: View {
     }
 }
 
-private struct CrewList: View {
+struct CrewList: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
     let mission: Mission

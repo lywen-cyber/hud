@@ -140,6 +140,8 @@ struct HUDBoardSection: View {
     let now: Date
     let openMessages: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @State private var editingBook: CognitionBook?
+    @State private var deletingBook: CognitionBook?
 
     var body: some View {
         Group {
@@ -154,6 +156,19 @@ struct HUDBoardSection: View {
                 cognitionCard
                 feedPreview
             }
+        }
+        .sheet(item: $editingBook) { book in
+            NavigationStack { CognitionEditor(book: book) }
+        }
+        .confirmationDialog("删除这本书？", isPresented: Binding(
+            get: { deletingBook != nil },
+            set: { if !$0 { deletingBook = nil } }),
+            titleVisibility: .visible, presenting: deletingBook) { book in
+            Button("删除《\(book.title)》", role: .destructive) {
+                _ = store.update { $0.cognition.removeAll { $0.id == book.id } }
+                deletingBook = nil
+            }
+            Button("取消", role: .cancel) { deletingBook = nil }
         }
     }
 
@@ -229,7 +244,7 @@ struct HUDBoardSection: View {
                         .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
                     Spacer()
                     PillBadge(text: "今日 \(done)/21", color: HUDTheme.survivalText)
-                    Button("打卡") { sheet = .check }
+                    Button("打卡") { sheet = .fitness }
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundColor(HUDTheme.survivalText)
                         .padding(.horizontal, 10)
@@ -252,10 +267,30 @@ struct HUDBoardSection: View {
                         .font(.system(size: 11.5))
                         .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
                     Spacer()
-                    fitnessCell(done: (counts?["空击"] ?? 0) > 0)
+                    Button { incrementExercise("空击", cap: 1) } label: {
+                        fitnessCell(done: (counts?["空击"] ?? 0) > 0)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("空击\((counts?["空击"] ?? 0) > 0 ? "，已完成" : "，点按记为完成")")
                 }
                 .foregroundColor(HUDTheme.survivalText)
             }
+        }
+    }
+
+    /// Tapping a grid cell records one more set for today (capped at
+    /// the board's display cap) without opening the editor.
+    private func incrementExercise(_ name: String, cap: Int) {
+        let key = HUDStore.dayKey(now)
+        _ = store.update { data in
+            var check = data.days[key] ?? DailyCheck()
+            var counts = check.exerciseCounts ?? [:]
+            counts[name] = min((counts[name] ?? 0) + 1, cap)
+            check.exerciseCounts = counts
+            if check.plan == .unset { check.plan = .training }
+            data.days[key] = check
         }
     }
 
@@ -277,9 +312,15 @@ struct HUDBoardSection: View {
                         .clipShape(Capsule())
                 }
             }
-            HStack(spacing: 5) {
+            HStack(spacing: 3) {
                 ForEach(0..<5, id: \.self) { i in
-                    fitnessCell(done: i < done)
+                    Button { incrementExercise(name, cap: 5) } label: {
+                        fitnessCell(done: i < done)
+                            .frame(width: 24, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(name) 第 \(i + 1) 组\(i < done ? "，已完成" : "")，点按加一组")
                 }
             }
         }
@@ -378,23 +419,33 @@ struct HUDBoardSection: View {
                         .foregroundColor(HUDTheme.cognitionText.opacity(HUDTheme.cardSubtitleOpacity))
                 } else {
                     ForEach(store.data.cognition) { book in
-                        HStack {
-                            Text(book.title)
-                                .font(.system(size: 13, weight: .semibold))
-                            Spacer()
-                            Text(book.tag)
-                                .font(.system(size: 10, weight: .bold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.white.opacity(0.85))
-                                .clipShape(Capsule())
-                            Button {
-                                _ = store.update { $0.cognition.removeAll { $0.id == book.id } }
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 10, weight: .bold))
+                        HStack(spacing: 4) {
+                            Button { editingBook = book } label: {
+                                HStack {
+                                    Text(book.title)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .multilineTextAlignment(.leading)
+                                    Spacer(minLength: 8)
+                                    Text(book.tag)
+                                        .font(.system(size: 10, weight: .bold))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Color.white.opacity(0.85))
+                                        .clipShape(Capsule())
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("编辑《\(book.title)》，\(book.tag)")
+                            Button { deletingBook = book } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .frame(width: 36, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("删除《\(book.title)》")
                         }
                         .foregroundColor(HUDTheme.cognitionText)
                     }
@@ -428,7 +479,13 @@ struct HUDBoardSection: View {
                 }.buttonStyle(.plain)
             } else {
                 ForEach(store.data.feed.prefix(2)) { item in
-                    FeedRow(item: item)
+                    Button { openMessages() } label: {
+                        FeedRow(item: item)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(item.title)，打开消息查看详情")
                 }
             }
         }
@@ -559,28 +616,65 @@ struct WalletEditor: View {
 struct CognitionEditor: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var tag = "待读"
+    /// nil = adding a new book; otherwise editing this book in place.
+    let book: CognitionBook?
+    @State private var title: String
+    @State private var tag: String
+    @State private var confirmDelete = false
+
+    init(book: CognitionBook? = nil) {
+        self.book = book
+        _title = State(initialValue: book?.title ?? "")
+        _tag = State(initialValue: book?.tag ?? "待读")
+    }
+
+    private var tagOptions: [String] {
+        // Keep an existing custom tag selectable instead of dropping it.
+        var options = ["重读", "待读", "已读"]
+        if !options.contains(tag) { options.append(tag) }
+        return options
+    }
 
     var body: some View {
         Form {
             TextField("书名", text: $title)
+                .accessibilityLabel("书名")
             Picker("状态", selection: $tag) {
-                ForEach(["重读", "待读", "已读"], id: \.self) { Text($0).tag($0) }
+                ForEach(tagOptions, id: \.self) { Text($0).tag($0) }
+            }
+            if book != nil {
+                Section {
+                    Button("删除这本书", role: .destructive) { confirmDelete = true }
+                }
             }
         }
-        .navigationTitle("添加书目")
+        .navigationTitle(book == nil ? "添加书目" : "编辑书目")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
                     let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if store.update({ $0.cognition.append(CognitionBook(title: name, tag: tag)) }) {
-                        dismiss()
+                    let saved = store.update { data in
+                        if let book, let index = data.cognition.firstIndex(where: { $0.id == book.id }) {
+                            data.cognition[index].title = name
+                            data.cognition[index].tag = tag
+                        } else if book == nil {
+                            data.cognition.append(CognitionBook(title: name, tag: tag))
+                        }
                     }
+                    if saved { dismiss() }
                 }
                 .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+        }
+        .confirmationDialog("删除这本书？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                if let book,
+                   store.update({ $0.cognition.removeAll { $0.id == book.id } }) {
+                    dismiss()
+                }
+            }
+            Button("取消", role: .cancel) {}
         }
     }
 }
