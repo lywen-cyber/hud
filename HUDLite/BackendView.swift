@@ -43,11 +43,15 @@ private struct ServiceJob: Decodable {
     let intervalSeconds: Int
     let nextRunAt: Double?
     let result: MuseReply?
+    /// True when the snapshot was synced after this result was produced:
+    /// the result describes the previous snapshot, not the current one.
+    let resultStale: Bool?
     let error: String?
+    let errorCategory: String?
 }
 
 private enum ServiceError: LocalizedError {
-    case configuration, response, credential, rejected, missing, unauthorized
+    case configuration, response, credential, rejected, missing, unauthorized, conflict
     var errorDescription: String? {
         switch self {
         case .configuration: return "请填写有效的 HTTPS 服务地址和访问令牌。"
@@ -56,6 +60,7 @@ private enum ServiceError: LocalizedError {
         case .rejected: return "服务拒绝了请求，请检查地址、令牌和任务内容。"
         case .missing: return "服务中找不到这项任务。"
         case .unauthorized: return "服务拒绝了令牌，请检查访问令牌是否正确。"
+        case .conflict: return "任务当前状态不允许这个操作（可能正在运行），请稍后刷新再试。"
         }
     }
 }
@@ -69,7 +74,7 @@ private struct ServiceClient {
               let url = components.url, let host = components.host, !host.isEmpty,
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,
-              components.path.isEmpty || components.path == "/",
+              !components.path.contains(".."),
               token.trimmingCharacters(in: .whitespacesAndNewlines).count >= 32 else { throw ServiceError.configuration }
         var permitted = components.scheme == "https"
         #if DEBUG
@@ -80,10 +85,17 @@ private struct ServiceClient {
         self.token = token.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func send(method: String, path: [String],
+    private func send(method: String, path: [String], query: [URLQueryItem] = [],
                       body: JobSubmission? = nil) async throws -> (Data, Int) {
+        // base may carry a subpath (https://example.com/hud/); appending
+        // components keeps the prefix: …/hud/v1/jobs.
         var url = base
         for component in path { url.appendPathComponent(component) }
+        if !query.isEmpty {
+            var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            parts?.queryItems = query
+            if let withQuery = parts?.url { url = withQuery }
+        }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = method
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -116,17 +128,33 @@ private struct ServiceClient {
         throw ServiceError.response
     }
 
-    func call(method: String, id: UUID? = nil, body: JobSubmission? = nil) async throws -> ServiceJob {
+    func call(method: String, id: UUID? = nil, action: String? = nil,
+              body: JobSubmission? = nil) async throws -> ServiceJob {
         var path = ["v1", "jobs"]
         if let id { path.append(id.uuidString.lowercased()) }
+        if let action { path.append(action) }
         let (data, status) = try await send(method: method, path: path, body: body)
         if status == 404 { throw ServiceError.missing }
         if status == 401 || status == 403 { throw ServiceError.unauthorized }
+        if status == 409 { throw ServiceError.conflict }
         if (400..<500).contains(status), status != 408, status != 429 {
             throw ServiceError.rejected
         }
         guard (200..<300).contains(status), data.count < 32768 else { throw ServiceError.response }
         return try JSONDecoder().decode(ServiceJob.self, from: data)
+    }
+
+    /// Real server-side delete (?purge=1): removes snapshot + result.
+    /// Distinct from stop (DELETE without purge, keeps data) and from
+    /// abandoning local tracking (server untouched).
+    func deleteJob(id: UUID) async throws {
+        let (_, status) = try await send(method: "DELETE",
+                                         path: ["v1", "jobs", id.uuidString.lowercased()],
+                                         query: [URLQueryItem(name: "purge", value: "1")])
+        if status == 404 { throw ServiceError.missing }
+        if status == 401 || status == 403 { throw ServiceError.unauthorized }
+        if status == 409 { throw ServiceError.conflict }
+        guard (200..<300).contains(status) else { throw ServiceError.response }
     }
 }
 
@@ -144,6 +172,8 @@ struct BackendView: View {
     @State private var busy = false
     @State private var confirmAbandon = false
     @State private var showNewMission = false
+    @State private var confirmDelete = false
+    @State private var configuredJobID: UUID?
 
     private var active: Bool {
         guard let request = store.data.backendRequest else { return false }
@@ -175,10 +205,9 @@ struct BackendView: View {
                 if let mission = store.current, mission.finishedAt == nil {
                     LabeledContent("主线", value: mission.title)
                     TextField("希望 AI 分析什么", text: $note, axis: .vertical)
-                    Toggle("定期生成汇报", isOn: $recurring).disabled(active)
+                    Toggle("定期生成汇报", isOn: $recurring)
                     if recurring {
                         Stepper("每 \(intervalHours) 小时", value: $intervalHours, in: 1...168)
-                            .disabled(active)
                         Text("服务将定期调用模型，可能产生费用。每次使用提交时的主线快照。")
                             .font(.footnote)
                     }
@@ -204,11 +233,24 @@ struct BackendView: View {
                         }
                         if let error = job.error { Text(error).foregroundStyle(.red) }
                         if let result = job.result {
+                            if job.resultStale == true || job.state == "failed" {
+                                Label(oldSnapshotLabel(result), systemImage: "clock.arrow.circlepath")
+                                    .font(.footnote).foregroundStyle(.orange)
+                            } else if let done = result.completedAt {
+                                Text("汇报时间 " + Date(timeIntervalSince1970: done).formatted())
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
                             Text(result.summary).textSelection(.enabled)
-                            if let next = result.next { LabeledContent("建议下一步", value: next) }
-                            if let obstacle = result.obstacle { LabeledContent("卡点", value: obstacle) }
+                            if let next = result.next,
+                               !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                LabeledContent("建议下一步", value: next)
+                            }
+                            if let obstacle = result.obstacle,
+                               !obstacle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                LabeledContent("卡点", value: obstacle)
+                            }
                             if store.data.museAppliedIDs?.contains(result.responseID) != true,
-                               result.next != nil || result.obstacle != nil {
+                               result.hasAdoptableSuggestion {
                                 Button("采纳到主线") { apply(result, request: request) }
                             }
                         }
@@ -218,12 +260,24 @@ struct BackendView: View {
                         Button("同步当前主线到下次运行") {
                             Task { await sync(mission, request: request) }
                         }.disabled(busy || job?.state == "running")
-                        Text("同步会替换服务端快照，下次定时运行使用新内容。").font(.footnote)
+                        Text("同步会替换服务端快照（含上方分析说明与定期设置），下次运行使用新内容；旧汇报会保留并标注为旧快照。").font(.footnote)
+                    }
+                    if let job, ["failed", "stopped", "completed"].contains(job.state) {
+                        Button(job.intervalSeconds > 0 ? "立即运行" : "立即重试") {
+                            Task { await retry() }
+                        }.disabled(busy)
+                        if job.state == "stopped", job.intervalSeconds > 0 {
+                            Text("立即运行会恢复定期汇报并马上跑一次。").font(.footnote)
+                        }
                     }
                     Button("刷新汇报") { Task { await refresh() } }.disabled(busy)
                     if active {
                         Button("停止服务任务", role: .destructive) { Task { await stop() } }.disabled(busy)
                     }
+                    Button("删除服务端数据", role: .destructive) { confirmDelete = true }
+                        .disabled(busy || job?.state == "running")
+                    Text("删除会真正移除服务端保存的快照与汇报，不可恢复；停止任务和放弃本机跟踪都不会删除服务端数据。")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Button("放弃本机跟踪", role: .destructive) { confirmAbandon = true }
                         .disabled(busy)
                     Text("地址或令牌填错、服务已迁移时用这个：只清除本机入口，服务端任务可能仍在运行。")
@@ -242,7 +296,16 @@ struct BackendView: View {
         } message: {
             Text("本机将不再跟踪这项任务，可以修改连接后重新提交。服务端任务不会被删除，可能仍在运行并产生费用。")
         }
-        .onAppear { draftAddress = address; token = ServiceCredential.read() }
+        .confirmationDialog("删除服务端数据？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("删除服务端数据", role: .destructive) { Task { await deleteServerData() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("服务端保存的主线快照与汇报将被真正删除，不可恢复。本机主线不受影响。")
+        }
+        .onAppear {
+            draftAddress = address; token = ServiceCredential.read()
+            if note.isEmpty, let request = store.data.backendRequest { note = request.note }
+        }
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {
@@ -321,6 +384,13 @@ struct BackendView: View {
             let result = try await client().call(method: "GET", id: request.requestID)
             if let report = result.result { try report.validate(for: request) }
             job = result
+            if configuredJobID != result.id {
+                configuredJobID = result.id
+                recurring = result.intervalSeconds > 0
+                if result.intervalSeconds > 0 {
+                    intervalHours = min(168, max(1, result.intervalSeconds / 3600))
+                }
+            }
         } catch ServiceError.missing {
             _ = store.update { $0.backendRequest = nil }
             job = nil
@@ -334,11 +404,14 @@ struct BackendView: View {
         defer { busy = false }
         let links = store.data.crew.filter { $0.missionID == mission.id }.map(\.reference)
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let updated = MuseRequest(mission: mission, note: request.note,
+        let currentNote = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? request.note : note
+        let updated = MuseRequest(mission: mission, note: currentNote,
                                   sources: Array(links.prefix(15)), requestID: request.requestID)
         do {
             let response = try await client().call(method: "PUT", id: request.requestID,
-                                                   body: .init(request: updated, intervalSeconds: 0))
+                                                   body: .init(request: updated,
+                                                               intervalSeconds: recurring ? intervalHours * 3600 : 0))
             guard store.update({ $0.backendRequest = updated }) else {
                 message = "服务已同步，本机保存失败。请停止任务后重新提交。"
                 return
@@ -356,6 +429,40 @@ struct BackendView: View {
             job = try await client().call(method: "DELETE", id: request.requestID)
             message = "已停止后续运行。已发出的模型请求可能仍会完成。"
         } catch { message = error.localizedDescription }
+    }
+
+    @MainActor private func retry() async {
+        guard !busy, let request = store.data.backendRequest else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            job = try await client().call(method: "POST", id: request.requestID, action: "retry")
+            message = "已排队，马上重新运行。旧汇报会保留到新结果出来。"
+        } catch { message = error.localizedDescription }
+    }
+
+    @MainActor private func deleteServerData() async {
+        guard !busy, let request = store.data.backendRequest else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await client().deleteJob(id: request.requestID)
+            _ = store.update { $0.backendRequest = nil }
+            job = nil
+            configuredJobID = nil
+            message = "服务端数据已删除。"
+        } catch ServiceError.missing {
+            _ = store.update { $0.backendRequest = nil }
+            job = nil
+            message = "服务中已没有这项任务，本机跟踪已清除。"
+        } catch { message = error.localizedDescription }
+    }
+
+    private func oldSnapshotLabel(_ result: MuseReply) -> String {
+        if let done = result.completedAt {
+            return "上次汇报（旧快照，" + Date(timeIntervalSince1970: done).formatted() + "）"
+        }
+        return "上次汇报（旧快照）"
     }
 
     private func apply(_ result: MuseReply, request: MuseRequest) {

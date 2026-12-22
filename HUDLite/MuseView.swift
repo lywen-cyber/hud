@@ -36,12 +36,24 @@ struct MuseReply: Codable, Equatable {
     let next: String?
     let obstacle: String?
     let sources: [String]
+    /// Backend only: when the producing run finished, and its run ID.
+    /// Lets the UI label a kept-over result as an old snapshot.
+    var completedAt: Double? = nil
+    var runID: String? = nil
+
+    /// Adopt is only offered when there is a non-empty suggestion.
+    var hasAdoptableSuggestion: Bool {
+        [next, obstacle].contains {
+            !($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
 
     func validate(for request: MuseRequest) throws {
         guard requestID == request.requestID,
               !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               summary.count <= 3000, (next?.count ?? 0) <= 1000, (obstacle?.count ?? 0) <= 1000,
-              sources.count <= 15, sources.allSatisfy({ $0.count <= 500 }) else {
+              sources.count <= 15, sources.allSatisfy({ $0.count <= 500 }),
+              Set(sources).isSubset(of: Set(request.sources)) else {
             throw MuseError.invalidReply
         }
     }
@@ -133,7 +145,7 @@ struct MuseView: View {
                     ForEach(Array(reply.sources.enumerated()), id: \.offset) { Text($0.element).font(.footnote) }
                     if store.data.museAppliedIDs?.contains(reply.responseID) == true {
                         Label("已采纳", systemImage: "checkmark")
-                    } else if reply.next != nil || reply.obstacle != nil {
+                    } else if reply.hasAdoptableSuggestion {
                         Button("采纳到主线") { apply(reply) }
                     }
                 }
@@ -205,6 +217,14 @@ struct MuseView: View {
         let links = store.data.crew.filter { $0.missionID == mission.id }
             .map(\.reference).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let request = MuseRequest(mission: mission, note: note, sources: Array(links.prefix(15)))
+        // Save the local request first: if the file write then fails, the
+        // app still knows which requestID a reply must match, and no
+        // orphan request file is left that the app cannot adopt.
+        guard store.update({ $0.museRequest = request }) else {
+            message = "本机保存失败，尚未写入共享文件夹。"
+            return
+        }
+        reply = nil
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -212,14 +232,11 @@ struct MuseView: View {
             try withFolder { folder in
                 try data.write(to: folder.appending(path: "hud-request.json"), options: [.atomic])
             }
-            guard store.update({ $0.museRequest = request }) else {
-                message = "请求已写入，但本机未能保存它。请重试。"
-                return
-            }
             note = ""
-            reply = nil
             message = "已写入请求，等待 Muse 回传。"
-        } catch { message = error.localizedDescription }
+        } catch {
+            message = "请求已保存在本机，但写入共享文件夹失败，请检查文件夹后重试写入。"
+        }
     }
 
     private func refresh(quiet: Bool) {
