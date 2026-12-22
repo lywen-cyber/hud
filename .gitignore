@@ -16,6 +16,7 @@ backend/data/
 backend/.env
 OpenRouterDefault.xcconfig
 OpenRouterDefault.swift
+ChatWorkerDefault.swift
 __pycache__/
 *.pyc
 

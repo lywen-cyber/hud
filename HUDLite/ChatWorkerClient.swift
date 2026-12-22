@@ -12,9 +12,12 @@ enum ChatWorkerCredential {
                                     kSecReturnData as String: true,
                                     kSecMatchLimit as String: kSecMatchLimitOne]
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return "" }
-        return String(decoding: data, as: UTF8.self)
+        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+           let data = result as? Data {
+            let value = String(decoding: data, as: UTF8.self)
+            if !value.isEmpty { return value }
+        }
+        return ChatWorkerDefault.token
     }
 
     static func save(_ value: String) -> Bool {
@@ -40,8 +43,9 @@ enum ChatWorkerConfig {
     static let addressKey = "hud.worker.address"
 
     static var address: String {
-        UserDefaults.standard.string(forKey: addressKey)?
+        let stored = UserDefaults.standard.string(forKey: addressKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return stored.isEmpty ? ChatWorkerDefault.address : stored
     }
 
     static var isConfigured: Bool {
