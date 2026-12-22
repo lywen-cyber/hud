@@ -74,6 +74,8 @@ struct HUDData: Codable {
     var reserve = 0.0
     var monthlyCost = 0.0
     var readIDs = Set<String>()
+    var museRequest: MuseRequest?
+    var museAppliedIDs: Set<UUID>?
 }
 
 @MainActor

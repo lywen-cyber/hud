@@ -9,7 +9,7 @@ struct TodayView: View {
     private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     enum Panel: String, Identifiable {
-        case mission, history, check, finance, crew, tip
+        case mission, history, check, finance, crew, tip, muse
         var id: String { rawValue }
     }
 
@@ -22,6 +22,8 @@ struct TodayView: View {
                         Text("Be cool, be proud.").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button("Muse") { sheet = .muse }
+                        .buttonStyle(.bordered)
                     Button { sheet = .tip } label: { Label("锦囊", systemImage: "sparkles") }
                         .tint(HUDTheme.textColor(scheme))
                 }
@@ -51,6 +53,7 @@ struct TodayView: View {
                 case .crew:
                     if let mission = store.current { CrewList(mission: mission) }
                 case .tip: TipView(day: today)
+                case .muse: MuseView()
                 }
             }
         }
