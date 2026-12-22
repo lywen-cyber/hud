@@ -1,0 +1,89 @@
+# HUD AI Worker
+
+这是 HUD Lite 的独立 Cloudflare Worker 后端，用来承接手机上的多轮对话和一句话任务整理。它和 K 线试验站、公司愿景页不是同一个项目，也不复用那些 Worker。
+
+当前仓库只包含可部署源码。**不要把密钥写进 Git，也不要提交 `.dev.vars`。** 本切片不负责真正部署。
+
+## 接口
+
+| 方法与路径 | 鉴权 | 用途 |
+| --- | --- | --- |
+| `GET /health` | 无 | 存活检查，返回 `{"ok":true,"service":"hud-ai"}` |
+| `GET /v1/health` | Bearer `HUD_ACCESS_TOKEN` | App 测试地址和访问令牌 |
+| `POST /v1/chat` | Bearer `HUD_ACCESS_TOKEN` | 多轮对话，返回 `{"reply":"..."}` |
+| `POST /v1/organize` | Bearer `HUD_ACCESS_TOKEN` | 一句话整理任务，返回 `title` / `next` / `acceptance` / `assumption` |
+
+`POST /v1/chat` 请求体：
+
+```json
+{
+  "messages": [
+    {"role": "user", "content": "今天先做什么？"},
+    {"role": "assistant", "content": "先看当前主线。"},
+    {"role": "user", "content": "给我一个最小动作。"}
+  ],
+  "mission": {
+    "title": "可选，当前主线标题",
+    "next": "可选",
+    "acceptance": "可选",
+    "assumption": "可选",
+    "obstacle": "可选",
+    "status": "可选"
+  }
+}
+```
+
+`POST /v1/organize` 请求体：`{"text":"把要整理的一句话写在这里"}`。
+
+缺少或错误的访问令牌返回 `401 {"error":"unauthorized"}`。Worker 未配置密钥时返回 `503 {"error":"missing_config"}`。
+
+## 密钥
+
+Worker 使用两个 secret，都不要写进 `wrangler.jsonc` 或源码：
+
+| 名称 | 用途 |
+| --- | --- |
+| `OPENROUTER_API_KEY` | Worker 调用 OpenRouter，默认模型 `openai/gpt-4o-mini` |
+| `HUD_ACCESS_TOKEN` | 手机访问本 Worker 的共享令牌，不是 OpenRouter 密钥 |
+
+生成访问令牌：
+
+```sh
+python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
+```
+
+本地开发时，把同样的名字写进 `worker/.dev.vars`（该文件已被 gitignore）：
+
+```
+OPENROUTER_API_KEY=...
+HUD_ACCESS_TOKEN=...
+```
+
+部署到 hualex Cloudflare 账户、作为独立 Worker 项目时，由部署的人自己执行：
+
+```sh
+cd worker
+npm install
+npx wrangler secret put OPENROUTER_API_KEY
+npx wrangler secret put HUD_ACCESS_TOKEN
+npx wrangler deploy
+```
+
+`wrangler secret put` 会立刻生成并发布一个新版本。上面的命令只是说明，本仓库的这次改动不会替你部署，也不会改现有 Cloudflare 项目。
+
+建议给这个 Worker 单独开一个 OpenRouter 密钥并设额度上限，和网站密钥分开。
+
+## 本地检查
+
+```sh
+cd worker
+npm install
+npm test
+npx wrangler deploy --dry-run
+```
+
+单元测试会模拟 OpenRouter，不消耗额度。真实密钥的端到端调用要等 Worker 部署后再验证。
+
+## App 连接
+
+在 iOS 的「消息」页保存 Worker 的 HTTPS 地址和 `HUD_ACCESS_TOKEN`。地址形如 `https://hud-ai.<subdomain>.workers.dev`。访问令牌存在本机钥匙串，不会写进源码。

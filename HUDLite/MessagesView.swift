@@ -3,52 +3,58 @@ import SwiftUI
 struct MessagesView: View {
     @EnvironmentObject private var store: HUDStore
     let openToday: () -> Void
+    @State private var showInbox = false
     @State private var crewMission: Mission?
     @State private var showNewMission = false
 
     var body: some View {
+        NavigationStack {
+            ChatView(openingText: nil, showsCloseButton: false, persistHistory: true)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showInbox = true } label: {
+                            Image(systemName: inboxHasUnread ? "tray.full.fill" : "tray")
+                        }
+                        .accessibilityLabel(inboxHasUnread ? "信号，有未读" : "信号")
+                    }
+                }
+        }
+        .sheet(isPresented: $showInbox) {
+            NavigationStack { inboxSheet }
+        }
+        .sheet(item: $crewMission) { mission in
+            NavigationStack { CrewList(mission: mission) }
+        }
+        .sheet(isPresented: $showNewMission) {
+            NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
+        }
+    }
+
+    private var inboxHasUnread: Bool {
+        store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) })
+    }
+
+    private var inboxSheet: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let alerts = store.alerts(on: context.date)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("DISPATCH  /  LOG").font(.caption2.bold().monospaced())
-                            .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
-                        Text("消息").font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
+            List {
+                Section("今日派遣") {
+                    Text(dispatchTitle).font(.headline)
+                    Text(dispatchDetail).font(.subheadline).foregroundStyle(.secondary)
+                    if store.current?.finishedAt != nil || store.current == nil {
+                        Button(store.current == nil ? "设定主线" : "设定下一条主线") {
+                            showInbox = false
+                            showNewMission = true
+                        }
                     }
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label("今日派遣", systemImage: "antenna.radiowaves.left.and.right")
-                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.gold)
-                        Text(dispatchTitle).font(.title2.bold()).foregroundStyle(ExpeditionStyle.ink)
-                        Text(dispatchDetail).font(.subheadline).lineSpacing(4).foregroundStyle(ExpeditionStyle.muted)
-                        if store.current?.finishedAt != nil || store.current == nil {
-                            Button { showNewMission = true } label: {
-                                Label(store.current == nil ? "设定主线" : "设定下一条主线",
-                                      systemImage: "flag.fill")
-                                    .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.background)
-                                    .padding(.horizontal, 14)
-                                    .frame(minHeight: 44)
-                                    .background(ExpeditionStyle.mint, in: Capsule())
-                                    .contentShape(Capsule())
-                            }
-                        }
-                        // Secondary action: outline capsule, so the
-                        // primary 设定主线 above stays the one filled
-                        // mint button on this card.
-                        Button(action: openToday) {
-                            Label("返回今日", systemImage: "arrow.right")
-                                .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.mint)
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 44)
-                                .overlay(Capsule().stroke(ExpeditionStyle.mint, lineWidth: 1))
-                                .contentShape(Capsule())
-                        }
-                    }.padding(16).expeditionPanel()
-                    Text("待处理信号").font(.title3.bold()).foregroundStyle(ExpeditionStyle.ink)
+                    Button("返回今日") {
+                        showInbox = false
+                        openToday()
+                    }
+                }
+                Section("待处理信号") {
                     if alerts.isEmpty {
-                        Text("暂无待处理信号")
-                            .font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
-                            .padding(16).expeditionPanel()
+                        Text("暂无待处理信号").foregroundStyle(.secondary)
                     } else {
                         ForEach(alerts) { alert in
                             Button {
@@ -57,34 +63,24 @@ struct MessagesView: View {
                                     $0.readIDs.insert(alert.id)
                                     $0.selectedMissionID = alert.missionID
                                 }) else { return }
+                                showInbox = false
                                 if alert.isCrewReview, let mission {
-                                    // Straight to the crew list to accept,
-                                    // not just back to Today.
                                     crewMission = mission
                                 } else {
                                     openToday()
                                 }
                             } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(ExpeditionStyle.gold)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(alert.title).font(.headline).foregroundStyle(ExpeditionStyle.ink)
-                                        Text(alert.detail).font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                                }.padding(16).expeditionPanel()
-                            }.buttonStyle(.plain)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(alert.title)
+                                    Text(alert.detail).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
                         }
                     }
-                }.padding(18)
+                }
             }
-        }
-        .sheet(item: $crewMission) { mission in
-            NavigationStack { CrewList(mission: mission) }
-        }
-        .sheet(isPresented: $showNewMission) {
-            NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
+            .navigationTitle("信号")
+            .toolbar { Button("关闭") { showInbox = false } }
         }
     }
 

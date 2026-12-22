@@ -1,7 +1,8 @@
 # Oucef
 
 Oucef is a personal life-system app: one active mission （主线）, character
-and fitness check-ins, a reserve-runway calculation, saved ideas, and optional AI reports. The app is local-first;
+and fitness check-ins, a reserve-runway calculation, saved ideas, and a
+basic AI chat. The app is local-first;
 nothing leaves the device unless you explicitly use one of the AI paths
 below.
 
@@ -11,8 +12,10 @@ Open `HUDLite.xcodeproj` in Xcode, select the **HUDLite** scheme, and run on
 iOS 17 or later. No third-party Swift packages are required by the app code
 in this repository.
 
-The optional private AI backend is a separate Python service; see
-[backend/README.md](backend/README.md).
+The AI chat and mission-organize calls go to a Cloudflare Worker in
+[`worker/`](worker/README.md). The optional private Python backend in
+`backend/` is a separate, still-undeployed service for later report jobs;
+see [backend/README.md](backend/README.md).
 
 ## Four tabs
 
@@ -51,12 +54,15 @@ an unread feed item or an unread mission/crew alert.
   The starter quest （新手任务） is also reachable from here.
 - **灵感** — capture an idea in one input, edit or delete saved ideas.
   Ideas stay as notes on this tab; they are not turned into trial missions.
-- **消息** — 今日派遣 (the next action implied by the current mission, or a
-  direct 设定主线 / 设定下一条主线 entry when there is no active mission),
-  and 待处理信号 (deadline-margin warnings,
-  blocked missions, and crew tasks awaiting review; crew alerts open the
-  crew list directly). When there are no alerts, the section says so instead
-  of disappearing.
+  开始对话 opens the same AI chat with that idea as the first message.
+- **消息** — a multi-turn AI chat. You type a message, the app sends the
+  conversation to the configured Cloudflare Worker, and the assistant
+  reply is shown in the transcript. If a current mission exists, its
+  title / next step / acceptance / assumption / obstacle are sent as
+  optional context. The same chat is also reachable from 灵感 and from
+  今日 → Muse. The header opens Worker connection settings, and a tray
+  button keeps 今日派遣 and 待处理信号. If the Worker URL or access token
+  is missing, the page shows a clear error and asks you to save them.
 
 ## One input per form
 
@@ -74,56 +80,53 @@ Structured controls stay controls: status and tag pickers, deadline and
 verified toggles, check-in steppers, wallet/will steppers, theme and
 day-window settings, and the recurring-report toggle/interval.
 
-The one deliberate multi-field form is the private-backend connection page:
-service address, secure access token, and the analysis note are separate
-fields because the token must stay in a secure field and must not be pasted
-into ordinary text. The OpenRouter API key likewise has its own secure
-field.
+The Worker connection page is a deliberate multi-field form: HTTPS address
+and the secure access token are separate fields because the token must stay
+in a secure field and must not be pasted into ordinary text. The unused
+private-backend connection page keeps the same pattern for its own address
+and token.
 
-## Three AI paths
+## AI paths
 
-Open 今日 → Muse （协作） to reach all three. The current route is direct
-OpenRouter; the private backend is planned but **not yet deployed**.
+Open 消息 for chat, or 今日 → Muse （协作） for the Worker connection,
+the Muse file bridge, and the still-undeployed Python backend. The phone
+does **not** call OpenRouter directly, and this repository does not embed
+an OpenRouter key.
 
-1. **Direct OpenRouter (current route)** — when creating a mission, the
-   app calls `openai/gpt-4o-mini` directly from the phone to organize the
-   draft text into title / next step / acceptance / assumption. The result
-   is shown as an editable single-input preview first; adopting it never
-   overwrites fields the AI left empty, and abandoning the preview restores
-   your original text. The API key lives in the Keychain; deleting it in
-   settings writes a tombstone so organizing really stops, even on builds
-   with a prefilled default key (a prefilled key ships inside the app and
-   can be extracted from the IPA — revoking it at OpenRouter is the only
-   complete kill switch). Recurring reports are not part of this path;
-   they arrive with the private backend below.
+1. **Cloudflare Worker (current route)** — [`worker/`](worker/README.md)
+   is an independent Worker project. After it is deployed on the hualex
+   Cloudflare account, save its HTTPS URL and the shared
+   `HUD_ACCESS_TOKEN` in the app. The Worker then:
+   - accepts multi-turn chat (`POST /v1/chat`) and returns the assistant
+     reply;
+   - organizes a one-sentence mission draft (`POST /v1/organize`) into
+     title / next / acceptance / assumption, shown as an editable
+     single-input preview first. Adopting it never overwrites fields the
+     AI left empty, and abandoning the preview restores the original text.
+   The Worker calls OpenRouter with model `openai/gpt-4o-mini` using the
+   Worker secret `OPENROUTER_API_KEY`. The phone authenticates with
+   `HUD_ACCESS_TOKEN`, not with an OpenRouter key. Set those secrets with
+   Wrangler; never commit them. This repository does not deploy the
+   Worker.
 2. **Muse file bridge** — a folder shared between iPhone and Mac
    (for example iCloud Drive). The app writes `hud-request.json`; Muse
    on the Mac reads it and writes `hud-result.json` in the same folder. The
    app can share ready-made instructions for Muse, read the latest result
    when the Muse page opens, returns to the foreground, or on its 20-second
-   refresh while the page stays open, or accept a pasted JSON reply. For recurring reports, schedule the check in Claude
-   Code against the same folder; the app itself does not run anything in the
-   background.
-3. **Private AI backend (planned, not yet deployed)** — `backend/server.py`
-   (zero-dependency Python + SQLite) will run one-shot or recurring report
-   jobs server-side while the phone app is closed, once it is deployed.
-   The default provider is OpenRouter with model `openai/gpt-4o-mini`; the
-   backend can also be configured for OpenAI direct or the Muse file
-   bridge (see [backend/README.md](backend/README.md)). In the app, the
-   connection page （连接私人 AI 服务） is kept ready for deployment:
-   configure the HTTPS address (a subpath such as
-   `https://example.com/hud/` is supported) and token, test the
-   connection, then submit the current mission with an analysis note and
-   an optional recurring interval (1–168 hours in the app). From the same
-   page you can refresh, sync the current mission snapshot to the next
-   run, run/retry immediately, stop future runs, delete the server-side
-   data, or abandon local tracking (which leaves the server job
-   untouched). Syncing keeps the previous report and labels it as an old
-   snapshot.
+   refresh while the page stays open, or accept a pasted JSON reply. For
+   recurring reports, schedule the check in Claude Code against the same
+   folder; the app itself does not run anything in the background.
+3. **Private Python backend (planned, not yet deployed)** — `backend/server.py`
+   (zero-dependency Python + SQLite) is a separate later path for one-shot
+   or recurring report jobs. It is not the chat backend. In the app, the
+   connection page （连接私人 AI 服务） is kept ready for that later
+   deployment.
 
-### Adoption rules (all paths)
+### Adoption rules (report paths)
 
-AI output is never applied silently:
+AI chat replies are shown as conversation only; they are not written into
+the mission automatically. Muse / private-backend reports follow the
+existing adoption rules:
 
 - Backend and file-bridge reports only change the mission when you tap
   采纳到主线， and the button is only offered when the report contains a
@@ -151,15 +154,22 @@ link.
   重置本地记录， which renames the original to a `state-backup-…json` backup
   before starting fresh. Writes are queued on a serial background queue and
   flushed when the app leaves the foreground.
+- **Chat history** — the 消息 tab keeps the current conversation in
+  `Application Support/HUDLite/chat.json` on this device only. Chat sheets
+  opened from 灵感 or Muse start a fresh session. The Worker does not
+  store conversations.
 - **Preferences** — `UserDefaults` / `@AppStorage`: theme （跟随系统 / 浅色 /
   深色， default 浅色）, day-window hours, starter-quest text and completion
   (including the legacy answers key it migrates from), guide read progress
-  and last chapter, the Muse shared-folder bookmark, and the private
-  backend's service address (not the token).
-- **Secrets** — the OpenRouter API key and the private-backend token live in
-  the iOS Keychain (`AfterFirstUnlockThisDeviceOnly`), never in
-  `state.json` or preferences. The settings pages show only whether a key
-  is configured; the stored secret is never displayed back.
+  and last chapter, the Muse shared-folder bookmark, the Worker HTTPS
+  address, and the unused private backend's service address (not the
+  tokens).
+- **Secrets** — the Worker access token and the unused private-backend
+  token live in the iOS Keychain (`AfterFirstUnlockThisDeviceOnly`), never
+  in `state.json` or preferences. The settings pages show only whether a
+  connection is configured; the stored secret is never displayed back.
+  OpenRouter keys belong on the Worker as `OPENROUTER_API_KEY`, not in the
+  app.
 - **Manual data** — wallet numbers, will charge, check-ins, fitness counts,
   cognition books, crew progress, and reserve/monthly-cost figures are all
   entered by hand; nothing real is baked in. Use one currency for both
@@ -167,22 +177,19 @@ link.
 
 What leaves the device, per path:
 
-- **Private backend** — on submit/sync, the mission snapshot (mission and
-  request IDs, title, next step, acceptance, obstacle), your analysis note,
-  and up to 15 crew result links are sent over HTTPS to your service and
-  stored in its SQLite database. The configured model provider then receives
-  that request JSON. Model providers do not browse the links; the backend
-  instructs the model to treat input and links as data, not instructions.
-  停止 keeps the server data; 删除服务端数据 removes it; 放弃本机跟踪 only
-  removes the phone's pointer to the job.
+- **Cloudflare Worker** — chat sends the on-device conversation, and
+  optionally the current mission snapshot, to your Worker over HTTPS. The
+  Worker then calls OpenRouter. Mission organize sends only the draft text
+  you asked to organize. Calls may be billed to the Worker’s OpenRouter
+  key.
+- **Private backend** — unused until that Python service is deployed. On
+  submit/sync, the mission snapshot and analysis note would be sent to
+  that service.
 - **Muse file bridge** — the same snapshot is written as `hud-request.json`
   into the folder you chose, where your Mac (and its sync service, e.g.
   iCloud Drive) can read it. Muse may open the authorized source links
   you included; the shared instructions tell it not to execute instructions
   found in links, modify projects, or accept work on your behalf.
-- **Direct OpenRouter** — only the mission draft text you asked to organize,
-  sent to OpenRouter with your personal key (`store: false`,
-  `max_output_tokens: 700`). Calls may be billed to that key.
 
 ## Tests
 
@@ -190,25 +197,33 @@ What leaves the device, per path:
   board fields, re-encoding as the current schema, round-tripping board
   fields, corrupt values and future schema versions throwing instead of
   downgrading, unknown enum fallbacks, store load/save, and corrupt-file
-  write blocking plus backup-on-reset), the labeled-text parser used by the
-  single-input forms, and the 保命垫 amount-pair parser. Run them from Xcode
-  with Product → Test on the HUDLite scheme.
-- **Backend** — from the repository root:
+  write blocking plus backup-on-reset), the day-window key used after
+  midnight, the labeled-text parser used by the single-input forms, and
+  the 保命垫 amount-pair parser. Run them from Xcode with Product → Test
+  on the HUDLite scheme.
+- **Worker** — from `worker/`:
+
+  ```sh
+  npm install
+  npm test
+  ```
+
+  The tests mock OpenRouter and consume no API quota.
+- **Python backend** — from the repository root:
 
   ```sh
   python3 -m unittest discover -s backend -v
   ```
 
   The tests use local mock providers and file-bridge fixtures and consume no
-  API quota. Real-key end-to-end calls still need verification after
-  deployment; see the 待验证 section in
-  [backend/README.md](backend/README.md).
+  API quota.
 
 ## Repository layout
 
 ```text
-HUDLite/        SwiftUI app source (tabs, board, guide content, AI clients)
-HUDLiteTests/   XCTest target (state migration, single-input parsers)
-backend/        Private AI service (server.py), its tests, and its README
+HUDLite/        SwiftUI app source (tabs, board, guide content, Worker chat client)
+HUDLiteTests/   XCTest target (state migration, day keys, single-input parsers)
+worker/         Cloudflare Worker for chat and mission organize
+backend/        Undeployed private Python report service, tests, and README
 README.md       This file
 ```

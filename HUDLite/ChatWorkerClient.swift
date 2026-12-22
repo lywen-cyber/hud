@@ -1,0 +1,328 @@
+import Foundation
+import Security
+import SwiftUI
+
+enum ChatWorkerCredential {
+    private static let service = "com.hudlite.app.hud-worker"
+
+    static func read() -> String {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service,
+                                    kSecAttrAccount as String: "token",
+                                    kSecReturnData as String: true,
+                                    kSecMatchLimit as String: kSecMatchLimitOne]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func save(_ value: String) -> Bool {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: service,
+                                    kSecAttrAccount as String: "token"]
+        if value.isEmpty {
+            let status = SecItemDelete(query as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
+        }
+        let attributes: [String: Any] = [kSecValueData as String: Data(value.utf8)]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+        var item = query
+        item[kSecValueData as String] = Data(value.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+}
+
+enum ChatWorkerConfig {
+    static let addressKey = "hud.worker.address"
+
+    static var address: String {
+        UserDefaults.standard.string(forKey: addressKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    static var isConfigured: Bool {
+        !address.isEmpty && !ChatWorkerCredential.read().isEmpty
+    }
+
+    static func save(address: String, token: String) throws {
+        let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        _ = try ChatWorkerClient(address: address, token: trimmedToken)
+        guard ChatWorkerCredential.save(trimmedToken) else { throw ChatWorkerError.credential }
+        UserDefaults.standard.set(address.trimmingCharacters(in: .whitespacesAndNewlines),
+                                  forKey: addressKey)
+    }
+}
+
+enum ChatWorkerError: LocalizedError {
+    case missingConfig, configuration, credential, unauthorized, failed, organize
+
+    var errorDescription: String? {
+        switch self {
+        case .missingConfig:
+            return "请先在消息页保存 Worker 地址和访问令牌。聊天和任务整理都走这个 Worker，不再使用手机里的 OpenRouter 密钥。"
+        case .configuration:
+            return "请填写有效的 HTTPS Worker 地址和访问令牌。"
+        case .credential:
+            return "无法将访问令牌保存到钥匙串。"
+        case .unauthorized:
+            return "Worker 拒绝了访问令牌，请检查地址和令牌是否与部署时一致。"
+        case .failed:
+            return "AI 暂时无法回复，请检查 Worker 是否已部署、网络是否可用。"
+        case .organize:
+            return "AI 暂时无法整理，请检查 Worker 连接、余额或网络。"
+        }
+    }
+}
+
+struct ChatTurn: Codable, Equatable, Identifiable, Sendable {
+    var id = UUID()
+    var role: Role
+    var content: String
+
+    enum Role: String, Codable, Sendable {
+        case user, assistant
+    }
+}
+
+struct ChatMissionContext: Encodable, Sendable {
+    var title: String
+    var next: String
+    var acceptance: String
+    var assumption: String
+    var obstacle: String
+    var status: String
+
+    init?(mission: Mission?) {
+        guard let mission, mission.finishedAt == nil else { return nil }
+        title = mission.title
+        next = mission.next
+        acceptance = mission.acceptance
+        assumption = mission.assumption
+        obstacle = mission.obstacle
+        status = mission.status.rawValue
+        if [title, next, acceptance, assumption, obstacle]
+            .allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            return nil
+        }
+    }
+}
+
+struct ChatWorkerClient {
+    let base: URL
+    let token: String
+
+    init(address: String, token: String) throws {
+        let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedToken.isEmpty,
+              let components = URLComponents(string: trimmedAddress),
+              let url = components.url, let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              !components.path.contains("..") else { throw ChatWorkerError.configuration }
+        var permitted = components.scheme == "https"
+        #if DEBUG
+        if components.scheme == "http" && ["localhost", "127.0.0.1"].contains(host) {
+            permitted = true
+        }
+        #endif
+        guard permitted else { throw ChatWorkerError.configuration }
+        base = url
+        self.token = trimmedToken
+    }
+
+    static func stored() throws -> ChatWorkerClient {
+        let address = ChatWorkerConfig.address
+        let token = ChatWorkerCredential.read()
+        guard !address.isEmpty, !token.isEmpty else { throw ChatWorkerError.missingConfig }
+        return try ChatWorkerClient(address: address, token: token)
+    }
+
+    func testConnection() async throws {
+        let (data, status) = try await send(method: "GET", path: ["v1", "health"])
+        if status == 401 || status == 403 { throw ChatWorkerError.unauthorized }
+        struct Health: Decodable { let ok: Bool }
+        guard (200..<300).contains(status),
+              (try? JSONDecoder().decode(Health.self, from: data))?.ok == true
+        else { throw ChatWorkerError.failed }
+    }
+
+    func chat(messages: [ChatTurn], mission: ChatMissionContext?) async throws -> String {
+        struct Body: Encodable {
+            let messages: [Payload]
+            let mission: ChatMissionContext?
+            struct Payload: Encodable {
+                let role: String
+                let content: String
+            }
+        }
+        struct Reply: Decodable { let reply: String }
+        let body = Body(
+            messages: messages.map { .init(role: $0.role.rawValue, content: $0.content) },
+            mission: mission
+        )
+        let (data, status) = try await send(method: "POST", path: ["v1", "chat"],
+                                            body: try JSONEncoder().encode(body))
+        if status == 401 || status == 403 { throw ChatWorkerError.unauthorized }
+        guard (200..<300).contains(status), data.count < 65_536,
+              let decoded = try? JSONDecoder().decode(Reply.self, from: data) else {
+            throw ChatWorkerError.failed
+        }
+        let reply = decoded.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !reply.isEmpty else { throw ChatWorkerError.failed }
+        return reply
+    }
+
+    func organize(_ text: String) async throws -> RouterDraft {
+        struct Body: Encodable { let text: String }
+        let (data, status) = try await send(method: "POST", path: ["v1", "organize"],
+                                            body: try JSONEncoder().encode(Body(text: text)))
+        if status == 401 || status == 403 { throw ChatWorkerError.unauthorized }
+        guard (200..<300).contains(status), data.count < 65_536,
+              let draft = try? JSONDecoder().decode(RouterDraft.self, from: data),
+              !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              draft.title.count <= 500, draft.next.count <= 2000,
+              draft.acceptance.count <= 2000, draft.assumption.count <= 2000 else {
+            throw ChatWorkerError.organize
+        }
+        return draft
+    }
+
+    private func send(method: String, path: [String], body: Data? = nil) async throws -> (Data, Int) {
+        var url = base
+        for component in path { url.appendPathComponent(component) }
+        var request = URLRequest(url: url, timeoutInterval: 60)
+        request.httpMethod = method
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw ChatWorkerError.failed }
+        return (data, http.statusCode)
+    }
+}
+
+enum ChatHistoryStore {
+    static var fileURL: URL {
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return root.appending(path: "HUDLite/chat.json")
+    }
+
+    static func load() -> [ChatMessage] {
+        guard let data = try? Data(contentsOf: fileURL),
+              let turns = try? JSONDecoder().decode([ChatMessage].self, from: data) else { return [] }
+        return turns.filter { $0.role != .system }
+    }
+
+    static func save(_ turns: [ChatMessage]) {
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try JSONEncoder().encode(turns.filter { $0.role != .system }).write(to: fileURL, options: .atomic)
+        } catch {
+            // Chat history is local convenience only; a failed write
+            // should not block sending the next message.
+        }
+    }
+}
+
+struct ChatWorkerSettings: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = ChatWorkerConfig.address
+    @State private var token = ""
+    @State private var configured = ChatWorkerConfig.isConfigured
+    @State private var message = ""
+    @State private var busy = false
+    @State private var confirmDelete = false
+
+    var body: some View {
+        Form {
+            Section("HUD AI Worker") {
+                Label(configured ? "已保存 Worker 连接" : "尚未保存 Worker 连接",
+                      systemImage: configured ? "checkmark.circle.fill" : "link.badge.plus")
+                    .foregroundStyle(configured ? .green : .secondary)
+                TextField("HTTPS Worker 地址", text: $address)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                SecureField(configured ? "输入新令牌以更换" : "Worker 访问令牌", text: $token)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textContentType(.password)
+                Text("聊天和任务整理都发到你自己的 Cloudflare Worker。手机只保存 Worker 地址和访问令牌；OpenRouter 密钥只放在 Worker secret 里，不要填到 App。")
+                    .font(.footnote)
+                Text("访问令牌对应 Worker 的 HUD_ACCESS_TOKEN，不是 OpenRouter 密钥。令牌保存在本机钥匙串。")
+                    .font(.footnote)
+                HStack {
+                    Button("测试连接") { Task { await testConnection() } }
+                        .disabled(busy)
+                    Spacer()
+                    Button("保存连接") { save() }
+                        .disabled(busy || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                  || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if configured {
+                    Button("删除连接", role: .destructive) { confirmDelete = true }
+                }
+            }
+            if !message.isEmpty { Text(message).font(.footnote) }
+        }
+        .navigationTitle("AI 连接")
+        .toolbar { Button("完成") { dismiss() } }
+        .confirmationDialog("删除 Worker 连接？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("删除连接", role: .destructive) {
+                if ChatWorkerCredential.save("") {
+                    UserDefaults.standard.removeObject(forKey: ChatWorkerConfig.addressKey)
+                    configured = false
+                    address = ""
+                    token = ""
+                    message = "已删除。聊天和任务整理将不可用，直到重新保存 Worker 连接。"
+                } else {
+                    message = "删除失败，请重试。"
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会清除本机保存的 Worker 地址和访问令牌，不会改动 Cloudflare 上的 Worker。")
+        }
+        .onAppear {
+            address = ChatWorkerConfig.address
+            configured = ChatWorkerConfig.isConfigured
+        }
+    }
+
+    private func save() {
+        do {
+            try ChatWorkerConfig.save(address: address, token: token)
+            configured = true
+            token = ""
+            message = "已保存。"
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    @MainActor private func testConnection() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let draftToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            let client = try ChatWorkerClient(
+                address: address,
+                token: draftToken.isEmpty ? ChatWorkerCredential.read() : draftToken
+            )
+            try await client.testConnection()
+            message = "连接正常，地址可达且令牌被接受。记得点保存连接。"
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}

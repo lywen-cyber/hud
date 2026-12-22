@@ -237,7 +237,7 @@ struct BackendView: View {
             Section("私人 AI 服务") {
                 Text("连接你运行的 Oucef 服务。服务端调用模型并保存任务，访问令牌保存在本机钥匙串。")
                     .font(.footnote)
-                Text("服务尚未部署，当前先走 OpenRouter 直连；此页为部署后使用。")
+                Text("这个 Python 服务尚未部署。当前聊天和任务整理走 Cloudflare Worker；此页留给以后的定时汇报。")
                     .font(.footnote).foregroundStyle(.secondary)
                 TextField("HTTPS 服务地址", text: $draftAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()

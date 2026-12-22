@@ -312,14 +312,14 @@ struct MissionEditor: View {
                     .accessibilityHint("注意写清目标、下一步、验收和共同前提")
                 if isNew {
                     Button {
-                        if OpenRouterKey.read().isEmpty { settings = true }
+                        if !ChatWorkerConfig.isConfigured { settings = true }
                         else { Task { await organizePreview() } }
                     } label: {
                         if busy { ProgressView() }
                         else { Label("GPT-4o mini 整理预览", systemImage: "sparkles") }
                     }
                     .disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Text("AI（openai/gpt-4o-mini）会整理下一步和验收条件，结果先预览确认，不会覆盖你已填的内容。也可以直接保存。")
+                    Text("AI 会通过你的 Cloudflare Worker 整理下一步和验收条件，结果先预览确认，不会覆盖你已填的内容。也可以直接保存。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(scheme == .dark ? Color.red : Color(hex: "B42318")) }
@@ -385,7 +385,7 @@ struct MissionEditor: View {
                 Button("保存") { _ = save() }.disabled(!valid || busy)
             }
         }
-        .sheet(isPresented: $settings) { NavigationStack { OpenRouterSettings() } }
+        .sheet(isPresented: $settings) { NavigationStack { ChatWorkerSettings() } }
         .interactiveDismissDisabled(busy)
     }
 
