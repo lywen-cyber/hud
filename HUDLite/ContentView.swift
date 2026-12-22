@@ -1,11 +1,12 @@
 import SwiftUI
 
 enum Tab: String, CaseIterable {
-    case today, inspiration, messages
+    case today, guide, inspiration, messages
 
     var title: String {
         switch self {
         case .today: return "今日"
+        case .guide: return "指南"
         case .inspiration: return "灵感"
         case .messages: return "消息"
         }
@@ -14,6 +15,7 @@ enum Tab: String, CaseIterable {
     var icon: String {
         switch self {
         case .today: return "house.fill"
+        case .guide: return "book.closed.fill"
         case .inspiration: return "lightbulb.fill"
         case .messages: return "envelope.fill"
         }
@@ -29,6 +31,7 @@ struct ContentView: View {
         var initial: Tab = .today
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--tab=") }) {
             switch String(arg.dropFirst(6)) {
+            case "guide": initial = .guide
             case "inspiration": initial = .inspiration
             case "messages": initial = .messages
             default: initial = .today
@@ -44,7 +47,8 @@ struct ContentView: View {
 
             Group {
                 switch tab {
-                case .today: TodayView()
+                case .today: TodayView(openGuide: { tab = .guide })
+                case .guide: GuideView()
                 case .inspiration: InspirationView()
                 case .messages: MessagesView { tab = .today }
                 }

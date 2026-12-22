@@ -2,6 +2,7 @@ import Combine
 import SwiftUI
 
 struct TodayView: View {
+    let openGuide: () -> Void
     @EnvironmentObject private var store: HUDStore
     @Environment(\.colorScheme) private var scheme
     @State private var today = Date()
@@ -27,6 +28,19 @@ struct TodayView: View {
                     Button { sheet = .tip } label: { Label("锦囊", systemImage: "sparkles") }
                         .tint(HUDTheme.textColor(scheme))
                 }
+                Button(action: openGuide) {
+                    HUDCard(.cognition, scheme: scheme) {
+                        HStack {
+                            Image(systemName: "book.closed.fill")
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("地球 Online · 生存指南").font(.headline)
+                                Text("速通卡、新手任务与八章攻略").font(.caption)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.foregroundStyle(HUDTheme.cognitionText)
+                    }
+                }.buttonStyle(.plain)
                 missionCard
                 dayProgress
                 checkCard
