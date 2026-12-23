@@ -571,25 +571,17 @@ private struct CheckEditor: View {
                     ForEach(DailyCheck.Plan.allCases) { Text($0.rawValue).tag($0) }
                 }
                 if draft.plan == .training {
-                    ForEach(["深蹲", "推肩", "俯卧撑", "单臂划船"], id: \.self) { name in
-                        let binding = Binding(get: { draft.exerciseCounts?[name] ?? 0 }, set: { count in
+                    ForEach(TrainingSession.exercises, id: \.name) { exercise in
+                        let binding = Binding(get: {
+                            min(max(draft.exerciseCounts?[exercise.name] ?? 0, 0), exercise.sets)
+                        }, set: { count in
                             var counts = draft.exerciseCounts ?? [:]
-                            counts[name] = count
+                            counts[exercise.name] = count
                             draft.exerciseCounts = counts
                         })
-                        Stepper("\(name) \(binding.wrappedValue) 组", value: binding, in: 0...5)
+                        Stepper("\(exercise.name) \(binding.wrappedValue) 组", value: binding,
+                                in: 0...exercise.sets)
                     }
-                    // 空击 is binary on the board (done / not done,
-                    // 5 minutes), so the editor caps it at 1 to match.
-                    let shadowBinding = Binding(
-                        get: { min(draft.exerciseCounts?["空击"] ?? 0, 1) },
-                        set: { count in
-                            var counts = draft.exerciseCounts ?? [:]
-                            counts["空击"] = count
-                            draft.exerciseCounts = counts
-                        })
-                    Stepper("空击 5 分钟（\(shadowBinding.wrappedValue > 0 ? "已完成" : "未完成")）",
-                            value: shadowBinding, in: 0...1)
                 }
                 TextField("今天做了什么？", text: $draft.training, axis: .vertical)
             }

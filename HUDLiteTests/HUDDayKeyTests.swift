@@ -80,31 +80,36 @@ final class TrainingSessionTests: XCTestCase {
 
     func testSetAndExerciseProgression() {
         var session = TrainingSession()
+        XCTAssertEqual(TrainingSession.exercises.map(\.name),
+                       ["深蹲", "推肩", "俯卧撑", "单臂划船"])
+        XCTAssertTrue(TrainingSession.exercises.allSatisfy { $0.sets == 4 && $0.repetitions == 50 })
+        XCTAssertEqual(TrainingSession.totalSets, 16)
         XCTAssertEqual(session.exercise?.name, "深蹲")
         XCTAssertEqual(session.setNumber, 1)
+        XCTAssertEqual(session.repetitionsLeft, 50)
         session.finishSet(at: start)
         XCTAssertEqual(session.phase, .resting)
         session.skipRest()
         XCTAssertEqual(session.exercise?.name, "深蹲")
         XCTAssertEqual(session.setNumber, 2)
-        for _ in 1..<5 {
+        for _ in 1..<4 {
             session.finishSet(at: start)
             if session.phase == .resting { session.skipRest() }
         }
         XCTAssertEqual(session.exercise?.name, "推肩")
         XCTAssertEqual(session.setNumber, 1)
-        for _ in 5..<21 {
+        for _ in 4..<16 {
             session.finishSet(at: start)
             if session.phase == .resting { session.skipRest() }
         }
         XCTAssertEqual(session.phase, .finished)
-        XCTAssertEqual(session.completedCount, 21)
+        XCTAssertEqual(session.completedCount, 16)
     }
 
     func testRecordsAllSetsInExistingDailyCheck() {
         var data = HUDData()
         var session = TrainingSession()
-        for _ in 0..<21 {
+        for _ in 0..<16 {
             let name = session.exercise!.name
             TrainingSession.recordSet(name, at: start, in: &data)
             session.finishSet(at: start)
@@ -138,8 +143,15 @@ final class TrainingSessionTests: XCTestCase {
     }
 
     func testResumesAtFirstIncompleteSet() {
-        let session = TrainingSession(counts: ["深蹲": 5, "推肩": 2])
+        let session = TrainingSession(counts: ["深蹲": 4, "推肩": 2])
         XCTAssertEqual(session.exercise?.name, "推肩")
         XCTAssertEqual(session.setNumber, 3)
+    }
+
+    func testOldBoxingAndFifthSetsDoNotCount() {
+        let session = TrainingSession(counts: ["深蹲": 5, "推肩": 5,
+                                               "俯卧撑": 5, "单臂划船": 5, "空击": 1])
+        XCTAssertEqual(session.phase, .finished)
+        XCTAssertEqual(session.completedCount, 16)
     }
 }
