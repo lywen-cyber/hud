@@ -1,4 +1,284 @@
+import AVFoundation
+import Combine
 import SwiftUI
+
+/// The session's progress and timers are independent of SwiftUI. Completed sets
+/// are reconstructed from the same DailyCheck counts used by the board.
+struct TrainingSession {
+    struct Exercise {
+        let name: String
+        let sets: Int
+        let repetitions: Int
+    }
+
+    static let exercises = [
+        Exercise(name: "深蹲", sets: 5, repetitions: 100),
+        Exercise(name: "推肩", sets: 5, repetitions: 100),
+        Exercise(name: "俯卧撑", sets: 5, repetitions: 50),
+        Exercise(name: "单臂划船", sets: 5, repetitions: 50),
+        Exercise(name: "空击", sets: 1, repetitions: 0)
+    ]
+    static let restSeconds = 60
+    static let boxingSeconds = 300
+
+    enum Phase { case active, resting, finished }
+    private(set) var counts: [String: Int]
+    private(set) var phase: Phase = .active
+    private(set) var exerciseIndex = 0
+    private(set) var repetitionsLeft = 0
+    private(set) var restUntil: Date?
+    private(set) var boxingUntil: Date?
+    private(set) var boxingSecondsLeft = boxingSeconds
+
+    init(counts: [String: Int] = [:]) {
+        self.counts = counts
+        findNextSet()
+    }
+
+    var exercise: Exercise? {
+        guard phase != .finished else { return nil }
+        return Self.exercises[exerciseIndex]
+    }
+    var setNumber: Int {
+        guard let exercise else { return 0 }
+        return min(max(counts[exercise.name] ?? 0, 0), exercise.sets) + 1
+    }
+    var completedCount: Int {
+        Self.exercises.reduce(0) { $0 + min(max(counts[$1.name] ?? 0, 0), $1.sets) }
+    }
+    var isBoxingRunning: Bool { boxingUntil != nil }
+
+    private mutating func findNextSet() {
+        for (index, item) in Self.exercises.enumerated() {
+            if (counts[item.name] ?? 0) < item.sets {
+                exerciseIndex = index
+                repetitionsLeft = item.repetitions
+                return
+            }
+        }
+        phase = .finished
+        exerciseIndex = Self.exercises.count
+        repetitionsLeft = 0
+    }
+
+    /// Returns true when this tap completes the set.
+    mutating func tapRepetition() -> Bool {
+        guard phase == .active, let exercise, exercise.repetitions > 0,
+              repetitionsLeft > 0 else { return false }
+        repetitionsLeft -= 1
+        return repetitionsLeft == 0
+    }
+
+    mutating func finishSet(at now: Date) {
+        guard phase == .active, let exercise else { return }
+        counts[exercise.name] = min((counts[exercise.name] ?? 0) + 1, exercise.sets)
+        boxingUntil = nil
+        boxingSecondsLeft = Self.boxingSeconds
+        findNextSet()
+        if phase != .finished {
+            phase = .resting
+            restUntil = now.addingTimeInterval(TimeInterval(Self.restSeconds))
+        }
+    }
+
+    mutating func skipRest() {
+        guard phase == .resting else { return }
+        restUntil = nil
+        phase = .active
+    }
+
+    /// Returns true when the rest period ended.
+    mutating func updateRest(at now: Date) -> Bool {
+        guard phase == .resting, let restUntil, now >= restUntil else { return false }
+        skipRest()
+        return true
+    }
+
+    func restSecondsLeft(at now: Date) -> Int {
+        guard let restUntil else { return 0 }
+        return max(0, Int(ceil(restUntil.timeIntervalSince(now))))
+    }
+
+    mutating func toggleBoxing(at now: Date) {
+        guard phase == .active, exercise?.name == "空击" else { return }
+        if let boxingUntil {
+            boxingSecondsLeft = max(0, Int(ceil(boxingUntil.timeIntervalSince(now))))
+            self.boxingUntil = nil
+        } else {
+            boxingUntil = now.addingTimeInterval(TimeInterval(boxingSecondsLeft))
+        }
+    }
+
+    /// Returns true when the five-minute timer reaches zero.
+    mutating func updateBoxing(at now: Date) -> Bool {
+        guard phase == .active, let boxingUntil else { return false }
+        boxingSecondsLeft = max(0, Int(ceil(boxingUntil.timeIntervalSince(now))))
+        if boxingSecondsLeft == 0 {
+            self.boxingUntil = nil
+            return true
+        }
+        return false
+    }
+
+    /// Reuses the board's day key, cap, and plan behavior for each set.
+    @MainActor
+    static func recordSet(_ name: String, at date: Date, in data: inout HUDData) {
+        guard let exercise = exercises.first(where: { $0.name == name }) else { return }
+        let key = HUDStore.dayKey(date)
+        var check = data.days[key] ?? DailyCheck()
+        var counts = check.exerciseCounts ?? [:]
+        counts[name] = min((counts[name] ?? 0) + 1, exercise.sets)
+        check.exerciseCounts = counts
+        if check.plan == .unset { check.plan = .training }
+        data.days[key] = check
+    }
+}
+
+private struct TrainingSessionView: View {
+    @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var session: TrainingSession?
+    @State private var now = Date()
+    @State private var speaker = AVSpeechSynthesizer()
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 24) {
+                Text("离午夜截止还剩 \(midnightText)")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if let session {
+                    if session.phase == .finished {
+                        Text("今日训练已记上").font(.title.bold())
+                        ForEach(TrainingSession.exercises, id: \.name) { exercise in
+                            Text("\(exercise.name)  \(min(session.counts[exercise.name] ?? 0, exercise.sets))/\(exercise.sets)")
+                        }
+                    } else if session.phase == .resting {
+                        Text("休息").font(.largeTitle.bold())
+                        Text("\(session.restSecondsLeft(at: now)) 秒")
+                            .font(.system(size: 72, weight: .bold, design: .rounded).monospacedDigit())
+                        if let exercise = session.exercise {
+                            Text("接下来：\(exercise.name) · 第 \(session.setNumber) 组")
+                        }
+                        Button("跳过休息") { skipRest() }
+                            .buttonStyle(.borderedProminent)
+                    } else if let exercise = session.exercise {
+                        Text(exercise.name).font(.largeTitle.bold())
+                        if exercise.name == "空击" {
+                            Text("5 分钟 · 今日最后一项")
+                            Text(String(format: "%d:%02d", session.boxingSecondsLeft / 60, session.boxingSecondsLeft % 60))
+                                .font(.system(size: 72, weight: .bold, design: .rounded).monospacedDigit())
+                            Button(session.isBoxingRunning ? "暂停" : "开始") { toggleBoxing() }
+                                .buttonStyle(.borderedProminent)
+                        } else {
+                            Text("第 \(session.setNumber) 组 / 共 \(exercise.sets) 组")
+                            Button { tapRepetition() } label: {
+                                VStack(spacing: 10) {
+                                    Text("本组还剩")
+                                    Text("\(session.repetitionsLeft)")
+                                        .font(.system(size: 76, weight: .bold, design: .rounded).monospacedDigit())
+                                    Text("点一下，完成 1 个")
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 220)
+                                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 24))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(exercise.name)第\(session.setNumber)组，还剩\(session.repetitionsLeft)个，点按完成一个")
+                            Button("完成这组") { completeSet() }
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity)
+            .navigationTitle("训练带练")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } } }
+            .onAppear { startSession() }
+            .onDisappear { speaker.stopSpeaking(at: .immediate) }
+            .onReceive(timer) { date in tick(at: date) }
+        }
+    }
+
+    private var midnightText: String {
+        let calendar = Calendar.current
+        let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
+        let minutes = max(0, Int(ceil(next.timeIntervalSince(now) / 60)))
+        return String(format: "%02d:%02d", minutes / 60, minutes % 60)
+    }
+
+    private func speak(_ words: String) {
+        let utterance = AVSpeechUtterance(string: words)
+        utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+        speaker.speak(utterance)
+    }
+
+    private func announceCurrent(_ session: TrainingSession) {
+        guard let exercise = session.exercise else { return }
+        let group = exercise.name == "空击" ? "五分钟" : "第\(session.setNumber)组"
+        speak("\(exercise.name)，\(group)")
+    }
+
+    private func startSession() {
+        let date = Date()
+        now = date
+        let counts = store.data.days[HUDStore.dayKey(date)]?.exerciseCounts ?? [:]
+        let fresh = TrainingSession(counts: counts)
+        session = fresh
+        if fresh.phase == .active { announceCurrent(fresh) }
+    }
+
+    private func tapRepetition() {
+        guard var current = session else { return }
+        let finished = current.tapRepetition()
+        session = current
+        if finished { completeSet() }
+    }
+
+    private func completeSet() {
+        guard var current = session, current.phase == .active,
+              let exercise = current.exercise else { return }
+        let group = current.setNumber
+        let date = Date()
+        guard store.update({ TrainingSession.recordSet(exercise.name, at: date, in: &$0) }) else { return }
+        current.finishSet(at: date)
+        session = current
+        if current.phase == .finished {
+            speak("全部完成，今日训练已记上")
+        } else {
+            speak("\(exercise.name)第\(group)组完成，休息六十秒")
+        }
+    }
+
+    private func skipRest() {
+        guard var current = session else { return }
+        current.skipRest()
+        session = current
+        announceCurrent(current)
+    }
+
+    private func toggleBoxing() {
+        guard var current = session else { return }
+        current.toggleBoxing(at: Date())
+        session = current
+    }
+
+    private func tick(at date: Date) {
+        now = date
+        guard var current = session else { return }
+        if current.updateRest(at: date) {
+            session = current
+            announceCurrent(current)
+        } else if current.updateBoxing(at: date) {
+            session = current
+            completeSet()
+        } else {
+            session = current
+        }
+    }
+}
 
 // MARK: - Restored HUD Lite board
 // Content restored from main (HUD Lite v1): wallet strip, day progress,
@@ -160,6 +440,7 @@ struct HUDBoardSection: View {
     @Environment(\.colorScheme) private var scheme
     @State private var editingBook: CognitionBook?
     @State private var deletingBook: CognitionBook?
+    @State private var showingTrainingSession = false
 
     var body: some View {
         Group {
@@ -169,6 +450,10 @@ struct HUDBoardSection: View {
         }
         .sheet(item: $editingBook) { book in
             NavigationStack { CognitionEditor(book: book) }
+        }
+        .sheet(isPresented: $showingTrainingSession) {
+            TrainingSessionView()
+                .environmentObject(store)
         }
         .confirmationDialog("删除这本书？", isPresented: Binding(
             get: { deletingBook != nil },
@@ -247,6 +532,17 @@ struct HUDBoardSection: View {
                 Text("舌顶上颚、气沉丹田、背部撑住")
                     .font(.caption)
                     .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
+
+                Button { showingTrainingSession = true } label: {
+                    HStack {
+                        Label(done == 21 ? "查看今日训练" : "开始训练", systemImage: "figure.strengthtraining.traditional")
+                        Spacer()
+                        Text("今日 \(done)/21").monospacedDigit()
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityHint("今日已完成 \(done) 组，共 21 组")
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     ForEach(exercises, id: \.name) { ex in

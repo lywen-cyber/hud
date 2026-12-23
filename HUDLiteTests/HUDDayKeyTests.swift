@@ -73,3 +73,73 @@ final class DayKeyTests: XCTestCase {
         XCTAssertEqual(HUDStore.dayKey(date(21, 6), endHour: 6, calendar: calendar), "2026-12-21")
     }
 }
+
+@MainActor
+final class TrainingSessionTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_700_000_000)
+
+    func testSetAndExerciseProgression() {
+        var session = TrainingSession()
+        XCTAssertEqual(session.exercise?.name, "深蹲")
+        XCTAssertEqual(session.setNumber, 1)
+        session.finishSet(at: start)
+        XCTAssertEqual(session.phase, .resting)
+        session.skipRest()
+        XCTAssertEqual(session.exercise?.name, "深蹲")
+        XCTAssertEqual(session.setNumber, 2)
+        for _ in 1..<5 {
+            session.finishSet(at: start)
+            if session.phase == .resting { session.skipRest() }
+        }
+        XCTAssertEqual(session.exercise?.name, "推肩")
+        XCTAssertEqual(session.setNumber, 1)
+        for _ in 5..<21 {
+            session.finishSet(at: start)
+            if session.phase == .resting { session.skipRest() }
+        }
+        XCTAssertEqual(session.phase, .finished)
+        XCTAssertEqual(session.completedCount, 21)
+    }
+
+    func testRecordsAllSetsInExistingDailyCheck() {
+        var data = HUDData()
+        var session = TrainingSession()
+        for _ in 0..<21 {
+            let name = session.exercise!.name
+            TrainingSession.recordSet(name, at: start, in: &data)
+            session.finishSet(at: start)
+            if session.phase == .resting { session.skipRest() }
+        }
+        let check = data.days[HUDStore.dayKey(start)]
+        XCTAssertEqual(check?.plan, .training)
+        for exercise in TrainingSession.exercises {
+            XCTAssertEqual(check?.exerciseCounts?[exercise.name], exercise.sets)
+        }
+    }
+
+    func testOneAMSessionWriteUsesPreviousDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let oneAM = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 1))!
+        var data = HUDData()
+        TrainingSession.recordSet("深蹲", at: oneAM, in: &data)
+        XCTAssertEqual(HUDStore.dayKey(oneAM), "2026-12-20")
+        XCTAssertEqual(data.days["2026-12-20"]?.exerciseCounts?["深蹲"], 1)
+    }
+
+    func testRestDefaultsToSixtySecondsAndCanSkip() {
+        var session = TrainingSession()
+        session.finishSet(at: start)
+        XCTAssertEqual(session.restSecondsLeft(at: start), 60)
+        XCTAssertFalse(session.updateRest(at: start.addingTimeInterval(59)))
+        session.skipRest()
+        XCTAssertEqual(session.phase, .active)
+        XCTAssertEqual(session.setNumber, 2)
+    }
+
+    func testResumesAtFirstIncompleteSet() {
+        let session = TrainingSession(counts: ["深蹲": 5, "推肩": 2])
+        XCTAssertEqual(session.exercise?.name, "推肩")
+        XCTAssertEqual(session.setNumber, 3)
+    }
+}
