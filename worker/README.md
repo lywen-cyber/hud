@@ -12,6 +12,15 @@
 | `GET /v1/health` | Bearer `HUD_ACCESS_TOKEN` | App 测试地址和访问令牌 |
 | `POST /v1/chat` | Bearer `HUD_ACCESS_TOKEN` | 多轮对话，返回 `{"reply":"..."}` |
 | `POST /v1/organize` | Bearer `HUD_ACCESS_TOKEN` | 一句话整理任务，返回 `title` / `next` / `acceptance` / `assumption` |
+| `GET /v1/signals` | Bearer `HUD_ACCESS_TOKEN` | 读当前信号列表（过期自动过滤），返回 `{"signals":[...],"storage":"kv"}` |
+| `POST /v1/signals` | Bearer `HUD_ACCESS_TOKEN` | 写/替换整个信号列表，返回 `{"ok":true,"count":n}` |
+
+信号由 masa 写、App 只读。一条信号只有六个字段：
+`id`、`title`、`content`、`type`、`createdAt`、`expiresAt`（可为 null；
+id/createdAt 缺省自动生成，title 必填）。存 Cloudflare KV（binding
+`SIGNALS_KV`，key `signals`）：先 `npx wrangler kv namespace create SIGNALS_KV`，
+把打印的 namespace id 填进 `wrangler.jsonc` 再部署。KV 没通时自动退到
+内存存储（响应里 `storage:"memory"`），只够验证通路，isolate 重启就丢。
 
 `POST /v1/chat` 请求体：
 

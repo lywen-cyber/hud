@@ -183,6 +183,19 @@ struct ChatWorkerClient {
         return reply
     }
 
+    /// Signals written by masa to the Worker (GET /v1/signals).
+    /// The app only reads; expired signals are filtered server-side.
+    func fetchSignals() async throws -> [RemoteSignal] {
+        struct Reply: Decodable { let signals: [RemoteSignal] }
+        let (data, status) = try await send(method: "GET", path: ["v1", "signals"])
+        if status == 401 || status == 403 { throw ChatWorkerError.unauthorized }
+        guard (200..<300).contains(status), data.count < 262_144,
+              let decoded = try? JSONDecoder().decode(Reply.self, from: data) else {
+            throw ChatWorkerError.failed
+        }
+        return decoded.signals
+    }
+
     func organize(_ text: String) async throws -> RouterDraft {
         struct Body: Encodable { let text: String }
         let (data, status) = try await send(method: "POST", path: ["v1", "organize"],
