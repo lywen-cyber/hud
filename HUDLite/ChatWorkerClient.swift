@@ -196,7 +196,7 @@ struct ChatWorkerClient {
         return draft
     }
 
-    private func send(method: String, path: [String], body: Data? = nil) async throws -> (Data, Int) {
+    func send(method: String, path: [String], body: Data? = nil) async throws -> (Data, Int) {
         var url = base
         for component in path { url.appendPathComponent(component) }
         var request = URLRequest(url: url, timeoutInterval: 60)

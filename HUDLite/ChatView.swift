@@ -14,6 +14,8 @@ struct ChatView: View {
     @State private var didSendOpening = false
     @State private var error: String?
     @State private var showSettings = false
+    @State private var showVoice = false
+    @StateObject private var voice = VoiceCallController()
 
     init(openingText: String? = nil, showsCloseButton: Bool = true, persistHistory: Bool = false) {
         self.openingText = openingText
@@ -80,12 +82,6 @@ struct ChatView: View {
                     }
                     .padding(16)
                 }
-                // Keep the newest message in view without the
-                // defaultScrollAnchor(.bottom) + animated scrollTo pair,
-                // which can fight each other in a layout loop on device
-                // while the sheet is being presented. Non-animated,
-                // deferred to the next runloop turn so it never runs
-                // inside the current layout/update pass.
                 .onChange(of: messages.count) { _, _ in
                     if let last = messages.last {
                         scrollToBottom(reader, id: last.id)
@@ -109,6 +105,17 @@ struct ChatView: View {
                             .frame(minHeight: 44)
                             .background(ExpeditionStyle.panel,
                                         in: RoundedRectangle(cornerRadius: 12))
+                        Button {
+                            showVoice = true
+                        } label: {
+                            Image(systemName: "phone.fill")
+                                .font(.body.bold())
+                                .foregroundStyle(ExpeditionStyle.background)
+                                .frame(width: 44, height: 44)
+                                .background(ExpeditionStyle.mint, in: Circle())
+                        }
+                        .accessibilityIdentifier("voice-open-button")
+                        .accessibilityLabel("实时语音")
                         Button("发送") { send(text) }
                             .font(.subheadline.bold())
                             .foregroundStyle(ExpeditionStyle.background)
@@ -121,10 +128,6 @@ struct ChatView: View {
                 .background(ExpeditionStyle.background)
             }
             .background(ExpeditionStyle.background)
-            // Embedded in the 消息 tab: lift the input bar above the
-            // floating tab bar. The tab bar rides up with the keyboard,
-            // so the clearance stays while typing. Sheet chats
-            // (灵感/Muse) keep 0.
             .padding(.bottom, showsCloseButton ? 0 : tabBarClearance)
         }
         .navigationTitle("AI 对话")
@@ -141,6 +144,19 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showSettings) {
             NavigationStack { ChatWorkerSettings() }
+        }
+        .sheet(isPresented: $showVoice, onDismiss: { voice.stop() }) {
+            NavigationStack {
+                VoiceCallPanel(
+                    controller: voice,
+                    history: messages,
+                    mission: ChatMissionContext(mission: store.current),
+                    onClose: { showVoice = false }
+                )
+                .navigationTitle("实时语音")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+            .presentationDetents([.medium, .large])
         }
         .onAppear {
             if persistHistory, messages.isEmpty {
