@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.hudTabBarClearance) private var tabBarClearance
     @EnvironmentObject private var store: HUDStore
     let openingText: String?
     var showsCloseButton = true
@@ -79,14 +80,19 @@ struct ChatView: View {
                     }
                     .padding(16)
                 }
-                .defaultScrollAnchor(.bottom)
+                // Keep the newest message in view without the
+                // defaultScrollAnchor(.bottom) + animated scrollTo pair,
+                // which can fight each other in a layout loop on device
+                // while the sheet is being presented. Non-animated,
+                // deferred to the next runloop turn so it never runs
+                // inside the current layout/update pass.
                 .onChange(of: messages.count) { _, _ in
                     if let last = messages.last {
-                        withAnimation { reader.scrollTo(last.id, anchor: .bottom) }
+                        scrollToBottom(reader, id: last.id)
                     }
                 }
                 .onChange(of: isSending) { _, sending in
-                    if sending { withAnimation { reader.scrollTo("waiting", anchor: .bottom) } }
+                    if sending { scrollToBottom(reader, id: "waiting") }
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -115,6 +121,11 @@ struct ChatView: View {
                 .background(ExpeditionStyle.background)
             }
             .background(ExpeditionStyle.background)
+            // Embedded in the 消息 tab: lift the input bar above the
+            // floating tab bar. The tab bar rides up with the keyboard,
+            // so the clearance stays while typing. Sheet chats
+            // (灵感/Muse) keep 0.
+            .padding(.bottom, showsCloseButton ? 0 : tabBarClearance)
         }
         .navigationTitle("AI 对话")
         .navigationBarTitleDisplayMode(.inline)
@@ -143,6 +154,12 @@ struct ChatView: View {
             guard !didSendOpening, let openingText else { return }
             didSendOpening = true
             send(openingText)
+        }
+    }
+
+    private func scrollToBottom(_ reader: ScrollViewProxy, id: some Hashable) {
+        DispatchQueue.main.async {
+            reader.scrollTo(id, anchor: .bottom)
         }
     }
 

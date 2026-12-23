@@ -52,10 +52,17 @@ struct ContentView: View {
             // minus the safe-area inset the scroll view already has),
             // so the last card clears the bar without a dead gap.
             .safeAreaInset(edge: .bottom) {
+                // The tab bar sits flush on the physical bottom (offset 0),
+                // so reserve its measured height minus the safe-area inset
+                // the scroll view already has, plus a small gap.
                 Color.clear.frame(height: max(0, tabBarHeight
-                    + Self.tabBarBottomOffset(safeAreaBottom: proxy.safeAreaInsets.bottom)
                     - proxy.safeAreaInsets.bottom + 6))
             }
+            // Embedded chat (消息 tab) lives inside a NavigationStack and
+            // does not get the inset above; hand it the bar's footprint
+            // measured from the physical bottom so its input bar can sit
+            // above the tab bar.
+            .environment(\.hudTabBarClearance, tabBarHeight + 6)
             .onChange(of: tab) { _, _ in
                 // A hidden tab keeps its @State (and any focused field);
                 // drop the keyboard so it does not float over the new tab.
@@ -65,14 +72,9 @@ struct ContentView: View {
             }
 
             // Floating frosted-glass capsule nav (HUD Lite style).
-            // It hugs the physical bottom instead of floating a full
-            // safe-area inset plus padding above it: 18pt on
-            // home-indicator devices keeps the indicator (top edge
-            // ~13pt from the bottom) clear of the bar, 10pt elsewhere.
+            // Sits flush on the physical bottom edge (gap 0).
             floatingTabBar
                 .padding(.horizontal, 24)
-                .padding(.bottom, Self.tabBarBottomOffset(
-                    safeAreaBottom: proxy.safeAreaInsets.bottom))
                 .ignoresSafeArea(.container, edges: .bottom)
         }
         }
@@ -103,10 +105,6 @@ struct ContentView: View {
         } message: {
             Text("原 state.json 会改名备份保留，不会删除；App 将从空记录重新开始。建议先导出原文件。")
         }
-    }
-
-    private static func tabBarBottomOffset(safeAreaBottom: CGFloat) -> CGFloat {
-        safeAreaBottom > 0 ? 18 : 10
     }
 
     @ViewBuilder
@@ -178,5 +176,18 @@ private struct TabBarHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 70
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+/// Distance from the physical bottom of the screen to just above the
+/// floating tab bar. 0 outside ContentView (e.g. previews).
+private struct HUDTabBarClearanceKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    var hudTabBarClearance: CGFloat {
+        get { self[HUDTabBarClearanceKey.self] }
+        set { self[HUDTabBarClearanceKey.self] = newValue }
     }
 }

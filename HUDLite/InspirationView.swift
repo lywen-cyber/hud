@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct InspirationView: View {
     @EnvironmentObject private var store: HUDStore
@@ -81,7 +82,15 @@ struct InspirationView: View {
                                     .frame(minHeight: 44)
                             }
                             Spacer()
-                            Button("开始对话") { chattingIdea = idea }
+                            Button("开始对话") {
+                                    // Drop the keyboard first so the chat
+                                    // sheet is not presented while the
+                                    // keyboard is animating away.
+                                    UIApplication.shared.sendAction(
+                                        #selector(UIResponder.resignFirstResponder),
+                                        to: nil, from: nil, for: nil)
+                                    chattingIdea = idea
+                                }
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(ExpeditionStyle.mint)
                                 .padding(.horizontal, 8)
