@@ -125,3 +125,15 @@ struct AssistantContext: Encodable, Sendable {
         }
     }
 }
+
+
+/// A signal written by masa to the Worker and read by the app.
+/// Fields mirror the Worker's Signal shape exactly.
+struct RemoteSignal: Decodable, Identifiable, Sendable {
+    var id: String
+    var title: String
+    var content: String
+    var type: String
+    var createdAt: String
+    var expiresAt: String?
+}

@@ -7,7 +7,34 @@ export interface WorkerEnv {
   OPENROUTER_API_KEY: string;
   HUD_ACCESS_TOKEN: string;
   OPENROUTER_MODEL?: string;
+  /// Cloudflare KV binding for the signal list (key "signals").
+  /// Optional: without it the Worker falls back to in-memory storage,
+  /// which survives only while the isolate lives — bind KV for real use.
+  SIGNALS_KV?: SignalsKV;
 }
+
+export interface SignalsKV {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string): Promise<void>;
+}
+
+/// One signal written by masa, read by the app. Deliberately minimal.
+export interface Signal {
+  id: string;
+  title: string;
+  content: string;
+  type: string;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+const SIGNALS_KEY = "signals";
+const MAX_SIGNALS = 100;
+
+// Fallback when no KV binding is configured. Not durable across
+// isolate restarts; GET/POST still work so the app path can be
+// verified before KV is provisioned.
+let memorySignals: Signal[] = [];
 
 const MAX_BODY_BYTES = 65_536;
 const MAX_MESSAGES = 40;
@@ -85,6 +112,14 @@ export async function handleRequest(
       return await handleOrganize(request, env, fetchFn);
     }
 
+    if (path === "/v1/signals" && (request.method === "GET" || request.method === "POST")) {
+      const auth = await authorize(request, env);
+      if (auth) return auth;
+      return request.method === "GET"
+        ? await handleGetSignals(env)
+        : await handlePostSignals(request, env);
+    }
+
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders() });
     }
@@ -140,6 +175,78 @@ async function handleChat(
   const reply = completion.trim();
   if (!reply) return json({ error: "provider_format" }, 502);
   return json({ reply: reply.slice(0, MAX_REPLY_CHARS) });
+}
+
+async function loadSignals(env: WorkerEnv): Promise<Signal[]> {
+  if (!env.SIGNALS_KV) return memorySignals;
+  const raw = await env.SIGNALS_KV.get(SIGNALS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as Signal[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function storeSignals(env: WorkerEnv, signals: Signal[]): Promise<void> {
+  if (!env.SIGNALS_KV) {
+    memorySignals = signals;
+    return;
+  }
+  await env.SIGNALS_KV.put(SIGNALS_KEY, JSON.stringify(signals));
+}
+
+function parseSignal(value: unknown): Signal | string {
+  if (!value || typeof value !== "object") return "each signal must be an object";
+  const src = value as Record<string, unknown>;
+  const str = (key: string, max: number): string =>
+    typeof src[key] === "string" ? (src[key] as string).trim().slice(0, max) : "";
+  const title = str("title", 200);
+  if (!title) return "signal.title is required";
+  const createdAt = str("createdAt", 64) || new Date().toISOString();
+  const expiresAt = str("expiresAt", 64) || null;
+  if (Number.isNaN(Date.parse(createdAt))) return "signal.createdAt must be a date";
+  if (expiresAt !== null && Number.isNaN(Date.parse(expiresAt))) {
+    return "signal.expiresAt must be a date";
+  }
+  return {
+    id: str("id", 128) || crypto.randomUUID(),
+    title,
+    content: str("content", 2_000),
+    type: str("type", 64) || "info",
+    createdAt,
+    expiresAt,
+  };
+}
+
+async function handleGetSignals(env: WorkerEnv): Promise<Response> {
+  const now = Date.now();
+  const signals = (await loadSignals(env)).filter(
+    (signal) => !signal.expiresAt || Date.parse(signal.expiresAt) > now,
+  );
+  return json({ signals, storage: env.SIGNALS_KV ? "kv" : "memory" });
+}
+
+async function handlePostSignals(request: Request, env: WorkerEnv): Promise<Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  if (!Array.isArray(body.signals)) {
+    return json({ error: "invalid_request", message: "signals must be an array" }, 400);
+  }
+  if (body.signals.length > MAX_SIGNALS) {
+    return json({ error: "invalid_request", message: "too many signals" }, 400);
+  }
+  const signals: Signal[] = [];
+  for (const item of body.signals) {
+    const parsed = parseSignal(item);
+    if (typeof parsed === "string") {
+      return json({ error: "invalid_request", message: parsed }, 400);
+    }
+    signals.push(parsed);
+  }
+  await storeSignals(env, signals);
+  return json({ ok: true, count: signals.length, storage: env.SIGNALS_KV ? "kv" : "memory" });
 }
 
 async function handleOrganize(

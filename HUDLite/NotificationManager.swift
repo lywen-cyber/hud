@@ -35,10 +35,29 @@ enum NotificationManager {
         return calendar.date(byAdding: .day, value: 1, to: todayStart) ?? date
     }
 
+    /// Remote signals last fetched from the Worker, scheduled together
+    /// with local alerts at the next window start.
+    @MainActor private(set) static var remoteSignals: [RemoteSignal] = []
+
+    /// Pull masa's signals from the Worker and reschedule. Failures are
+    /// silent: local alerts keep working without the network.
+    @MainActor
+    static func refreshRemoteSignals(store: HUDStore) async {
+        guard ChatWorkerConfig.isConfigured,
+              let signals = try? await ChatWorkerClient.stored().fetchSignals()
+        else { return }
+        remoteSignals = signals
+        scheduleAllAlerts(store: store)
+    }
+
     @MainActor
     static func scheduleAllAlerts(store: HUDStore, on date: Date = Date()) {
-        let alerts = store.alerts(on: date)
+        var alerts = store.alerts(on: date)
             .filter { !store.data.readIDs.contains($0.id) }
+        alerts += remoteSignals.map {
+            HUDStore.Alert(id: "remote-\($0.id)", title: $0.title,
+                           detail: $0.content, missionID: UUID())
+        }
         let startHour = UserDefaults.standard.object(forKey: DayWindow.startKey) as? Int
             ?? DayWindow.defaultStart
         let fireDate = nextWindowStart(after: date, startHour: startHour)

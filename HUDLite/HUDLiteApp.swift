@@ -13,6 +13,7 @@ struct HUDLiteApp: App {
                 .onAppear {
                     NotificationManager.requestAuthorizationIfNeeded()
                     NotificationManager.scheduleAllAlerts(store: store)
+                    Task { await NotificationManager.refreshRemoteSignals(store: store) }
                 }
                 .onReceive(store.$data) { _ in
                     // Signals may have changed: re-deliver at the next
@@ -26,6 +27,7 @@ struct HUDLiteApp: App {
                     if newPhase != .active { store.flushPendingWrites() }
                     if newPhase == .active {
                         NotificationManager.scheduleAllAlerts(store: store)
+                        Task { await NotificationManager.refreshRemoteSignals(store: store) }
                     }
                 }
         }
