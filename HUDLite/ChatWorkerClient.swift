@@ -155,10 +155,11 @@ struct ChatWorkerClient {
         else { throw ChatWorkerError.failed }
     }
 
-    func chat(messages: [ChatTurn], mission: ChatMissionContext?) async throws -> String {
+    func chat(messages: [ChatTurn], context: AssistantContext?) async throws -> String {
         struct Body: Encodable {
             let messages: [Payload]
             let mission: ChatMissionContext?
+            let context: AssistantContext?
             struct Payload: Encodable {
                 let role: String
                 let content: String
@@ -167,7 +168,8 @@ struct ChatWorkerClient {
         struct Reply: Decodable { let reply: String }
         let body = Body(
             messages: messages.map { .init(role: $0.role.rawValue, content: $0.content) },
-            mission: mission
+            mission: context?.mission,
+            context: context
         )
         let (data, status) = try await send(method: "POST", path: ["v1", "chat"],
                                             body: try JSONEncoder().encode(body))

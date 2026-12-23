@@ -3,7 +3,7 @@ import SwiftUI
 struct VoiceCallPanel: View {
     @ObservedObject var controller: VoiceCallController
     let history: [ChatMessage]
-    let mission: ChatMissionContext?
+    let context: AssistantContext?
     var onClose: () -> Void
 
     var body: some View {
@@ -92,7 +92,7 @@ struct VoiceCallPanel: View {
                     .accessibilityIdentifier("voice-hangup")
                 } else {
                     Button {
-                        controller.start(history: history, mission: mission)
+                        controller.start(history: history, context: context)
                     } label: {
                         Text(controller.channel == .openrouter ? "尝试接通" : "开始通话")
                             .font(.subheadline.bold())
