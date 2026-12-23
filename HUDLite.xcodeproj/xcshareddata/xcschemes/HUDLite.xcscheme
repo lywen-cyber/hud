@@ -8,12 +8,18 @@
          <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="YES">
             <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="11EE00030000000000000003" BuildableName="HUDLiteTests.xctest" BlueprintName="HUDLiteTests" ReferencedContainer="container:HUDLite.xcodeproj"/>
          </BuildActionEntry>
+         <BuildActionEntry buildForTesting="YES" buildForRunning="NO" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="YES">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="B10000060000000000000006" BuildableName="HUDLiteUITests.xctest" BlueprintName="HUDLiteUITests" ReferencedContainer="container:HUDLite.xcodeproj"/>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
       <Testables>
          <TestableReference skipped="NO">
             <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="11EE00030000000000000003" BuildableName="HUDLiteTests.xctest" BlueprintName="HUDLiteTests" ReferencedContainer="container:HUDLite.xcodeproj"/>
+         </TestableReference>
+         <TestableReference skipped="NO">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="B10000060000000000000006" BuildableName="HUDLiteUITests.xctest" BlueprintName="HUDLiteUITests" ReferencedContainer="container:HUDLite.xcodeproj"/>
          </TestableReference>
       </Testables>
    </TestAction>

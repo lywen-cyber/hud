@@ -542,6 +542,7 @@ struct HUDBoardSection: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("start-training")
                 .accessibilityHint("今日已完成 \(done) 组，共 21 组")
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
