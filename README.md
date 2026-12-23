@@ -56,13 +56,20 @@ an unread feed item or an unread mission/crew alert.
   Ideas stay as notes on this tab; they are not turned into trial missions.
   开始对话 opens the same AI chat with that idea as the first message.
 - **消息** — a multi-turn AI chat. You type a message, the app sends the
-  conversation to the configured Cloudflare Worker, and the assistant
-  reply is shown in the transcript. If a current mission exists, its
-  title / next step / acceptance / assumption / obstacle are sent as
-  optional context. The same chat is also reachable from 灵感 and from
-  今日 → Muse. The header opens Worker connection settings, and a tray
-  button keeps 今日派遣 and 待处理信号. If the Worker URL or access token
-  is missing, the page shows a clear error and asks you to save them.
+  conversation plus an on-device context pack to the configured
+  Cloudflare Worker, and the assistant reply is shown in the transcript.
+  The pack (assembled in `ContextPack.swift`, ~2–3k tokens) carries his
+  standing rules, the current situation (date, day window, mission and
+  margin, crew counts, today's check-in, reserve runway), unhandled
+  signals, missions finished in the last 7 days with their reflections,
+  and the latest saved ideas. Voice calls send the same pack. The same
+  chat is also reachable from 灵感 and from 今日 → Muse. The header opens
+  Worker connection settings, and a tray button keeps 今日派遣 and
+  待处理信号. Unhandled signals are also delivered as local
+  notifications at the next day-window start (`NotificationManager.swift`;
+  no server involved, permission asked once). If the Worker URL or
+  access token is missing, the page shows a clear error and asks you to
+  save them.
 
 ## One input per form
 

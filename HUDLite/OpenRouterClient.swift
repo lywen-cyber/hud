@@ -33,7 +33,7 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
 }
 
 enum OpenRouterClient {
-    static func chat(messages: [ChatMessage], mission: ChatMissionContext?) async throws -> String {
+    static func chat(messages: [ChatMessage], context: AssistantContext?) async throws -> String {
         let turns = messages.compactMap { message -> ChatTurn? in
             switch message.role {
             case .user: return ChatTurn(id: message.id, role: .user, content: message.content)
@@ -41,7 +41,7 @@ enum OpenRouterClient {
             case .system: return nil
             }
         }
-        return try await ChatWorkerClient.stored().chat(messages: turns, mission: mission)
+        return try await ChatWorkerClient.stored().chat(messages: turns, context: context)
     }
 
     static func organize(_ text: String) async throws -> RouterDraft {

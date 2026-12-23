@@ -150,7 +150,7 @@ struct ChatView: View {
                 VoiceCallPanel(
                     controller: voice,
                     history: messages,
-                    mission: ChatMissionContext(mission: store.current),
+                    context: AssistantContext.build(store: store),
                     onClose: { showVoice = false }
                 )
                 .navigationTitle("实时语音")
@@ -192,10 +192,10 @@ struct ChatView: View {
         error = nil
         isSending = true
         let history = messages
-        let mission = ChatMissionContext(mission: store.current)
+        let context = AssistantContext.build(store: store)
         Task {
             do {
-                let reply = try await OpenRouterClient.chat(messages: history, mission: mission)
+                let reply = try await OpenRouterClient.chat(messages: history, context: context)
                 messages.append(ChatMessage(role: .assistant, content: reply))
             } catch {
                 self.error = error.localizedDescription

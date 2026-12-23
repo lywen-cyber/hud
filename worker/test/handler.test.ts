@@ -164,4 +164,38 @@ describe("hud-ai worker", () => {
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { error: "missing_config" });
   });
+
+  it("expands the assistant context pack into the system prompt", async () => {
+    let systemPrompt = "";
+    const fetchFn = mockFetch(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages: { role: string; content: string }[];
+      };
+      systemPrompt = body.messages[0]?.content ?? "";
+      return Response.json({ choices: [{ message: { content: "好。" } }] });
+    });
+    const response = await handleRequest(
+      request("/v1/chat", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({
+          messages: [{ role: "user", content: "今天先做什么？" }],
+          context: {
+            profile: "回复要短。",
+            now: "主线时间余量：1 天。",
+            mission: { title: "发版", next: "跑测试", status: "进行中" },
+            signals: ["时间余量不足：发版 · 余量 1 天"],
+            recent: ["已收尾：旧任务。复盘：先验证再动手"],
+            ideas: ["把简报做成一句话"],
+          },
+        }),
+      }),
+      ENV,
+      fetchFn,
+    );
+    assert.equal(response.status, 200);
+    for (const expected of ["回复要短", "余量：1 天", "目标：发版", "未处理信号", "先验证再动手", "把简报做成一句话"]) {
+      assert.ok(systemPrompt.includes(expected), `missing ${expected}`);
+    }
+  });
 });

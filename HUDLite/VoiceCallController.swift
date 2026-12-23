@@ -39,7 +39,7 @@ final class VoiceCallController: ObservableObject {
     private var playerEngine: AVAudioEngine?
     private var callActive = false
     private var history: [ChatMessage] = []
-    private var mission: ChatMissionContext?
+    private var context: AssistantContext?
     private var processingTurn = false
     private var sttSampleRate: Double = 16_000
     private var ttsSampleRate: Double = 24_000
@@ -49,10 +49,10 @@ final class VoiceCallController: ObservableObject {
         VoiceChannelPreference.selected = id
     }
 
-    func start(history: [ChatMessage], mission: ChatMissionContext?) {
+    func start(history: [ChatMessage], context: AssistantContext?) {
         guard phase == .idle || isFailed else { return }
         self.history = history
-        self.mission = mission
+        self.context = context
         liveTranscript = ""
         lastReply = ""
         sessionReadyNote = ""
@@ -226,7 +226,7 @@ final class VoiceCallController: ObservableObject {
         history.append(ChatMessage(role: .user, content: transcript))
         liveTranscript = transcript
         do {
-            let reply = try await OpenRouterClient.chat(messages: history, mission: mission)
+            let reply = try await OpenRouterClient.chat(messages: history, context: context)
             guard callActive else { return }
             history.append(ChatMessage(role: .assistant, content: reply))
             lastReply = reply
