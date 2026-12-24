@@ -8,15 +8,19 @@ export interface WorkerEnv {
   HUD_ACCESS_TOKEN: string;
   ASSEMBLYAI_API_KEY?: string;
   OPENROUTER_MODEL?: string;
-  /// Cloudflare KV binding for the signal list (key "signals").
-  /// Optional: without it the Worker falls back to in-memory storage,
-  /// which survives only while the isolate lives — bind KV for real use.
+  /// Cloudflare KV binding. Signals live under `signal:<type>:<id>`,
+  /// memory under `memory:<id>` — one key per item, so concurrent
+  /// writers on different keys can never clobber each other.
+  /// Optional: without it the Worker falls back to an in-memory
+  /// Map-backed store, which survives only while the isolate lives.
   SIGNALS_KV?: SignalsKV;
 }
 
 export interface SignalsKV {
   get(key: string): Promise<string | null>;
   put(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(opts?: { prefix?: string }): Promise<{ keys: { name: string }[] }>;
 }
 
 /// One signal written by masa, read by the app. Deliberately minimal.
@@ -29,13 +33,44 @@ export interface Signal {
   expiresAt: string | null;
 }
 
-const SIGNALS_KEY = "signals";
+/// One key per item: `signal:<type>:<id>`. No whole-array
+/// read/modify/write anywhere, so two writers on different keys
+/// can never clobber each other. The old whole-array keys
+/// ("signals", "memory") are no longer read; live KV was verified
+/// empty before this change, so there is nothing to migrate.
+const SIGNAL_PREFIX = "signal:";
 const MAX_SIGNALS = 100;
 
-// Fallback when no KV binding is configured. Not durable across
-// isolate restarts; GET/POST still work so the app path can be
-// verified before KV is provisioned.
-let memorySignals: Signal[] = [];
+// Fallback when no KV binding is configured: the same key interface
+// backed by a module-level Map. Not durable across isolate restarts;
+// GET/POST still work so the app path can be verified before KV is
+// provisioned.
+function memoryStore(): SignalsKV {
+  const store = new Map<string, string>();
+  return {
+    get: async (key) => store.get(key) ?? null,
+    put: async (key, value) => {
+      store.set(key, value);
+    },
+    delete: async (key) => {
+      store.delete(key);
+    },
+    list: async (opts) => ({
+      keys: [...store.keys()]
+        .filter((name) => !opts?.prefix || name.startsWith(opts.prefix))
+        .map((name) => ({ name })),
+    }),
+  };
+}
+
+let fallbackStore: SignalsKV | null = null;
+
+/// The key-value store to use: real KV when bound, in-memory Map
+/// fallback otherwise. Both speak the same interface.
+function store(env: WorkerEnv): SignalsKV {
+  if (env.SIGNALS_KV) return env.SIGNALS_KV;
+  return (fallbackStore ??= memoryStore());
+}
 
 /// One long-term memory entry, stored in the same KV under "memory".
 /// kind: fact （事实/决定）, lesson （事件教训）, rule （他的规矩）.
@@ -50,10 +85,9 @@ export interface MemoryEntry {
   confirmed: boolean;
 }
 
-const MEMORY_KEY = "memory";
+const MEMORY_PREFIX = "memory:";
 const MAX_MEMORY = 500;
 const MEMORY_KINDS = new Set(["fact", "lesson", "rule"]);
-let memoryEntries: MemoryEntry[] = [];
 
 const MAX_BODY_BYTES = 65_536;
 const MAX_MESSAGES = 40;
@@ -566,24 +600,32 @@ async function handleChat(
   });
 }
 
-async function loadSignals(env: WorkerEnv): Promise<Signal[]> {
-  if (!env.SIGNALS_KV) return memorySignals;
-  const raw = await env.SIGNALS_KV.get(SIGNALS_KEY);
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as Signal[]) : [];
-  } catch {
-    return [];
-  }
+function signalKey(signal: Signal): string {
+  return `${SIGNAL_PREFIX}${signal.type}:${signal.id}`;
 }
 
-async function storeSignals(env: WorkerEnv, signals: Signal[]): Promise<void> {
-  if (!env.SIGNALS_KV) {
-    memorySignals = signals;
-    return;
+async function loadSignals(env: WorkerEnv): Promise<Signal[]> {
+  const kv = store(env);
+  const listed = await kv.list({ prefix: SIGNAL_PREFIX });
+  const values = await Promise.all(listed.keys.map((k) => kv.get(k.name)));
+  const signals: Signal[] = [];
+  for (const raw of values) {
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object") signals.push(parsed as Signal);
+    } catch {
+      // Skip a corrupt entry; its key is replaced on the next write.
+    }
   }
-  await env.SIGNALS_KV.put(SIGNALS_KEY, JSON.stringify(signals));
+  signals.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  return signals.slice(-MAX_SIGNALS);
+}
+
+async function deleteSignalKeys(env: WorkerEnv, prefix: string): Promise<void> {
+  const kv = store(env);
+  const listed = await kv.list({ prefix });
+  await Promise.all(listed.keys.map((k) => kv.delete(k.name)));
 }
 
 function parseSignal(value: unknown): Signal | string {
@@ -634,28 +676,38 @@ async function handlePostSignals(request: Request, env: WorkerEnv): Promise<Resp
     }
     signals.push(parsed);
   }
-  await storeSignals(env, signals);
+  // Full replace: put the new set first, then drop keys no longer in
+  // it, so an interrupted write leaves a union, not a loss.
+  const kv = store(env);
+  await Promise.all(signals.map((s) => kv.put(signalKey(s), JSON.stringify(s))));
+  const listed = await kv.list({ prefix: SIGNAL_PREFIX });
+  const keep = new Set(signals.map((s) => signalKey(s)));
+  await Promise.all(
+    listed.keys.filter((k) => !keep.has(k.name)).map((k) => kv.delete(k.name)),
+  );
   return json({ ok: true, count: signals.length, storage: env.SIGNALS_KV ? "kv" : "memory" });
 }
 
-async function loadMemory(env: WorkerEnv): Promise<MemoryEntry[]> {
-  if (!env.SIGNALS_KV) return memoryEntries;
-  const raw = await env.SIGNALS_KV.get(MEMORY_KEY);
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as MemoryEntry[]) : [];
-  } catch {
-    return [];
-  }
+function memoryKey(id: string): string {
+  return `${MEMORY_PREFIX}${id}`;
 }
 
-async function storeMemory(env: WorkerEnv, entries: MemoryEntry[]): Promise<void> {
-  if (!env.SIGNALS_KV) {
-    memoryEntries = entries;
-    return;
+async function loadMemory(env: WorkerEnv): Promise<MemoryEntry[]> {
+  const kv = store(env);
+  const listed = await kv.list({ prefix: MEMORY_PREFIX });
+  const values = await Promise.all(listed.keys.map((k) => kv.get(k.name)));
+  const entries: MemoryEntry[] = [];
+  for (const raw of values) {
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === "object") entries.push(parsed as MemoryEntry);
+    } catch {
+      // Skip a corrupt entry.
+    }
   }
-  await env.SIGNALS_KV.put(MEMORY_KEY, JSON.stringify(entries));
+  entries.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  return entries;
 }
 
 async function handleGetMemory(env: WorkerEnv): Promise<Response> {
@@ -684,18 +736,25 @@ async function handlePostMemory(request: Request, env: WorkerEnv): Promise<Respo
     createdAt: new Date().toISOString(),
     confirmed: body.confirmed !== false,
   };
-  const entries = await loadMemory(env);
-  entries.push(entry);
-  await storeMemory(env, entries.slice(-MAX_MEMORY));
+  // One put for the new entry. Enforce the cap by dropping the oldest
+  // first; two racing appends can only overshoot the cap by one,
+  // never lose an entry.
+  const kv = store(env);
+  const existing = await loadMemory(env);
+  if (existing.length >= MAX_MEMORY) {
+    const drop = existing.slice(0, existing.length - MAX_MEMORY + 1);
+    await Promise.all(drop.map((e) => kv.delete(memoryKey(e.id))));
+  }
+  await kv.put(memoryKey(entry.id), JSON.stringify(entry));
   return json({ ok: true, entry, storage: env.SIGNALS_KV ? "kv" : "memory" });
 }
 
 async function handleDeleteMemory(env: WorkerEnv, id: string): Promise<Response> {
-  const entries = await loadMemory(env);
-  const kept = entries.filter((entry) => entry.id !== id);
-  if (kept.length === entries.length) return json({ error: "not_found" }, 404);
-  await storeMemory(env, kept);
-  return json({ ok: true, count: kept.length });
+  const kv = store(env);
+  const key = memoryKey(id);
+  if ((await kv.get(key)) === null) return json({ error: "not_found" }, 404);
+  await kv.delete(key);
+  return json({ ok: true, count: (await loadMemory(env)).length });
 }
 
 /// Merge signals from one source (mail / market / ...) into the list,
@@ -721,11 +780,13 @@ async function handleIngestSignals(request: Request, env: WorkerEnv): Promise<Re
     parsed.type = source;
     incoming.push(parsed);
   }
-  const existing = await loadSignals(env);
-  const merged = [...existing.filter((s) => s.type !== source), ...incoming]
-    .slice(-MAX_SIGNALS);
-  await storeSignals(env, merged);
-  return json({ ok: true, source, count: incoming.length, total: merged.length });
+  // Delete this source's old keys first, then put the new set: two
+  // concurrent ingests of the same source leave a union, never a loss,
+  // and other sources' keys are untouched.
+  const kv = store(env);
+  await deleteSignalKeys(env, `${SIGNAL_PREFIX}${source}:`);
+  await Promise.all(incoming.map((s) => kv.put(signalKey(s), JSON.stringify(s))));
+  return json({ ok: true, source, count: incoming.length, total: (await loadSignals(env)).length });
 }
 
 /// Scheduled market check: fetch BTC price/change from a public API
@@ -756,9 +817,8 @@ export async function runMarketSignal(
       createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 2 * 3600 * 1000).toISOString(),
     };
-    const existing = await loadSignals(env);
-    const merged = [...existing.filter((s) => s.type !== "market"), signal];
-    await storeSignals(env, merged.slice(-MAX_SIGNALS));
+    // One key, no read: nothing for a concurrent writer to clobber.
+    await store(env).put(signalKey(signal), JSON.stringify(signal));
   } catch {
     // Keep the previous market signal; next cron tick retries.
   }

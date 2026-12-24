@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { handleRequest, type FetchLike, type WorkerEnv } from "../src/handler.ts";
+import { handleRequest, runMarketSignal, type FetchLike, type WorkerEnv } from "../src/handler.ts";
 
 const TOKEN = "test-access-token-value-32chars!!";
 const ENV: WorkerEnv = {
@@ -22,6 +22,25 @@ function authHeaders(token = TOKEN): HeadersInit {
 
 function mockFetch(handler: (url: string, init?: RequestInit) => Response | Promise<Response>): FetchLike {
   return async (input, init) => handler(String(input), init);
+}
+
+/// Map-backed KV mock speaking the same get/put/delete/list interface
+/// as the real binding.
+function memoryKV(store: Map<string, string>): WorkerEnv["SIGNALS_KV"] {
+  return {
+    get: async (key: string) => store.get(key) ?? null,
+    put: async (key: string, value: string) => {
+      store.set(key, value);
+    },
+    delete: async (key: string) => {
+      store.delete(key);
+    },
+    list: async (opts?: { prefix?: string }) => ({
+      keys: [...store.keys()]
+        .filter((name) => !opts?.prefix || name.startsWith(opts.prefix))
+        .map((name) => ({ name })),
+    }),
+  };
 }
 
 describe("hud-ai worker", () => {
@@ -203,10 +222,7 @@ describe("hud-ai worker", () => {
     const store = new Map<string, string>();
     const env = {
       ...ENV,
-      SIGNALS_KV: {
-        get: async (key: string) => store.get(key) ?? null,
-        put: async (key: string, value: string) => { store.set(key, value); },
-      },
+      SIGNALS_KV: memoryKV(store),
     };
     const noFetch = mockFetch(() => { throw new Error("signals must not call OpenRouter"); });
     const post = await handleRequest(
@@ -285,10 +301,7 @@ describe("hud-ai worker", () => {
     const store = new Map<string, string>();
     const env = {
       ...ENV,
-      SIGNALS_KV: {
-        get: async (key: string) => store.get(key) ?? null,
-        put: async (key: string, value: string) => { store.set(key, value); },
-      },
+      SIGNALS_KV: memoryKV(store),
     };
     const noFetch = mockFetch(() => { throw new Error("memory must not call OpenRouter"); });
     const post = await handleRequest(
@@ -317,10 +330,7 @@ describe("hud-ai worker", () => {
     const store = new Map<string, string>();
     const env = {
       ...ENV,
-      SIGNALS_KV: {
-        get: async (key: string) => store.get(key) ?? null,
-        put: async (key: string, value: string) => { store.set(key, value); },
-      },
+      SIGNALS_KV: memoryKV(store),
     };
     const noFetch = mockFetch(() => new Response());
     await handleRequest(request("/v1/signals", {
@@ -443,3 +453,98 @@ describe("hud-ai voice", () => {
   });
 });
 
+describe("hud-ai kv race", () => {
+  /// KV mock that yields on every op, so concurrent writers interleave
+  /// deterministically. Under the old whole-array model the second
+  /// writer would clobber the first; with per-item keys every write
+  /// lands on its own key and nothing is lost.
+  function yieldingKV(store: Map<string, string>): WorkerEnv["SIGNALS_KV"] {
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    return {
+      get: async (key: string) => {
+        await tick();
+        return store.get(key) ?? null;
+      },
+      put: async (key: string, value: string) => {
+        await tick();
+        store.set(key, value);
+      },
+      delete: async (key: string) => {
+        await tick();
+        store.delete(key);
+      },
+      list: async (opts?: { prefix?: string }) => {
+        await tick();
+        return {
+          keys: [...store.keys()]
+            .filter((name) => !opts?.prefix || name.startsWith(opts.prefix))
+            .map((name) => ({ name })),
+        };
+      },
+    };
+  }
+
+  it("concurrent ingest, market write and memory appends lose nothing", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: yieldingKV(store) };
+    const noFetch = mockFetch(() => {
+      throw new Error("must not call OpenRouter");
+    });
+    const marketFetch = mockFetch(async () =>
+      Response.json({ bitcoin: { usd: 90000, usd_24h_change: 1.5 } }),
+    );
+    await Promise.all([
+      handleRequest(request("/v1/signals/ingest", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ source: "mail", signals: [{ id: "mail1", title: "新邮件" }] }),
+      }), env, noFetch),
+      handleRequest(request("/v1/signals/ingest", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ source: "calendar", signals: [{ id: "cal1", title: "日程提醒" }] }),
+      }), env, noFetch),
+      runMarketSignal(env, marketFetch),
+      handleRequest(request("/v1/memory", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ kind: "fact", content: "记忆一" }),
+      }), env, noFetch),
+      handleRequest(request("/v1/memory", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ kind: "rule", content: "记忆二" }),
+      }), env, noFetch),
+    ]);
+    const signals = await handleRequest(
+      request("/v1/signals", { headers: authHeaders() }), env, noFetch);
+    const sbody = await signals.json() as { signals: { id: string }[] };
+    assert.deepEqual(sbody.signals.map((s) => s.id).sort(), ["cal1", "mail1", "market-btc"]);
+    const memory = await handleRequest(
+      request("/v1/memory", { headers: authHeaders() }), env, noFetch);
+    const mbody = await memory.json() as { entries: { content: string }[] };
+    assert.deepEqual(mbody.entries.map((e) => e.content).sort(), ["记忆一", "记忆二"]);
+  });
+
+  it("re-ingesting a source replaces only that source's signals", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const noFetch = mockFetch(() => new Response());
+    const ingest = (signals: unknown[]) => handleRequest(request("/v1/signals/ingest", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ source: "mail", signals }),
+    }), env, noFetch);
+    await ingest([{ id: "old1", title: "旧邮件一" }, { id: "old2", title: "旧邮件二" }]);
+    await handleRequest(request("/v1/signals", {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ signals: [{ id: "m1", title: "手动信号", type: "review" }] }),
+    }), env, noFetch);
+    await ingest([{ id: "new1", title: "新邮件" }]);
+    const get = await handleRequest(
+      request("/v1/signals", { headers: authHeaders() }), env, noFetch);
+    const body = await get.json() as { signals: { id: string }[] };
+    assert.deepEqual(body.signals.map((s) => s.id).sort(), ["m1", "new1"]);
+  });
+});
