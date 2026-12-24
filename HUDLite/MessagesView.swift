@@ -24,22 +24,25 @@ struct MessagesView: View {
                 }
         }
         .sheet(isPresented: $showInbox) {
+            // Sheets triggered from inside the inbox live here, not on
+            // the root: two sheets on one view race, and the second
+            // sometimes never presents.
             NavigationStack { inboxSheet }
+                .sheet(item: $selectedSignal) { signal in
+                    NavigationStack { RemoteSignalDetailView(signal: signal) }
+                }
+                .sheet(item: $selectedFeed) { item in
+                    NavigationStack { FeedDetailView(item: item) }
+                }
+                .sheet(isPresented: $showAllSignals) {
+                    NavigationStack { AllSignalsView() }
+                }
         }
         .sheet(item: $crewMission) { mission in
             NavigationStack { CrewList(mission: mission) }
         }
         .sheet(isPresented: $showNewMission) {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
-        }
-        .sheet(item: $selectedSignal) { signal in
-            NavigationStack { RemoteSignalDetailView(signal: signal) }
-        }
-        .sheet(item: $selectedFeed) { item in
-            NavigationStack { FeedDetailView(item: item) }
-        }
-        .sheet(isPresented: $showAllSignals) {
-            NavigationStack { AllSignalsView() }
         }
         .onChange(of: router.pendingSignalID) { _, signalID in
             // Remote-signal notification tap: open the inbox on that signal.
