@@ -172,11 +172,11 @@ struct MessagesView: View {
                                 .buttonStyle(.plain)
                             }
                         }
-                        Button("查看全部信号与资讯") { showAllSignals = true }
-                            .font(.subheadline.bold())
-                            .foregroundStyle(ExpeditionStyle.mint)
-                            .frame(minHeight: 44)
                     }
+                    Button("查看全部信号与资讯") { showAllSignals = true }
+                        .font(.subheadline.bold())
+                        .foregroundStyle(ExpeditionStyle.mint)
+                        .frame(minHeight: 44)
                 }
             }
             .navigationTitle("信号")
