@@ -183,7 +183,7 @@ private struct TrainingSessionView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
-                Text("离午夜截止还剩 \(midnightText)")
+                Text("离今日截止还剩 \(windowDeadlineText)")
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
                 if let session {
@@ -266,10 +266,12 @@ private struct TrainingSessionView: View {
         }
     }
 
-    private var midnightText: String {
-        let calendar = Calendar.current
-        let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))!
-        let minutes = max(0, Int(ceil(next.timeIntervalSince(now) / 60)))
+    /// Time left until the current window day ends, from the same
+    /// day-window calculation records use (`HUDStore.dayWindowEnd`):
+    /// at 01:00 this counts down to 04:00 today, not to midnight.
+    private var windowDeadlineText: String {
+        let end = HUDStore.dayWindowEnd(for: now)
+        let minutes = max(0, Int(ceil(end.timeIntervalSince(now) / 60)))
         return String(format: "%02d:%02d", minutes / 60, minutes % 60)
     }
 

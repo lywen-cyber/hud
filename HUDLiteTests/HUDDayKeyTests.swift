@@ -289,3 +289,49 @@ final class DayWindowShapeTests: XCTestCase {
     }
 }
 
+// MARK: - Window end (P1-2): the training countdown deadline
+
+@MainActor
+final class DayWindowEndTests: XCTestCase {
+
+    private var calendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        return cal
+    }()
+
+    override func setUp() {
+        super.setUp()
+        UserDefaults.standard.removeObject(forKey: DayWindow.startKey)
+        UserDefaults.standard.removeObject(forKey: DayWindow.endKey)
+    }
+
+    private func date(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day,
+                                           hour: hour, minute: minute))!
+    }
+
+    func testDefaultWindowEndsNextDayFourAM() {
+        // P1-2: at 01:00 the deadline is 04:00 today, not midnight.
+        XCTAssertEqual(HUDStore.dayWindowEnd(for: date(21, 1), calendar: calendar),
+                       date(21, 4))
+        XCTAssertEqual(HUDStore.dayWindowEnd(for: date(21, 5), calendar: calendar),
+                       date(22, 4))
+        XCTAssertEqual(HUDStore.dayWindowEnd(for: date(21, 15), calendar: calendar),
+                       date(22, 4))
+    }
+
+    func testSameDayWindowEndsSameDay() {
+        XCTAssertEqual(HUDStore.dayWindowEnd(for: date(21, 10), startHour: 9, endHour: 17,
+                                            calendar: calendar), date(21, 17))
+        XCTAssertEqual(HUDStore.dayWindowEnd(for: date(21, 18), startHour: 9, endHour: 17,
+                                            calendar: calendar), date(22, 17))
+    }
+
+    func testOvernightWindowEndsNextDay() {
+        XCTAssertEqual(HUDStore.dayWindowEnd(for: date(21, 23), startHour: 20, endHour: 6,
+                                            calendar: calendar), date(22, 6))
+        XCTAssertEqual(HUDStore.dayWindowEnd(for: date(21, 1), startHour: 20, endHour: 6,
+                                            calendar: calendar), date(21, 6))
+    }
+}

@@ -675,6 +675,30 @@ final class HUDStore: ObservableObject {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
+    /// The moment the window day `date` belongs to ends (default: the
+    /// next day at 04:00; a same-day window ends that same day). The
+    /// training countdown and any "time left today" text use this, so
+    /// the displayed deadline always agrees with the day key records
+    /// land under — at 01:00 the deadline is 04:00 today, not midnight.
+    static func dayWindowEnd(for date: Date, startHour: Int? = nil, endHour: Int? = nil,
+                             calendar: Calendar = .current) -> Date {
+        let start = startHour
+            ?? (UserDefaults.standard.object(forKey: DayWindow.startKey) as? Int
+                ?? DayWindow.defaultStart)
+        let end = endHour
+            ?? (UserDefaults.standard.object(forKey: DayWindow.endKey) as? Int
+                ?? DayWindow.defaultEnd)
+        let day = dayDate(date, startHour: start, endHour: end, calendar: calendar)
+        // Same-day window ends on its own day; an overnight window
+        // ends the next day (end == start is a full 24h window, so
+        // its end is the next day's start hour).
+        let endDay = end > start
+            ? day
+            : (calendar.date(byAdding: .day, value: 1, to: day) ?? day)
+        return calendar.date(bySettingHour: end, minute: 0, second: 0, of: endDay)
+            ?? endDay
+    }
+
     struct Alert: Identifiable {
         var id: String
         var title: String
