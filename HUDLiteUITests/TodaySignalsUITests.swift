@@ -88,6 +88,8 @@ final class TodaySignalsUITests: XCTestCase {
         let viewAll = app.buttons["查看全部信号与资讯"]
         XCTAssertTrue(viewAll.waitForExistence(timeout: 10),
                       "View-all entry is missing from the inbox")
+        for _ in 0..<10 where !viewAll.isHittable { app.swipeUp() }
+        XCTAssertTrue(viewAll.isHittable, "View-all entry is not reachable")
         viewAll.tap()
         XCTAssertTrue(app.navigationBars["全部信号与资讯"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["暂无资讯"].waitForExistence(timeout: 10),
