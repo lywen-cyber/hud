@@ -377,16 +377,17 @@ struct StarterQuestView: View {
                                  "今天能做的一步", "试探上限与停手条件"]
 
     var body: some View {
-        Form {
-            Section("一次写完") {
-                Text("注意项：我的目标、今年 / 本月 / 本周、截止日与时间余量、不碰的红线、今天能做的一步、试探上限与停手条件。想到多少写多少，分行或一段都可以，第一行会作为主线标题。")
-                    .font(.footnote).foregroundStyle(.secondary)
-                TextEditor(text: $text)
-                    .frame(minHeight: 180)
-                    .accessibilityLabel("新手任务，一次写完")
-                    .accessibilityHint("注意写清目标、本周、红线和今天能做的一步")
-            }
-            Section {
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("一次写完")
+                ExpeditionFormCardDescription("注意项：我的目标、今年 / 本月 / 本周、截止日与时间余量、不碰的红线、今天能做的一步、试探上限与停手条件。想到多少写多少，分行或一段都可以，第一行会作为主线标题。")
+                ExpeditionField("新手任务") {
+                    TextEditor(text: $text)
+                        .frame(minHeight: 180)
+                        .expeditionInput()
+                        .accessibilityLabel("新手任务，一次写完")
+                        .accessibilityHint("注意写清目标、本周、红线和今天能做的一步")
+                }
                 Button(store.current == nil ? "保存并设为主线" : "保存规划") {
                     let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if store.current == nil {
@@ -403,10 +404,11 @@ struct StarterQuestView: View {
                     }
                     complete = true
                     dismiss()
-                }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .expeditionPrimaryButton()
             }
         }
-        .expeditionForm()
         .navigationTitle("新手任务")
         .toolbar { Button("完成") { dismiss() } }
         .onAppear {

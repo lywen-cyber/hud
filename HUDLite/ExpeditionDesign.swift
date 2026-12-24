@@ -162,51 +162,55 @@ struct AppearanceView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Form {
-            Section("界面主题") {
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("界面主题")
                 // Option rows instead of a segmented picker: three
                 // segments truncate at accessibility text sizes,
                 // full-width rows never do.
-                ForEach(AppTheme.allCases, id: \.self) { option in
-                    Button { theme = option } label: {
-                        HStack {
-                            Text(option.title)
-                                .foregroundStyle(ExpeditionStyle.ink)
-                            Spacer()
-                            if theme == option {
-                                Image(systemName: "checkmark")
-                                    .font(.body.bold())
-                                    .foregroundStyle(ExpeditionStyle.mint)
+                ExpeditionRowGroup {
+                    ForEach(AppTheme.allCases, id: \.self) { option in
+                        Button { theme = option } label: {
+                            ExpeditionRow {
+                                ExpeditionRowContent {
+                                    ExpeditionRowTitle(option.title)
+                                }
+                                ExpeditionRowActions {
+                                    if theme == option {
+                                        Image(systemName: "checkmark")
+                                            .font(.body.bold())
+                                            .foregroundStyle(ExpeditionStyle.mint)
+                                    }
+                                }
                             }
                         }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(theme == option ? [.isSelected] : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(theme == option ? [.isSelected] : [])
                 }
-                Text("选择后立即应用，并保存在这台设备上。")
-                    .font(.footnote).foregroundStyle(.secondary)
+                ExpeditionFormCardDescription("选择后立即应用，并保存在这台设备上。")
             }
-            Section("今日窗口") {
-                Stepper("开始 \(String(format: "%02d:00", dayStart))", value: $dayStart, in: 0...23)
-                Stepper("结束 \(String(format: "%02d:00", dayEnd))", value: $dayEnd, in: 0...23)
-                Text("今日页的进度条按这个窗口计算；结束早于开始时按次日算（默认 12:00 到次日 04:00）。窗口开始前显示「窗口未开始」。")
-                    .font(.footnote).foregroundStyle(.secondary)
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("今日窗口")
+                ExpeditionField("开始") {
+                    Stepper(String(format: "%02d:00", dayStart), value: $dayStart, in: 0...23)
+                }
+                ExpeditionField("结束") {
+                    Stepper(String(format: "%02d:00", dayEnd), value: $dayEnd, in: 0...23)
+                }
+                ExpeditionFormCardDescription("今日页的进度条按这个窗口计算；结束早于开始时按次日算（默认 12:00 到次日 04:00）。窗口开始前显示「窗口未开始」。")
             }
-            Section("预览") {
-                HStack(spacing: 12) {
-                    Image(systemName: "flag.fill").foregroundStyle(ExpeditionStyle.gold)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("今日主线").font(.headline).foregroundStyle(ExpeditionStyle.ink)
-                        Text("任务与角色状态").font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                    }
-                    Spacer()
-                    Circle().fill(ExpeditionStyle.mint).frame(width: 18, height: 18)
-                }.padding(16).expeditionPanel()
-            }
+            ExpeditionFormCardTitle("预览")
+            HStack(spacing: 12) {
+                Image(systemName: "flag.fill").foregroundStyle(ExpeditionStyle.gold)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("今日主线").font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                    Text("任务与角色状态").font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                }
+                Spacer()
+                Circle().fill(ExpeditionStyle.mint).frame(width: 18, height: 18)
+            }.padding(16).expeditionPanel()
         }
-        .expeditionForm()
         .preferredColorScheme(theme.scheme)
         .navigationTitle("外观")
         .navigationBarTitleDisplayMode(.inline)
