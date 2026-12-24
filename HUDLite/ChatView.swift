@@ -599,7 +599,7 @@ private struct AssistantMemoryView: View {
                     ForEach(items) { item in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(item.content)
-                            Text("\(item.source.rawValue) · \(item.date.formatted(date: .abbreviated, time: .omitted)) · \(item.confirmed ? "已确认" : "待确认")")
+                            Text("\(item.source.rawValue) · \(item.date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: "zh_CN")))) · \(item.confirmed ? "已确认" : "待确认")")
                                 .font(.caption).foregroundStyle(.secondary)
                             HStack {
                                 if !item.confirmed {
@@ -628,7 +628,7 @@ private struct AssistantMemoryView: View {
                 ForEach(memories.value.actions) { action in
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(action.kind)：\(action.summary)")
-                        Text(action.date.formatted(date: .abbreviated, time: .shortened))
+                        Text(action.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: "zh_CN"))))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

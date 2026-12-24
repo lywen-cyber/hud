@@ -643,7 +643,7 @@ private struct CheckEditor: View {
                 ForEach(0..<7) { offset in
                     if let date = Calendar.current.date(byAdding: .day, value: -offset, to: HUDStore.dayDate(day)) {
                         let previous = store.data.days[HUDStore.dayKey(date)]
-                        LabeledContent(date.formatted(.dateTime.month().day()),
+                        LabeledContent(date.formatted(.dateTime.month().day().locale(Locale(identifier: "zh_CN"))),
                                        value: previous?.plan.rawValue ?? "未记录")
                     }
                 }

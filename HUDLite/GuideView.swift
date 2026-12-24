@@ -272,6 +272,10 @@ private struct GuideChapterView: View {
     let chapter: GuideChapter
     let design: ChapterDesign
     let index: Int
+    // Same clearance the main tabs use (ContentView hands it down): the
+    // floating tab bar sits over this pushed page too, so the last lines
+    // and the "下一章" card need the same bottom room or the bar covers them.
+    @Environment(\.hudTabBarClearance) private var tabBarClearance
     @AppStorage("guide.readChapters") private var readRaw = ""
     @AppStorage("guide.lastChapter") private var lastChapter = -1
 
@@ -319,7 +323,7 @@ private struct GuideChapterView: View {
                     Text("已是最后一章。回到指南页可以搜索或重读任意章节。")
                         .font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
                 }
-            }.padding(20)
+            }.padding(20).padding(.bottom, tabBarClearance)
         }
         .background(ExpeditionStyle.background)
         .navigationTitle(design.name)

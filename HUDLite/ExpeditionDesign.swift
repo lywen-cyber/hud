@@ -21,6 +21,9 @@ enum ExpeditionStyle {
     static let ink = adaptive("182C38", "EAF2F4")
     static let muted = adaptive("526878", "95AABB")
     static let mint = adaptive("08785F", "69E6BC")
+    /// Text on a mint fill: white on the dark mint (light mode), dark ink
+    /// on the pale mint (dark mode).
+    static let onMint = adaptive("FFFFFF", "182C38")
     static let gold = adaptive("88570C", "F3C878")
     static let sceneTop = adaptive("E0F3F1", "183A45")
     static let sceneBottom = adaptive("CBE3EE", "101D2C")
@@ -208,5 +211,236 @@ struct AppearanceView: View {
         .navigationTitle("外观")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("完成") { dismiss() } }
+    }
+}
+
+// MARK: - Shared form shell (ExpeditionForm)
+//
+// Structure borrowed from swiftui-flx (Card + Form Field + Item —
+// shadcn/ui for SwiftUI, copy-paste, no dependency), re-skinned with
+// Expedition tokens (mint primary, paper background, white cards, dark
+// ink). One definition; every secondary/tertiary form page uses these
+// pieces instead of native Form/List, so no page hand-styles its rows.
+//
+// Spacing rhythm (flx, adapted): field internals 8, label-to-control 4,
+// card padding and internal gaps 16, row gap 12, group stacking 4,
+// page padding 20 (matches the primary pages). Card radius 20 matches
+// expeditionPanel; rows and inputs use 12. No validation or focus logic
+// lives here — errors are caller-computed, like flx.
+
+/// Page wrapper: ScrollView + spaced stack + page padding + background.
+/// Replaces `Form` at the top level of a secondary/tertiary page.
+/// The caller sets navigationTitle / toolbar as usual.
+struct ExpeditionFormPage<Content: View>: View {
+    let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) { content }
+                .padding(20)
+        }
+        .background(ExpeditionStyle.background)
+    }
+}
+
+/// Card container (flx Card): one white panel holding a section of fields.
+/// Header / content / footer are plain views inside; use
+/// ExpeditionFormCardTitle / ExpeditionFormCardDescription for the header.
+struct ExpeditionFormCard<Content: View>: View {
+    let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) { content }
+            .padding(16)
+            .expeditionPanel()
+    }
+}
+
+/// Card title: semibold, ink. Card description: subheadline, muted.
+struct ExpeditionFormCardTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.title3.weight(.semibold)).foregroundStyle(ExpeditionStyle.ink)
+    }
+}
+
+struct ExpeditionFormCardDescription: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
+    }
+}
+
+/// One labelled field (flx FormField + FieldLabel): label over the control,
+/// optional description and caller-computed error underneath. Pure spacing
+/// wrapper — no background, no border.
+struct ExpeditionField<Content: View>: View {
+    let label: String
+    let description: String?
+    let error: String?
+    let content: Content
+    init(_ label: String, description: String? = nil, error: String? = nil,
+         @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.description = description
+        self.error = error
+        self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(label).font(.subheadline).foregroundStyle(ExpeditionStyle.ink)
+            content
+            if let description {
+                Text(description).font(.footnote).foregroundStyle(ExpeditionStyle.muted)
+            }
+            if let error {
+                Text(error).font(.footnote).foregroundStyle(.red)
+            }
+        }
+    }
+}
+
+/// Styled input (TextField / TextEditor): panel background, radius 12,
+/// 1pt line border. Apply to the control, not the field wrapper.
+struct ExpeditionInput: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(12)
+            .background(ExpeditionStyle.panel, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(ExpeditionStyle.line, lineWidth: 1))
+    }
+}
+
+extension View {
+    func expeditionInput() -> some View { modifier(ExpeditionInput()) }
+}
+
+/// Mint capsule primary button (flx Button, primary). Full-width, mint
+/// fill, on-mint text, pressed state dims to 0.7.
+struct ExpeditionPrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(ExpeditionStyle.onMint)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(ExpeditionStyle.mint, in: Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+extension View {
+    func expeditionPrimaryButton() -> some View {
+        buttonStyle(ExpeditionPrimaryButtonStyle())
+    }
+}
+
+/// One horizontal row (flx Item): media + title/description + trailing
+/// actions. Use inside ExpeditionRowGroup, or standalone.
+enum ExpeditionRowVariant {
+    /// Transparent, no border (default).
+    case regular
+    /// Transparent + 1pt line border.
+    case outline
+    /// Muted background, no border.
+    case muted
+}
+
+enum ExpeditionRowSize {
+    case regular, small
+}
+
+struct ExpeditionRow<Content: View>: View {
+    let variant: ExpeditionRowVariant
+    let size: ExpeditionRowSize
+    let content: Content
+    init(variant: ExpeditionRowVariant = .regular, size: ExpeditionRowSize = .regular,
+         @ViewBuilder content: () -> Content) {
+        self.variant = variant
+        self.size = size
+        self.content = content()
+    }
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) { content }
+            .padding(size == .regular ? 16 : 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(rowBackground, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .stroke(variant == .outline ? ExpeditionStyle.line : .clear, lineWidth: 1))
+    }
+    private var rowBackground: Color {
+        switch variant {
+        case .muted: return ExpeditionStyle.line.opacity(0.35)
+        default: return .clear
+        }
+    }
+}
+
+/// Row media: 40pt badged icon (flx ItemMedia .icon).
+struct ExpeditionRowIcon: View {
+    let systemName: String
+    init(_ systemName: String) { self.systemName = systemName }
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 18))
+            .foregroundStyle(ExpeditionStyle.muted)
+            .frame(width: 40, height: 40)
+            .background(ExpeditionStyle.line.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(ExpeditionStyle.line, lineWidth: 1))
+    }
+}
+
+/// Row content: title + description stacked, 4pt apart (flx ItemContent).
+struct ExpeditionRowContent<Content: View>: View {
+    let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Row title: callout, medium, ink, one line. Row description:
+/// subheadline, muted, up to two lines (flx ItemTitle / ItemDescription).
+struct ExpeditionRowTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.callout.weight(.medium)).foregroundStyle(ExpeditionStyle.ink).lineLimit(1)
+    }
+}
+
+struct ExpeditionRowDescription: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.subheadline).foregroundStyle(ExpeditionStyle.muted).lineLimit(2)
+    }
+}
+
+/// Row trailing actions (flx ItemActions): buttons / chevron, 8pt apart.
+struct ExpeditionRowActions<Content: View>: View {
+    let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    var body: some View {
+        HStack(spacing: 8) { content }
+    }
+}
+
+/// Stack of rows, 4pt apart (flx ItemGroup).
+struct ExpeditionRowGroup<Content: View>: View {
+    let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) { content }
+    }
+}
+
+/// 1pt hairline between rows (flx ItemSeparator).
+struct ExpeditionRowSeparator: View {
+    var body: some View {
+        Rectangle().fill(ExpeditionStyle.line).frame(height: 1)
     }
 }
