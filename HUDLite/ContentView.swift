@@ -179,6 +179,7 @@ struct ContentView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 999))
                 }
                 .accessibilityLabel(hasUnread ? "\(item.title)，有未读信号" : item.title)
+                .accessibilityIdentifier(item.title)
                 .accessibilityAddTraits(tab == item ? [.isSelected] : [])
             }
         }
