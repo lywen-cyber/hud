@@ -16,10 +16,8 @@ struct MessagesView: View {
             ChatView()
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { showInbox = true } label: {
-                            Image(systemName: inboxHasUnread ? "tray.full.fill" : "tray")
-                        }
-                        .accessibilityLabel(inboxHasUnread ? "信号，有未读" : "信号")
+                        TopBarCircleButton(systemName: inboxHasUnread ? "tray.full.fill" : "tray",
+                                           label: inboxHasUnread ? "信号，有未读" : "信号") { showInbox = true }
                     }
                 }
         }
@@ -183,7 +181,12 @@ struct MessagesView: View {
                 }
             }
             .navigationTitle("信号")
-            .toolbar { Button("关闭") { showInbox = false } }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    TopBarCircleButton(systemName: "xmark", label: "关闭") { showInbox = false }
+                }
+            }
         }
     }
 

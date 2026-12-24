@@ -179,6 +179,7 @@ private struct ServiceClient {
 
 struct BackendView: View {
     @EnvironmentObject private var store: HUDStore
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @AppStorage("service.address") private var address = ""
@@ -388,6 +389,7 @@ struct BackendView: View {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
         }
         .navigationTitle("AI 服务").navigationBarTitleDisplayMode(.inline)
+        .topBarBackButton(true, dismiss: dismiss)
         .confirmationDialog("放弃本机跟踪？", isPresented: $confirmAbandon, titleVisibility: .visible) {
             Button("放弃跟踪", role: .destructive) { abandonTracking() }
             Button("取消", role: .cancel) {}

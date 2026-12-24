@@ -348,6 +348,9 @@ enum ChatHistoryStore {
 }
 
 struct ChatWorkerSettings: View {
+    /// Pushed from MuseView (not a sheet root): round back button in
+    /// the leading slot, 完成 as a trailing capsule.
+    var showBackButton = false
     @Environment(\.dismiss) private var dismiss
     @State private var address = ChatWorkerConfig.address
     @State private var token = ""
@@ -398,7 +401,19 @@ struct ChatWorkerSettings: View {
             }
         }
         .navigationTitle("AI 连接")
-        .toolbar { Button("完成") { dismiss() } }
+        .navigationBarTitleDisplayMode(.inline)
+        .topBarBackButton(showBackButton, dismiss: dismiss)
+        .toolbar {
+            if showBackButton {
+                ToolbarItem(placement: .topBarTrailing) {
+                    TopBarCapsuleButton(title: "完成") { dismiss() }
+                }
+            } else {
+                ToolbarItem(placement: .topBarLeading) {
+                    TopBarCircleButton(systemName: "xmark", label: "完成") { dismiss() }
+                }
+            }
+        }
         .confirmationDialog("删除 Worker 连接？", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除连接", role: .destructive) {
                 if ChatWorkerCredential.save("") {

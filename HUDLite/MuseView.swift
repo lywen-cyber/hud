@@ -184,7 +184,7 @@ struct MuseView: View {
             }
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("聊天与任务整理")
-                NavigationLink { ChatWorkerSettings() } label: {
+                NavigationLink { ChatWorkerSettings(showBackButton: true) } label: {
                     ExpeditionRow {
                         ExpeditionRowIcon("link")
                         ExpeditionRowContent {
@@ -310,7 +310,11 @@ struct MuseView: View {
         }
         .navigationTitle("AI 与同步")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("关闭") { dismiss() } }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "关闭") { dismiss() }
+            }
+        }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
             do {
                 let url = try result.get()
@@ -340,10 +344,13 @@ struct MuseView: View {
                     }
                 }
                 .navigationTitle("粘贴汇报")
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("取消") { showPaste = false } }
+                    ToolbarItem(placement: .topBarLeading) {
+                        TopBarCircleButton(systemName: "xmark", label: "取消") { showPaste = false }
+                    }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("读取") {
+                        TopBarCapsuleButton(title: "读取", disabled: pastedReply.isEmpty) {
                             do {
                                 try receive(Data(pastedReply.utf8))
                                 showPaste = false
@@ -355,7 +362,7 @@ struct MuseView: View {
                                 // open so it can be fixed in place.
                                 pasteError = "无法识别这条汇报，请检查请求 ID 和 JSON 格式后重试。"
                             }
-                        }.disabled(pastedReply.isEmpty)
+                        }
                     }
                 }
             }

@@ -333,7 +333,11 @@ struct AppearanceView: View {
         .preferredColorScheme(theme.scheme)
         .navigationTitle("外观")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("完成") { dismiss() } }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "完成") { dismiss() }
+            }
+        }
     }
 }
 
@@ -464,6 +468,166 @@ extension View {
         buttonStyle(ExpeditionPrimaryButtonStyle())
     }
 }
+
+// MARK: - Top bar (warm step 6)
+//
+// One top-bar set for the whole app: a round button for back/close, a
+// centered inline title, capsules for text actions. Round buttons and
+// capsules share the same warm-white fill (panel), the same 1pt warm
+// line, and the same ink text/glyph -- never the system blue. Sizes
+// are fixed (36pt circle, 34pt capsule) so a long title cannot squeeze
+// the buttons and a long label cannot push the title out.
+
+/// Round top-bar button: back (chevron.left), close (xmark), or one
+/// icon action (new chat, inbox). 36pt circle, panel fill, 1pt line
+/// border, ink glyph. `label` is the VoiceOver / UI-test label: it
+/// keeps the word the old text button used (关闭 / 完成 / 新会话 …),
+/// so existing UI tests keep finding the button.
+struct TopBarCircleButton: View {
+    let systemName: String
+    let label: String
+    var disabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(ExpeditionStyle.ink)
+                .frame(width: 36, height: 36)
+                .background(ExpeditionStyle.panel, in: Circle())
+                .overlay(Circle().stroke(ExpeditionStyle.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Capsule top-bar button: a text action (保存 / 完成 / 记忆 …).
+/// Trailing slot only: on iOS 27 a text capsule in the leading slot
+/// is squeezed to icon width and shows only its first character
+/// (screenshot proof: 取消 -> 取, 连接 -> 连), while the same capsule
+/// trailing renders perfectly. The leading slot always takes a round
+/// button instead. 34pt tall, panel fill, 1pt line border, ink text.
+/// Disabled actions dim instead of disappearing, so the range of
+/// actions stays visible.
+struct TopBarCapsuleButton: View {
+    let title: String
+    var disabled = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(ExpeditionStyle.ink)
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+                .background(ExpeditionStyle.panel, in: Capsule())
+                .overlay(Capsule().stroke(ExpeditionStyle.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1)
+    }
+}
+
+/// Restores the system swipe-back gesture on pages whose system back
+/// button was replaced by a round button: hiding the back button
+/// disables the interactive pop gesture, so the nearest navigation
+/// controller gets a delegate that re-enables it whenever its stack is
+/// deeper than one page. The delegate is stateless (it finds the
+/// navigation controller from the gesture itself), so one shared
+/// instance serves every NavigationStack in the app and popping a page
+/// can never leave a controller with a deallocated delegate.
+private struct SwipeBackEnabler: UIViewRepresentable {
+    final class Delegate: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            var responder: UIResponder? = gestureRecognizer.view
+            while let current = responder {
+                if let nav = current as? UINavigationController {
+                    return nav.viewControllers.count > 1
+                }
+                responder = current.next
+            }
+            return false
+        }
+    }
+
+    private static let delegate = Delegate()
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        // The view is not in the hierarchy yet at creation time; arm
+        // the gesture on the next run loop, once it is.
+        DispatchQueue.main.async {
+            var responder: UIResponder? = view
+            while let current = responder {
+                if let nav = current as? UINavigationController {
+                    nav.interactivePopGestureRecognizer?.delegate = Self.delegate
+                    break
+                }
+                responder = current.next
+            }
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+/// Fallback edge swipe for pushed pages: a rightward drag that
+/// starts within 24pt of the left edge and travels over 80pt pops the
+/// page. The system interactive pop gesture is restored by
+/// SwipeBackEnabler above, but it stayed dead on the wider model
+/// (iPhone 18 Pro Max: the recorded edge drag did nothing at all),
+/// so the round back button needs a second way home. Simultaneous
+/// with the ScrollView's own gesture, so scrolling is untouched; and
+/// it cannot fire on a text drag by accident -- page content starts
+/// at 36pt from the edge (20pt page + 16pt card padding), so a drag
+/// starting inside 24pt never starts on text.
+private struct EdgeSwipeBackModifier: ViewModifier {
+    let dismiss: DismissAction
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 24, coordinateSpace: .global)
+                .onEnded { value in
+                    if value.startLocation.x < 24 && value.translation.width > 80 {
+                        dismiss()
+                    }
+                }
+        )
+    }
+}
+
+extension View {
+    /// Pushed page top bar: round back button + centered inline title.
+    /// Hides the system back button (blue chevron + previous title).
+    /// Pass `false` to leave a sheet root untouched. The swipe-back
+    /// gesture keeps working: SwipeBackEnabler restores the system one,
+    /// EdgeSwipeBackModifier below is the fallback for models where
+    /// the system gesture stays dead.
+    @ViewBuilder
+    func topBarBackButton(_ show: Bool, dismiss: DismissAction) -> some View {
+        if show {
+            background(SwipeBackEnabler())
+                .modifier(EdgeSwipeBackModifier(dismiss: dismiss))
+                .navigationBarBackButtonHidden(true)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        TopBarCircleButton(systemName: "chevron.left", label: "返回") { dismiss() }
+                    }
+                }
+        } else {
+            self
+        }
+    }
+}
+
 
 /// Stepper that matches the Expedition tokens: a line-tinted capsule
 /// with − / + buttons (the system Stepper's light-gray pill does not

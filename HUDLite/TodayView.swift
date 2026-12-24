@@ -272,12 +272,8 @@ struct TodayView: View {
                 Text("工具")
                     .font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
                 Spacer()
-                Button { sheet = .appearance } label: {
-                    Image(systemName: "circle.lefthalf.filled").frame(width: 44, height: 44)
-                }.accessibilityLabel("外观与今日窗口")
-                Button { sheet = .muse } label: {
-                    Image(systemName: "sparkles").frame(width: 44, height: 44)
-                }.accessibilityLabel("AI 与同步")
+                TopBarCircleButton(systemName: "circle.lefthalf.filled", label: "外观与今日窗口") { sheet = .appearance }
+                TopBarCircleButton(systemName: "sparkles", label: "AI 与同步") { sheet = .muse }
             }
             GroupHeader(title: "钱包", dot: ExpeditionStyle.gold, count: "2/2")
             HUDWalletStrip(sheet: $sheet, now: today)
@@ -403,6 +399,9 @@ struct TodayView: View {
 }
 
 struct MissionEditor: View {
+    /// Pushed from the mission log (not a sheet root): round back
+    /// button instead of a 取消 capsule in the leading slot.
+    var showBackButton = false
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
@@ -421,9 +420,10 @@ struct MissionEditor: View {
     /// `isNew` is explicit at call sites: guessing from an empty title
     /// would treat editing a title-less history mission as new and
     /// steal the current slot on save.
-    init(draft: Mission, isNew: Bool) {
+    init(draft: Mission, isNew: Bool, showBackButton: Bool = false) {
         _draft = State(initialValue: draft)
         self.isNew = isNew
+        self.showBackButton = showBackButton
         _text = State(initialValue: LabeledText.compose([
             ("目标", draft.title), ("下一步", draft.next),
             ("验收", draft.acceptance), ("前提", draft.assumption),
@@ -523,10 +523,20 @@ struct MissionEditor: View {
             }
         }
         .navigationTitle(isNew ? "新任务" : "编辑主线")
+        .navigationBarTitleDisplayMode(.inline)
+        .topBarBackButton(showBackButton, dismiss: dismiss)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("保存") { _ = save() }.disabled(!valid || busy)
+            if showBackButton {
+                ToolbarItem(placement: .confirmationAction) {
+                    TopBarCapsuleButton(title: "保存", disabled: !valid || busy) { _ = save() }
+                }
+            } else {
+                ToolbarItem(placement: .topBarLeading) {
+                    TopBarCircleButton(systemName: "xmark", label: "取消", disabled: busy) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    TopBarCapsuleButton(title: "保存", disabled: !valid || busy) { _ = save() }
+                }
             }
         }
         .sheet(isPresented: $settings) { NavigationStack { ChatWorkerSettings() } }
@@ -682,7 +692,7 @@ struct MissionHistory: View {
                     ExpeditionListRow {
                         ExpeditionRowIcon("flag.fill")
                         NavigationLink {
-                            MissionEditor(draft: mission, isNew: false)
+                            MissionEditor(draft: mission, isNew: false, showBackButton: true)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 ExpeditionListRowTitle(mission.title, meta: mission.status.rawValue)
@@ -706,7 +716,7 @@ struct MissionHistory: View {
                     }
                 }
                 NavigationLink {
-                    MissionEditor(draft: Mission(), isNew: true)
+                    MissionEditor(draft: Mission(), isNew: true, showBackButton: true)
                 } label: {
                     ExpeditionListRow {
                         ExpeditionRowIcon("plus")
@@ -717,7 +727,12 @@ struct MissionHistory: View {
             }
         }
         .navigationTitle("任务日志")
-        .toolbar { Button("关闭") { dismiss() } }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "关闭") { dismiss() }
+            }
+        }
     }
 
     /// Second gray description line: reflection first, then the
@@ -820,10 +835,13 @@ private struct CheckEditor: View {
             }
         }
         .navigationTitle("角色状态")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "取消") { dismiss() }
+            }
             ToolbarItem(placement: .confirmationAction) {
-                Button("保存") {
+                TopBarCapsuleButton(title: "保存") {
                     // Day at save time, not open time: an editor left
                     // open across midnight records the window day at
                     // save time (00:00-03:59 still counts as yesterday).
@@ -885,15 +903,18 @@ private struct FinanceEditor: View {
             }
         }
         .navigationTitle("保命垫")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "取消") { dismiss() }
+            }
             ToolbarItem(placement: .confirmationAction) {
-                Button("保存") {
+                TopBarCapsuleButton(title: "保存", disabled: amounts == nil) {
                     guard let amounts else { return }
                     if store.update({ $0.reserve = amounts.reserve; $0.monthlyCost = amounts.cost }) {
                         dismiss()
                     }
-                }.disabled(amounts == nil)
+                }
             }
         }
     }
@@ -940,7 +961,12 @@ struct CrewList: View {
             }
         }
         .navigationTitle("协战")
-        .toolbar { Button("关闭") { dismiss() } }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "关闭") { dismiss() }
+            }
+        }
     }
 }
 
@@ -1020,12 +1046,12 @@ private struct CrewEditor: View {
             }
         }
         .navigationTitle("协战任务")
+        .navigationBarTitleDisplayMode(.inline)
+        .topBarBackButton(true, dismiss: dismiss)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("取消") { dismiss() }
-            }
             ToolbarItem(placement: .confirmationAction) {
-                Button("保存") {
+                TopBarCapsuleButton(title: "保存", disabled: fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                           (!fields.reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && link == nil)) {
                     draft.title = fields.title
                     draft.owner = fields.owner
                     draft.reference = fields.reference
@@ -1035,8 +1061,7 @@ private struct CrewEditor: View {
                         } else { data.crew.append(draft) }
                         if draft.state != .review { data.readIDs.remove("review-\(draft.id)") }
                     }) { dismiss() }
-                }.disabled(fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                           (!fields.reference.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && link == nil))
+                }
             }
         }
     }
@@ -1055,7 +1080,11 @@ private struct TipView: View {
             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(ExpeditionStyle.background)
-        .toolbar { Button("关闭") { dismiss() } }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "关闭") { dismiss() }
+            }
+        }
         .presentationDetents([.medium, .large])
     }
 }

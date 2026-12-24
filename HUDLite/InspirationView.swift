@@ -193,19 +193,20 @@ private struct IdeaEditor: View {
             }
         }
         .navigationTitle("编辑灵感")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("取消") { dismiss() }
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "取消") { dismiss() }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("保存") {
+                TopBarCapsuleButton(title: "保存", disabled: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                     let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     if store.update({ data in
                         if let i = data.ideas.firstIndex(where: { $0.id == idea.id }) {
                             data.ideas[i].text = note
                         }
                     }) { dismiss() }
-                }.disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
         }
     }

@@ -164,19 +164,14 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("连接") { showSettings = true }
+                TopBarCircleButton(systemName: "link", label: "连接") { showSettings = true }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("记忆") { showMemory = true }
+                TopBarCapsuleButton(title: "记忆") { showMemory = true }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    confirmClear = true
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                }
-                .accessibilityLabel("新会话")
-                .disabled(messages.isEmpty)
+                TopBarCircleButton(systemName: "square.and.pencil", label: "新会话",
+                                   disabled: messages.isEmpty) { confirmClear = true }
             }
         }
         .confirmationDialog("开新会话？当前对话记录会清空。",
@@ -223,6 +218,7 @@ struct ChatView: View {
                     }
                 }
                 .navigationTitle("确认动作")
+                .navigationBarTitleDisplayMode(.inline)
             }
         }
         .onAppear {
@@ -770,7 +766,12 @@ private struct AssistantMemoryView: View {
             }
         }
         .navigationTitle("助理记忆")
-        .toolbar { Button("完成") { dismiss() } }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "完成") { dismiss() }
+            }
+        }
         .onAppear { memories.reload() }
         .confirmationDialog("删除这条记忆？", isPresented: Binding(
             get: { deletingMemory != nil }, set: { if !$0 { deletingMemory = nil } }),

@@ -270,7 +270,12 @@ private struct TrainingSessionView: View {
             .padding(24)
             .frame(maxWidth: .infinity)
             .navigationTitle("训练带练")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } } }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    TopBarCircleButton(systemName: "xmark", label: "关闭") { dismiss() }
+                }
+            }
             .onAppear { prepareSession() }
             .onDisappear { speaker.stopSpeaking(at: .immediate) }
             .onReceive(timer) { date in tick(at: date) }
@@ -901,17 +906,20 @@ struct WalletEditor: View {
             }
         }
         .navigationTitle("钱包与意志")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "取消") { dismiss() }
+            }
             ToolbarItem(placement: .confirmationAction) {
-                Button("保存") {
+                TopBarCapsuleButton(title: "保存", disabled: amounts == nil) {
                     guard let amounts else { return }
                     if store.update({ $0.gold = amounts.gold
                                       $0.diamonds = amounts.diamonds
                                       $0.willFilled = will }) {
                         dismiss()
                     }
-                }.disabled(amounts == nil)
+                }
             }
         }
     }
@@ -970,10 +978,13 @@ struct CognitionEditor: View {
             }
         }
         .navigationTitle(book == nil ? "添加书目" : "编辑书目")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "取消") { dismiss() }
+            }
             ToolbarItem(placement: .confirmationAction) {
-                Button("保存") {
+                TopBarCapsuleButton(title: "保存", disabled: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                     let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
                     let saved = store.update { data in
                         if let book, let index = data.cognition.firstIndex(where: { $0.id == book.id }) {
@@ -985,7 +996,6 @@ struct CognitionEditor: View {
                     }
                     if saved { dismiss() }
                 }
-                .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .confirmationDialog("删除这本书？", isPresented: $confirmDelete, titleVisibility: .visible) {

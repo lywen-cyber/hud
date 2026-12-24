@@ -42,7 +42,12 @@ struct RemoteSignalDetailView: View {
             }
         }
         .navigationTitle("远端信号")
-        .toolbar { Button("关闭") { dismiss() } }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "关闭") { dismiss() }
+            }
+        }
     }
 }
 
@@ -135,7 +140,12 @@ struct AllSignalsView: View {
             }
         }
         .navigationTitle("全部信号与资讯")
-        .toolbar { Button("关闭") { dismiss() } }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "关闭") { dismiss() }
+            }
+        }
         .sheet(item: $selectedSignal) { signal in
             NavigationStack { RemoteSignalDetailView(signal: signal) }
         }
@@ -191,6 +201,11 @@ struct FeedDetailView: View {
             }
         }
         .navigationTitle("资讯")
-        .toolbar { Button("关闭") { dismiss() } }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "关闭") { dismiss() }
+            }
+        }
     }
 }

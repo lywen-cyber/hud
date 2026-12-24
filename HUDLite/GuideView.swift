@@ -153,16 +153,8 @@ struct GuideView: View {
                 // Root-only close: pushed chapters replace this
                 // ScrollView, so the button never floats over them.
                 if showsCloseButton {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.headline)
-                            .foregroundStyle(ExpeditionStyle.ink)
-                            .frame(width: 44, height: 44)
-                            .background(.regularMaterial, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("关闭")
-                    .padding(12)
+                    TopBarCircleButton(systemName: "xmark", label: "关闭") { dismiss() }
+                        .padding(12)
                 }
             }
         }
@@ -297,6 +289,7 @@ private struct GuideChapterView: View {
     // floating tab bar sits over this pushed page too, so the last lines
     // and the "下一章" card need the same bottom room or the bar covers them.
     @Environment(\.hudTabBarClearance) private var tabBarClearance
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("guide.readChapters") private var readRaw = ""
     @AppStorage("guide.lastChapter") private var lastChapter = -1
 
@@ -349,6 +342,7 @@ private struct GuideChapterView: View {
         .background(ExpeditionStyle.background)
         .navigationTitle(design.name)
         .navigationBarTitleDisplayMode(.inline)
+        .topBarBackButton(true, dismiss: dismiss)
         .onAppear {
             // Opening a chapter counts it as read and makes it the
             // resume point on the guide home.
@@ -431,7 +425,12 @@ struct StarterQuestView: View {
             }
         }
         .navigationTitle("新手任务")
-        .toolbar { Button("完成") { dismiss() } }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "完成") { dismiss() }
+            }
+        }
         .onAppear {
             guard !loaded else { return }
             if !savedText.isEmpty {
