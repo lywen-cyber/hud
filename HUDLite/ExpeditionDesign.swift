@@ -25,6 +25,12 @@ enum ExpeditionStyle {
     /// on the pale mint (dark mode).
     static let onMint = adaptive("FFFFFF", "182C38")
     static let gold = adaptive("88570C", "F3C878")
+    /// Alert red (unread dot, destructive text). The single red.
+    static let danger = adaptive("B42318", "FF8A7A")
+    /// Sky blue: diamond numbers + the fitness card accent. The only
+    /// blue in the token set (pastel card gradients are gone; blue
+    /// survives only as a title-row accent).
+    static let sky = adaptive("0369A1", "8FD8FF")
     static let sceneTop = adaptive("E0F3F1", "183A45")
     static let sceneBottom = adaptive("CBE3EE", "101D2C")
     static let sceneShade = adaptive("E0F3F1", "102631")
