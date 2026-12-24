@@ -115,6 +115,56 @@ struct ChatMissionContext: Encodable, Sendable {
     }
 }
 
+/// The phone validates every proposed action before presenting it. The
+/// current Worker still returns text only; this also accepts its future
+/// `{reply, actions}` envelope without granting the model write access.
+struct AssistantAction: Codable, Identifiable, Equatable {
+    enum Kind: String, Codable {
+        case createMission, setNext, recordState, recordIdea, readSignals, setReminder
+        case rememberFact, rememberLesson, rememberRule
+    }
+    var id = UUID()
+    var kind: Kind
+    var text: String
+    var title: String?
+    var date: Date?
+
+    private enum CodingKeys: String, CodingKey { case kind, text, title, date }
+
+    init(kind: Kind, text: String, title: String? = nil, date: Date? = nil) {
+        self.kind = kind; self.text = text; self.title = title; self.date = date
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        text = try c.decode(String.self, forKey: .text)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        if let iso = try? c.decode(String.self, forKey: .date) {
+            date = ISO8601DateFormatter().date(from: iso)
+        } else {
+            date = try c.decodeIfPresent(Date.self, forKey: .date)
+        }
+    }
+
+    var isValid: Bool {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if kind == .readSignals { return true }
+        if kind == .createMission {
+            return !(title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && (title?.count ?? 0) <= 120 && clean.count <= 500
+        }
+        if clean.isEmpty || clean.count > 500 { return false }
+        if kind == .setReminder { return date != nil && date! > Date() }
+        return (title?.count ?? 0) <= 120
+    }
+}
+
+struct WorkerChatResponse {
+    var reply: String
+    var actions: [AssistantAction]
+}
+
 struct ChatWorkerClient {
     let base: URL
     let token: String
@@ -156,6 +206,10 @@ struct ChatWorkerClient {
     }
 
     func chat(messages: [ChatTurn], context: AssistantContext?) async throws -> String {
+        try await chatResult(messages: messages, context: context).reply
+    }
+
+    func chatResult(messages: [ChatTurn], context: AssistantContext?) async throws -> WorkerChatResponse {
         struct Body: Encodable {
             let messages: [Payload]
             let mission: ChatMissionContext?
@@ -180,7 +234,17 @@ struct ChatWorkerClient {
         }
         let reply = decoded.reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !reply.isEmpty else { throw ChatWorkerError.failed }
-        return reply
+        // Legacy Workers return plain text; a future Worker can return
+        // actions in the envelope. Ignore malformed/oversized proposals.
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let rawActions = object?["actions"] as? [[String: Any]] ?? []
+        let actions = rawActions.prefix(4).compactMap { raw -> AssistantAction? in
+            guard let bytes = try? JSONSerialization.data(withJSONObject: raw),
+                  let action = try? JSONDecoder().decode(AssistantAction.self, from: bytes),
+                  action.isValid else { return nil }
+            return action
+        }
+        return WorkerChatResponse(reply: reply, actions: actions)
     }
 
     /// Signals written by masa to the Worker (GET /v1/signals).

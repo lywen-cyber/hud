@@ -17,6 +17,53 @@ import UserNotifications
 ///   and denial simply leaves the in-app signal tray as the surface.
 enum NotificationManager {
     private static let prefix = "hud-alert-"
+    private static let briefingID = "hud-morning-briefing"
+
+    @MainActor
+    static func briefingLines(store: HUDStore, on date: Date) -> [String] {
+        let mission = store.current.flatMap { $0.finishedAt == nil ? $0 : nil }
+        let next = mission?.next.isEmpty == false ? mission!.next : "设定今天的主线下一步"
+        let margin = mission?.margin(on: date)
+        let due = margin.map { $0 <= 1 ? "主线余量 \($0) 天，今天要处理。" : "主线余量 \($0) 天。" }
+            ?? "当前没有临近截止日。"
+        let review = store.data.crew.filter { $0.state == .review }.count
+        let approvals = review > 0 ? "有 \(review) 项协战等你验收。" : "没有待验收协战。"
+        let check = store.data.days[HUDStore.dayKey(date)]
+        let state = check.map { check in
+            if check.energy <= 2 || check.focus <= 2 {
+                return "今天状态偏低，先做可撤回的小事。"
+            }
+            if !check.note.isEmpty { return "状态记录：\(check.note.prefix(40))" }
+            return "今天状态已记录，按计划推进。"
+        }
+            ?? "今天状态尚未记录；可以在聊天里说一句。"
+        return ["主线下一步：\(next)", due, approvals, state]
+    }
+
+    static func scheduleReminder(title: String, at date: Date,
+                                 completion: @escaping (Bool) -> Void) {
+        guard date > Date(), !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            completion(false); return
+        }
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            guard settings.authorizationStatus == .authorized
+                    || settings.authorizationStatus == .provisional else {
+                completion(false); return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "HUD 提醒"
+            content.body = title
+            content.sound = .default
+            let trigger = UNCalendarNotificationTrigger(
+                dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date),
+                repeats: false)
+            center.add(UNNotificationRequest(identifier: "hud-reminder-\(UUID().uuidString)",
+                                             content: content, trigger: trigger)) { error in
+                completion(error == nil)
+            }
+        }
+    }
 
     static func requestAuthorizationIfNeeded() {
         let center = UNUserNotificationCenter.current()
@@ -62,7 +109,18 @@ enum NotificationManager {
             ?? DayWindow.defaultStart
         let fireDate = nextWindowStart(after: date, startHour: startHour)
         let center = UNUserNotificationCenter.current()
+        let briefing = UNMutableNotificationContent()
+        briefing.title = "HUD 晨间简报"
+        briefing.body = briefingLines(store: store, on: date).joined(separator: "\n")
+        briefing.sound = .default
+        let briefingTrigger = UNCalendarNotificationTrigger(
+            dateMatching: Calendar.current.dateComponents(
+                [.year, .month, .day, .hour, .minute], from: fireDate), repeats: false)
+        center.removePendingNotificationRequests(withIdentifiers: [briefingID])
+        center.add(UNNotificationRequest(identifier: briefingID, content: briefing,
+                                         trigger: briefingTrigger))
         center.getPendingNotificationRequests { pending in
+            let center = UNUserNotificationCenter.current()
             let stale = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
             center.removePendingNotificationRequests(withIdentifiers: stale)
             for alert in alerts {
