@@ -147,10 +147,16 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertTrue(app.buttons["voice-hangup"].waitForExistence(timeout: 10), "Hangup button did not appear")
         let status = app.descendants(matching: .any)["voice-status"]
         XCTAssertTrue(status.waitForExistence(timeout: 10), "Voice status is missing")
-        let listening = NSPredicate(format: "label == '在听…'")
-        expectation(for: listening, evaluatedWith: status, handler: nil)
-        let reached = expectation(for: listening, evaluatedWith: status, handler: nil)
-        if XCTWaiter.wait(for: [reached], timeout: 30) != .completed {
+        // Poll the status label directly: expectation plus XCTWaiter
+        // trips the unwaited-expectation check, and
+        // waitForExpectations hides what the call actually did.
+        let deadline = Date().addingTimeInterval(30)
+        var reachedListening = false
+        while Date() < deadline {
+            if status.label == "在听…" { reachedListening = true; break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        if !reachedListening {
             XCTFail("Call did not reach listening; status is now: \(status.label)")
         }
         app.buttons["voice-hangup"].tap()
