@@ -353,37 +353,45 @@ struct ChatWorkerSettings: View {
     @State private var confirmDelete = false
 
     var body: some View {
-        Form {
-            Section("HUD AI Worker") {
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("HUD AI Worker")
                 Label(configured ? "已保存 Worker 连接" : "尚未保存 Worker 连接",
                       systemImage: configured ? "checkmark.circle.fill" : "link.badge.plus")
                     .foregroundStyle(configured ? .green : .secondary)
-                TextField("HTTPS Worker 地址", text: $address)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                SecureField(configured ? "输入新令牌以更换" : "Worker 访问令牌", text: $token)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .textContentType(.password)
-                Text("聊天和任务整理都发到你自己的 Cloudflare Worker。手机只保存 Worker 地址和访问令牌；OpenRouter 密钥只放在 Worker secret 里，不要填到 App。")
-                    .font(.footnote)
-                Text("访问令牌对应 Worker 的 HUD_ACCESS_TOKEN，不是 OpenRouter 密钥。令牌保存在本机钥匙串。")
-                    .font(.footnote)
-                HStack {
-                    Button("测试连接") { Task { await testConnection() } }
-                        .disabled(busy)
-                    Spacer()
-                    Button("保存连接") { save() }
-                        .disabled(busy || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                  || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ExpeditionField("Worker 地址",
+                                description: "聊天和任务整理都发到你自己的 Cloudflare Worker。手机只保存 Worker 地址和访问令牌；OpenRouter 密钥只放在 Worker secret 里，不要填到 App。") {
+                    TextField("HTTPS Worker 地址", text: $address)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                        .expeditionInput()
                 }
+                ExpeditionField("访问令牌",
+                                description: "访问令牌对应 Worker 的 HUD_ACCESS_TOKEN，不是 OpenRouter 密钥。令牌保存在本机钥匙串。") {
+                    SecureField(configured ? "输入新令牌以更换" : "Worker 访问令牌", text: $token)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textContentType(.password)
+                        .expeditionInput()
+                }
+                Button("测试连接") { Task { await testConnection() } }
+                    .expeditionPrimaryButton()
+                    .disabled(busy)
+                Button("保存连接") { save() }
+                    .expeditionPrimaryButton()
+                    .disabled(busy || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if configured {
                     Button("删除连接", role: .destructive) { confirmDelete = true }
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity)
                 }
             }
-            if !message.isEmpty { Text(message).font(.footnote) }
+            if !message.isEmpty {
+                Text(message).font(.footnote).foregroundStyle(ExpeditionStyle.muted)
+            }
         }
         .navigationTitle("AI 连接")
         .toolbar { Button("完成") { dismiss() } }
