@@ -12,7 +12,8 @@
 | `GET /v1/health` | Bearer `HUD_ACCESS_TOKEN` | App 测试地址和访问令牌 |
 | `GET /v1/voice/channels` | Bearer `HUD_ACCESS_TOKEN` | 语音通道列表 |
 | `POST /v1/voice/session` | Bearer `HUD_ACCESS_TOKEN` | 签发 AssemblyAI STT/TTS 临时令牌（voice_id aai-mengling） |
-| `POST /v1/chat` | Bearer `HUD_ACCESS_TOKEN` | 多轮对话，返回 `{"reply":"...","actions":[...]}` |
+| `POST /v1/chat` | Bearer `HUD_ACCESS_TOKEN` | 多轮对话，返回 `{"reply":"...","actions":[...]}`；`Accept: text/event-stream` 时回 SSE 流式（`{"delta":"..."}` + 末尾 `{"done":true,"reply":"...","actions":[...]}`） |
+| `POST /v1/auth/apple` | 无需令牌（登录接口） | 验 Apple identityToken（ES256 + JWKS），按 `sub` 认人，发 7 天短期凭证 `{"sessionToken":"...","expiresAt":"...","expiresIn":604800}` |
 | `POST /v1/organize` | Bearer `HUD_ACCESS_TOKEN` | 一句话整理任务，返回 `title` / `next` / `acceptance` / `assumption` |
 | `GET /v1/signals` | Bearer `HUD_ACCESS_TOKEN` | 读当前信号列表（过期自动过滤），返回 `{"signals":[...],"storage":"kv"}` |
 | `POST /v1/signals` | Bearer `HUD_ACCESS_TOKEN` | 写/替换整个信号列表，返回 `{"ok":true,"count":n}` |

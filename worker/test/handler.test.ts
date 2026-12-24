@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync, sign as nodeSign, type KeyObject } from "node:crypto";
 import { describe, it } from "node:test";
 import { handleRequest, runMarketSignal, type FetchLike, type WorkerEnv } from "../src/handler.ts";
 
@@ -603,5 +604,170 @@ describe("hud-ai kv race", () => {
       request("/v1/signals", { headers: authHeaders() }), env, noFetch);
     const body = await get.json() as { signals: { id: string }[] };
     assert.deepEqual(body.signals.map((s) => s.id).sort(), ["m1", "new1"]);
+  });
+});
+
+describe("hud-ai apple auth", () => {
+  /// Mint a real ES256 Apple identityToken signed with the given key.
+  function mintAppleToken(
+    privateKey: KeyObject,
+    claims: Record<string, unknown>,
+  ): string {
+    const header = Buffer.from(JSON.stringify({ alg: "ES256", kid: "test-kid-1", typ: "JWT" })).toString("base64url");
+    const payload = Buffer.from(JSON.stringify({
+      iss: "https://appleid.apple.com",
+      aud: "com.hudlite.app",
+      sub: "apple-user-123",
+      exp: Math.floor(Date.now() / 1000) + 600,
+      iat: Math.floor(Date.now() / 1000),
+      ...claims,
+    })).toString("base64url");
+    const signingInput = `${header}.${payload}`;
+    const sig = nodeSign(null, Buffer.from(signingInput), {
+      key: privateKey,
+      dsaEncoding: "ieee-p1363",
+    });
+    return `${signingInput}.${sig.toString("base64url")}`;
+  }
+
+  function setup() {
+    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const jwk = publicKey.export({ format: "jwk" }) as Record<string, unknown>;
+    jwk.kid = "test-kid-1";
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const fetchFn = mockFetch(async (url) => {
+      if (String(url).includes("appleid.apple.com/auth/keys")) {
+        return Response.json({ keys: [jwk] });
+      }
+      throw new Error("apple auth must only fetch Apple JWKS, got " + url);
+    });
+    return { privateKey, env, fetchFn, store };
+  }
+
+  function authApple(env: unknown, fetchFn: FetchLike, body: unknown) {
+    return handleRequest(request("/v1/auth/apple", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }), env as WorkerEnv, fetchFn);
+  }
+
+  it("verifies a real Apple token and issues a 7-day session", async () => {
+    const { privateKey, env, fetchFn, store } = setup();
+    const response = await authApple(env, fetchFn, {
+      identityToken: mintAppleToken(privateKey, {}),
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json() as {
+      sessionToken: string; expiresAt: string; expiresIn: number;
+    };
+    assert.equal(typeof body.sessionToken, "string");
+    assert.ok(body.sessionToken.length > 20);
+    assert.equal(body.expiresIn, 604800);
+    assert.ok(Date.parse(body.expiresAt) > Date.now());
+    const sessionKeys = [...store.keys()].filter((k) => k.startsWith("session:"));
+    assert.equal(sessionKeys.length, 1);
+    const stored = JSON.parse(store.get(sessionKeys[0]!)!) as { sub: string };
+    assert.equal(stored.sub, "apple-user-123");
+  });
+
+  it("rejects a missing identityToken with 400", async () => {
+    const { env, fetchFn } = setup();
+    const response = await authApple(env, fetchFn, {});
+    assert.equal(response.status, 400);
+  });
+
+  it("rejects a token signed by another key with 401", async () => {
+    const { env, fetchFn } = setup();
+    const other = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const response = await authApple(env, fetchFn, {
+      identityToken: mintAppleToken(other.privateKey, {}),
+    });
+    assert.equal(response.status, 401);
+  });
+
+  it("rejects expired, wrong-audience and wrong-issuer tokens with 401", async () => {
+    const { privateKey, env, fetchFn } = setup();
+    const cases: Record<string, unknown>[] = [
+      { exp: Math.floor(Date.now() / 1000) - 60 },
+      { aud: "com.someone.else" },
+      { iss: "https://evil.example" },
+    ];
+    for (const claims of cases) {
+      const response = await authApple(env, fetchFn, {
+        identityToken: mintAppleToken(privateKey, claims),
+      });
+      assert.equal(response.status, 401);
+    }
+  });
+});
+
+describe("hud-ai chat stream", () => {
+  function sseFetch(chunks: string[]): FetchLike {
+    return mockFetch(async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const c of chunks) controller.enqueue(encoder.encode(c));
+          controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    });
+  }
+
+  it("streams reply deltas and ends with a done event", async () => {
+    // Build the streamed chunks from the real reply JSON so no hand
+    // escaping is needed: the model streams its JSON object in two
+    // pieces, split inside the reply text.
+    const replyJson = JSON.stringify({ reply: "先做最小的一步。", actions: [] });
+    const cut = replyJson.indexOf("最小");
+    const part1 = replyJson.slice(0, cut);
+    const part2 = replyJson.slice(cut);
+    const fetchFn = sseFetch([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: part1 } }] })}\n\n`,
+      `data: ${JSON.stringify({ choices: [{ delta: { content: part2 } }] })}\n\n`,
+      "data: [DONE]\n\n",
+    ]);
+    const response = await handleRequest(
+      request("/v1/chat", {
+        method: "POST",
+        headers: { ...authHeaders(), Accept: "text/event-stream" },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: "今天先做什么？" }],
+          mission: { title: "完成原型", next: "列出接口" },
+        }),
+      }),
+      ENV,
+      fetchFn,
+    );
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("Content-Type") ?? "", /text\/event-stream/);
+    const text = await response.text();
+    assert.match(text, /"delta":"先做"/);
+    assert.match(text, /"delta":"最小的一步。"/);
+    assert.match(text, /"done":true/);
+    assert.match(text, /"reply":"先做最小的一步。"/);
+    assert.match(text, /"actions":\[\]/);
+  });
+
+  it("returns a plain JSON error when the upstream fails before streaming", async () => {
+    const fetchFn = mockFetch(async () => new Response("no credits", { status: 402 }));
+    const response = await handleRequest(
+      request("/v1/chat", {
+        method: "POST",
+        headers: { ...authHeaders(), Accept: "text/event-stream" },
+        body: JSON.stringify({ messages: [{ role: "user", content: "今天先做什么？" }] }),
+      }),
+      ENV,
+      fetchFn,
+    );
+    assert.equal(response.status, 502);
+    const body = await response.json() as { error: string };
+    assert.equal(body.error, "provider_error");
   });
 });

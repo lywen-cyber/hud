@@ -18,7 +18,7 @@ export interface WorkerEnv {
 
 export interface SignalsKV {
   get(key: string): Promise<string | null>;
-  put(key: string, value: string): Promise<void>;
+  put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
   list(opts?: { prefix?: string }): Promise<{ keys: { name: string }[] }>;
 }
@@ -189,6 +189,12 @@ if (request.method === "GET" && path === "/v1/voice/channels") {
       const auth = await authorize(request, env);
       if (auth) return auth;
       return await handleVoiceSession(request, env, fetchFn);
+    }
+
+    // Login endpoint: no HUD_ACCESS_TOKEN needed, this is how the app
+    // obtains a credential.
+    if (request.method === "POST" && path === "/v1/auth/apple") {
+      return await handleAppleAuth(request, env, fetchFn);
     }
 
     if (request.method === "POST" && path === "/v1/chat") {
@@ -519,6 +525,346 @@ async function probeOpenRouterRealtime(env: WorkerEnv, fetchFn: FetchLike): Prom
   );
 }
 
+/// Apple Sign in verification: POST /v1/auth/apple.
+/// Verifies the Apple identityToken (ES256 against Apple's JWKS),
+/// identifies the user by `sub`, and issues a 7-day session token.
+/// Session tokens are stored by their SHA-256 hash, so a KV read
+/// never yields a usable token. Login logs carry only time + sub
+/// hash — never the identityToken, the sessionToken, or email.
+/// Per-user data namespacing (memory/signals split by `sub`) and the
+/// chat-client switch to sessionToken are follow-ups, not this step.
+const APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys";
+const APPLE_ISSUER = "https://appleid.apple.com";
+const APPLE_AUDIENCE = "com.hudlite.app";
+const SESSION_PREFIX = "session:";
+const SESSION_TTL_SECONDS = 604800; // 7 days
+
+interface AppleJwk {
+  kty?: string;
+  kid?: string;
+  use?: string;
+  alg?: string;
+  crv?: string;
+  x?: string;
+  y?: string;
+}
+
+let appleJwksCache: { keys: AppleJwk[]; fetchedAt: number } | null = null;
+const APPLE_JWKS_TTL_MS = 3600_000;
+
+function base64url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function base64urlDecode(input: string): Uint8Array {
+  const normalized = input.replaceAll("-", "+").replaceAll("_", "/");
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return [...new Uint8Array(digest)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function fetchAppleJwks(fetchFn: FetchLike, force = false): Promise<AppleJwk[]> {
+  if (!force && appleJwksCache && Date.now() - appleJwksCache.fetchedAt < APPLE_JWKS_TTL_MS) {
+    return appleJwksCache.keys;
+  }
+  const response = await fetchFn(APPLE_JWKS_URL);
+  if (!response.ok) throw new Error(`apple jwks http ${response.status}`);
+  const data = (await response.json()) as { keys?: AppleJwk[] };
+  const keys = Array.isArray(data.keys) ? data.keys : [];
+  appleJwksCache = { keys, fetchedAt: Date.now() };
+  return keys;
+}
+
+/// Verify an Apple identityToken. Returns the user id (`sub`) or a
+/// short error code: malformed (400), anything else (401).
+async function verifyAppleIdentityToken(
+  identityToken: string,
+  fetchFn: FetchLike,
+): Promise<{ sub: string } | string> {
+  const parts = identityToken.split(".");
+  if (parts.length !== 3) return "malformed";
+  const headerB64 = parts[0] ?? "";
+  const payloadB64 = parts[1] ?? "";
+  const signatureB64 = parts[2] ?? "";
+  let header: { alg?: string; kid?: string };
+  let payload: { iss?: string; aud?: string; sub?: string; exp?: number };
+  try {
+    header = JSON.parse(new TextDecoder().decode(base64urlDecode(headerB64)));
+    payload = JSON.parse(new TextDecoder().decode(base64urlDecode(payloadB64)));
+  } catch {
+    return "malformed";
+  }
+  if (header.alg !== "ES256" || !header.kid) return "bad_alg";
+  if (payload.iss !== APPLE_ISSUER) return "bad_iss";
+  if (payload.aud !== APPLE_AUDIENCE) return "bad_aud";
+  if (typeof payload.exp !== "number" || payload.exp * 1000 < Date.now() - 60_000) {
+    return "expired";
+  }
+  if (typeof payload.sub !== "string" || !payload.sub) return "no_sub";
+  const signingInput = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+  const signature = base64urlDecode(signatureB64);
+  for (const force of [false, true]) {
+    const keys = await fetchAppleJwks(fetchFn, force);
+    const jwk = keys.find((k) => k.kid === header.kid);
+    if (!jwk) continue;
+    const { x, y } = jwk;
+    if (jwk.kty !== "EC" || jwk.crv !== "P-256" || !x || !y) continue;
+    let key: CryptoKey;
+    try {
+      key = await crypto.subtle.importKey(
+        "jwk",
+        { kty: "EC", crv: "P-256", x, y, ext: true },
+        { name: "ECDSA", namedCurve: "P-256" },
+        false,
+        ["verify"],
+      );
+    } catch {
+      continue;
+    }
+    const ok = await crypto.subtle.verify(
+      { name: "ECDSA", hash: "SHA-256" },
+      key,
+      signature,
+      signingInput,
+    );
+    if (ok) return { sub: payload.sub };
+    return "bad_signature";
+  }
+  return "unknown_kid";
+}
+
+async function handleAppleAuth(
+  request: Request,
+  env: WorkerEnv,
+  fetchFn: FetchLike,
+): Promise<Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  const identityToken = typeof body.identityToken === "string" ? body.identityToken.trim() : "";
+  if (!identityToken) {
+    return json({ error: "invalid_request", message: "identityToken is required" }, 400);
+  }
+  let verified: { sub: string } | string;
+  try {
+    verified = await verifyAppleIdentityToken(identityToken, fetchFn);
+  } catch (error) {
+    console.error(JSON.stringify({ event: "apple_auth", ok: false, reason: "jwks_error", error: String(error) }));
+    return json({ error: "server_error" }, 500);
+  }
+  if (verified === "malformed") {
+    return json({ error: "invalid_request", message: "identityToken is malformed" }, 400);
+  }
+  if (typeof verified === "string") {
+    return json({ error: "unauthorized", message: "Apple did not recognize this login" }, 401);
+  }
+  const tokenBytes = new Uint8Array(32);
+  crypto.getRandomValues(tokenBytes);
+  const sessionToken = base64url(tokenBytes);
+  const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);
+  const kv = store(env);
+  const key = `${SESSION_PREFIX}${await sha256Hex(sessionToken)}`;
+  await kv.put(
+    key,
+    JSON.stringify({ sub: verified.sub, expiresAt: expiresAt.toISOString() }),
+    { expirationTtl: SESSION_TTL_SECONDS },
+  );
+  console.log(JSON.stringify({
+    event: "apple_auth",
+    ok: true,
+    sub: (await sha256Hex(verified.sub)).slice(0, 12),
+  }));
+  return json({
+    sessionToken,
+    expiresAt: expiresAt.toISOString(),
+    expiresIn: SESSION_TTL_SECONDS,
+  });
+}
+
+/// Best-effort extraction of the "reply" string from a partially
+/// streamed JSON object. Returns null until the reply value starts.
+/// Handles escapes (including a split \\u escape at a chunk edge).
+function extractReplySoFar(raw: string): string | null {
+  const keyAt = raw.indexOf('"reply"');
+  if (keyAt < 0) return null;
+  const colon = raw.indexOf(":", keyAt + 7);
+  if (colon < 0) return null;
+  const open = raw.indexOf('"', colon + 1);
+  if (open < 0) return null;
+  let out = "";
+  for (let i = open + 1; i < raw.length; i++) {
+    const ch = raw[i] ?? "";
+    if (ch === "\\") {
+      const next = raw[i + 1];
+      if (next === undefined) break; // split escape, wait for more
+      if (next === "u") {
+        const hex = raw.slice(i + 2, i + 6);
+        if (hex.length < 4) break; // split \\u escape
+        out += String.fromCharCode(parseInt(hex, 16));
+        i += 5;
+      } else if (next === "n") {
+        out += "\n";
+        i++;
+      } else if (next === "t") {
+        out += "\t";
+        i++;
+      } else if (next === "r") {
+        out += "\r";
+        i++;
+      } else if (next === "b") {
+        out += "\b";
+        i++;
+      } else if (next === "f") {
+        out += "\f";
+        i++;
+      } else {
+        out += next;
+        i++;
+      }
+      continue;
+    }
+    if (ch === '"') return out; // value complete
+    out += ch;
+  }
+  return out; // partial value
+}
+
+/// SSE streaming for POST /v1/chat. The model streams its JSON reply
+/// object; deltas carry the reply text as it arrives
+/// (`data: {"delta": "..."}`), and the stream ends with
+/// `data: {"done": true, "reply": "...", "actions": [...]}` — the same
+/// shape as the non-streaming response. Upstream errors before the
+/// stream starts are returned as plain JSON errors, as today.
+async function handleChatStream(
+  request: Request,
+  env: WorkerEnv,
+  fetchFn: FetchLike,
+  payload: Record<string, unknown>,
+): Promise<Response> {
+  const apiKey = env.OPENROUTER_API_KEY?.trim() ?? "";
+  if (!apiKey) {
+    console.error(JSON.stringify({ event: "missing_secret", name: "OPENROUTER_API_KEY" }));
+    return json({ error: "missing_config" }, 503);
+  }
+  let upstream: Response;
+  try {
+    upstream = await fetchFn(OPENROUTER_URL, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + apiKey,
+        "Content-Type": "application/json",
+        "X-OpenRouter-Title": "HUD Lite",
+        "X-OpenRouter-App-Visibility": "hidden",
+      },
+      body: JSON.stringify({ ...payload, stream: true }),
+    });
+  } catch (error) {
+    console.error(JSON.stringify({ event: "provider_network", name: errorName(error) }));
+    return json({ error: "provider_network" }, 502);
+  }
+  if (!upstream.ok) {
+    console.error(JSON.stringify({ event: "provider_http", status: upstream.status }));
+    return json({ error: "provider_error", status: upstream.status }, 502);
+  }
+  const upstreamBody = upstream.body;
+  if (!upstreamBody) return json({ error: "provider_format" }, 502);
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const encoder = new TextEncoder();
+      let closed = false;
+      const send = (obj: unknown) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+        } catch {
+          closed = true;
+        }
+      };
+      let raw = "";
+      let emitted = 0;
+      try {
+        const reader = upstreamBody.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        const handleLine = (line: string) => {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) return;
+          const data = trimmed.slice(5).trim();
+          if (data === "[DONE]" || !data) return;
+          let chunk: unknown;
+          try {
+            chunk = JSON.parse(data);
+          } catch {
+            return;
+          }
+          const delta = (chunk as { choices?: { delta?: { content?: unknown } }[] })
+            ?.choices?.[0]?.delta?.content;
+          if (typeof delta !== "string" || !delta) return;
+          raw += delta;
+          const reply = extractReplySoFar(raw);
+          if (reply !== null && reply.length > emitted) {
+            send({ delta: reply.slice(emitted) });
+            emitted = reply.length;
+          }
+        };
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let idx = buf.indexOf("\n");
+          while (idx >= 0) {
+            handleLine(buf.slice(0, idx));
+            buf = buf.slice(idx + 1);
+            idx = buf.indexOf("\n");
+          }
+        }
+        buf += decoder.decode();
+        for (const line of buf.split("\n")) handleLine(line);
+        const parsed = parseAssistantReply(raw);
+        if (!parsed) {
+          send({ error: "provider_format" });
+        } else {
+          if (parsed.reply.length > emitted) send({ delta: parsed.reply.slice(emitted) });
+          send({
+            done: true,
+            reply: parsed.reply.slice(0, MAX_REPLY_CHARS),
+            actions: parsed.actions,
+          });
+        }
+      } catch {
+        send({ error: "provider_network" });
+      } finally {
+        if (!closed) {
+          try {
+            controller.close();
+          } catch {
+            // Already closed.
+          }
+        }
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
 async function handleChat(
   request: Request,
   env: WorkerEnv,
@@ -590,6 +936,8 @@ async function handleChat(
     },
   };
 
+  const wantsStream = (request.headers.get("Accept") ?? "").includes("text/event-stream");
+  if (wantsStream) return await handleChatStream(request, env, fetchFn, payload);
   const completion = await callOpenRouter(env, fetchFn, payload);
   if (completion instanceof Response) return completion;
   const parsed = parseAssistantReply(completion);
