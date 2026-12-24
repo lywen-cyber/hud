@@ -9,6 +9,15 @@ import XCTest
 /// came back, so the long-press was not the root cause. These tests
 /// drive the exact user flow - send, wait for the reply, tap the input
 /// again - and fail if the input or the page stops responding.
+///
+/// NOTE (2026-12-25, credential fix): the built-in Worker token was
+/// removed, so a fresh install has no credential and cannot reach the
+/// live Worker. Tests that used to send a real message or start a real
+/// voice call now drive the same input-usability path with local
+/// commands (which land an assistant reply on-device) or with the
+/// visible failure the app shows instead (error + retry, or the
+/// settings sheet). A live AI reply or live call needs a token entered
+/// in Settings first, which a UI test cannot provide.
 final class ChatInputFreezeTests: XCTestCase {
 
     private func openChat(_ app: XCUIApplication) -> XCUIElement {
@@ -22,63 +31,40 @@ final class ChatInputFreezeTests: XCTestCase {
         return input
     }
 
-    private func chipCount(_ app: XCUIApplication) -> Int {
-        app.buttons.matching(NSPredicate(format: "label == \"查信号\"")).count
-    }
-
-    /// Wait until the AI reply lands. The caller has already asserted
-    /// the "AI 正在回复…" indicator appeared, so its absence now means
-    /// the send finished (reply or error). A new 查信号 chip is a second
-    /// signal. Do not require having *seen* the indicator inside this
-    /// loop: a fast reply can land before the first poll, and the chip
-    /// count is unreliable with a long history (LazyVStack only exposes
-    /// the visible rows, so the count can stay flat even when a reply
-    /// lands).
-    private func waitForAIReply(_ app: XCUIApplication, from chips: Int, timeout: TimeInterval = 120) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if chipCount(app) > chips { return true }
-            if !app.staticTexts["AI 正在回复…"].exists { return true }
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        return false
-    }
-
     // MARK: - The reported freeze: input after the AI reply
 
+    /// A live AI reply needs a Worker token, so drive the same
+    /// reply-lands-then-tap-the-input path with the local 查信号 command:
+    /// it still lands an assistant reply and, through the async execute
+    /// task, the 信号概览 card.
     func testInputStaysUsableAfterAIReply() {
         continueAfterFailure = false
         let app = XCUIApplication()
         let input = openChat(app)
-        let chipsBefore = chipCount(app)
         input.tap()
-        input.typeText("你好，请回一个很短的确认，比如收到\n")
-        XCTAssertTrue(waitForAIReply(app, from: chipsBefore),
-                      "No AI reply landed within 120s; cannot test the post-reply state")
-        // The rest of the page must still respond: a reply chip works.
-        // Check it BEFORE typing, while the keyboard is down and the chip
-        // is visible; typing first raises the keyboard over it.
-        let chipQuery = app.buttons.matching(NSPredicate(format: "label == \"查信号\""))
-        XCTAssertTrue(chipQuery.firstMatch.waitForExistence(timeout: 10), "Reply chip is missing after the AI reply")
-        let chip = chipQuery.element(boundBy: chipQuery.count - 1)
-        XCTAssertTrue(chip.isHittable, "Reply chip is not hittable after the AI reply")
-        chip.tap()
+        input.typeText("查信号\n")
+        XCTAssertTrue(app.staticTexts["已准备好：查信号。"].waitForExistence(timeout: 10),
+                      "Local reply did not land after 查信号")
+        // The rest of the page must still respond: the 信号概览 card
+        // appears through the async execute task.
         XCTAssertTrue(app.staticTexts["信号概览"].waitForExistence(timeout: 30),
-                      "Tapping 查信号 after the AI reply did nothing; the page is not responding")
+                      "信号概览 did not appear after 查信号; the page is not responding")
         // The moment that froze on the real device: tap the input again.
-        XCTAssertTrue(input.isHittable, "Chat input is not hittable after the AI reply")
+        XCTAssertTrue(input.isHittable, "Chat input is not hittable after the reply")
         input.tap()
         input.typeText("第二句还能打吗")
         let value = input.value as? String ?? ""
         XCTAssertTrue(value.contains("第二句还能打吗"),
-                      "Typed text did not land in the input after the AI reply")
+                      "Typed text did not land in the input after the reply")
     }
 
     // MARK: - Voice call ends, then the input must work
 
     /// The 00:44 freeze also involved the voice call: after hanging up,
-    /// the text input must focus again. Starts a real call on the live
-    /// Worker, hangs up, then types.
+    /// the text input must focus again. A live call needs a Worker
+    /// token, so a fresh install cannot start one; the call must fail
+    /// visibly instead, and the input must still work after hanging up
+    /// from the failed call.
     func testInputStaysUsableAfterVoiceCallEnds() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -90,15 +76,10 @@ final class ChatInputFreezeTests: XCTestCase {
         if allowMic.waitForExistence(timeout: 5) { allowMic.tap() }
         XCTAssertTrue(app.staticTexts["voice-call-card"].waitForExistence(timeout: 10),
                       "Voice call card did not appear")
-        let status = app.descendants(matching: .any)["voice-control-status"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10), "Voice status is missing")
-        let deadline = Date().addingTimeInterval(30)
-        var reachedListening = false
-        while Date() < deadline {
-            if status.label == "在听…" { reachedListening = true; break }
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        XCTAssertTrue(reachedListening, "Call did not reach listening")
+        let error = app.descendants(matching: .any)["voice-error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 30), "No visible error after the voice call failed without a token")
+        XCTAssertTrue(app.buttons["voice-retry"].exists, "Retry button is missing after failure")
+        XCTAssertFalse(app.descendants(matching: .any)["voice-control-status"].exists, "Status line should be replaced by the error")
         app.buttons["voice-hangup"].tap()
         XCTAssertTrue(input.waitForExistence(timeout: 10), "Chat input is gone after hanging up")
         XCTAssertTrue(input.isHittable, "Chat input is not hittable after the voice call ended")
@@ -109,13 +90,16 @@ final class ChatInputFreezeTests: XCTestCase {
                       "Typed text did not land in the input after the voice call")
     }
 
-    // MARK: - Long history + tap while the reply is in flight
+    // MARK: - Long history + failed send, then the input must work
 
     /// The user's real session had a long chat history and he tapped the
     /// input right as the reply landed. Build history with local
-    /// commands, send a real message, tap the input while the reply is
-    /// still in flight, then tap it again after the reply lands.
-    func testInputStaysUsableWithLongHistoryAndMidFlightTap() {
+    /// commands. A live reply needs a Worker token, so a fresh install
+    /// cannot get one: sending a real message now fails visibly with
+    /// the missing-config error and opens Settings instead. The input
+    /// must still work after that failed send (dismiss Settings, type
+    /// again).
+    func testInputStaysUsableWithLongHistoryAndFailedSend() {
         continueAfterFailure = false
         let app = XCUIApplication()
         let input = openChat(app)
@@ -124,7 +108,6 @@ final class ChatInputFreezeTests: XCTestCase {
             input.typeText("记灵感：回归测试 \(i)\n")
             Thread.sleep(forTimeInterval: 0.5)
         }
-        let chipsBefore = chipCount(app)
         input.tap()
         input.typeText("请回一个很短的确认")
         // Diagnose: is the text actually in the field, and is Send enabled?
@@ -139,24 +122,20 @@ final class ChatInputFreezeTests: XCTestCase {
         XCTAssertTrue(sendButton.isEnabled,
                       "Send button is disabled even though the input has text")
         sendButton.tap()
-        // The send must actually start: the waiting indicator appears.
-        XCTAssertTrue(app.staticTexts["请回一个很短的确认"].waitForExistence(timeout: 30),
-                      "Send did not start: the sent message never appeared in the chat")
-        // Tap the input while the reply is still in flight.
-        input.tap()
-        input.typeText("正在等回复")
-        var value = input.value as? String ?? ""
-        XCTAssertTrue(value.contains("正在等回复"),
-                      "Cannot type while the reply is in flight")
-        XCTAssertTrue(waitForAIReply(app, from: chipsBefore, timeout: 120),
-                      "No AI reply landed within 120s")
-        // Now the moment that froze on the real device.
-        XCTAssertTrue(input.isHittable, "Chat input is not hittable after the AI reply (long history)")
+        // Without a saved token the send fails visibly: the AI 连接
+        // settings sheet opens so the user can enter a token.
+        XCTAssertTrue(app.navigationBars["AI 连接"].waitForExistence(timeout: 10),
+                      "Settings did not open after the send failed without a token")
+        app.buttons["完成"].tap()
+        // Now the moment that froze on the real device: the input must
+        // still work after the failed send.
+        XCTAssertTrue(input.waitForExistence(timeout: 10), "Chat input is gone after dismissing Settings")
+        XCTAssertTrue(input.isHittable, "Chat input is not hittable after the failed send (long history)")
         input.tap()
         input.typeText("第二句还能打吗")
-        value = input.value as? String ?? ""
+        let value = input.value as? String ?? ""
         XCTAssertTrue(value.contains("第二句还能打吗"),
-                      "Typed text did not land in the input after the AI reply (long history)")
+                      "Typed text did not land in the input after the failed send (long history)")
     }
 
 }
