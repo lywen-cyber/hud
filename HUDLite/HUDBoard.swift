@@ -522,6 +522,7 @@ struct HUDProgressBar: View {
 
 struct HUDBoardSection: View {
     @EnvironmentObject private var store: HUDStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Binding var sheet: TodayView.Panel?
     let now: Date
     @State private var showingTrainingSession = false
@@ -577,23 +578,7 @@ struct HUDBoardSection: View {
         let done = exercises.reduce(0) { $0 + min(max(counts?[$1.name] ?? 0, 0), $1.sets) }
         let total = TrainingSession.totalSets
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                cardTitleIcon("figure.strengthtraining.traditional", tint: ExpeditionStyle.sky)
-                Text("生存")
-                    .font(.headline)
-                Spacer()
-                countBadge("今日 \(done)/\(total)")
-                Button("打卡") { sheet = .fitness }
-                    .font(.footnote.bold())
-                    .foregroundColor(ExpeditionStyle.ink)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(ExpeditionStyle.line.opacity(0.35))
-                    .clipShape(Capsule())
-                    .contentShape(Capsule())
-                    .accessibilityLabel("今日训练打卡")
-            }
-            .foregroundColor(ExpeditionStyle.ink)
+            fitnessHeader(done: done, total: total)
             Text("舌顶上颚、气沉丹田、背部撑住")
                 .font(.caption)
                 .foregroundColor(ExpeditionStyle.muted)
@@ -610,7 +595,7 @@ struct HUDBoardSection: View {
             .accessibilityIdentifier("start-training")
             .accessibilityHint("今日已完成 \(done) 组，共 \(total) 组")
 
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            LazyVGrid(columns: fitnessGridColumns, spacing: 12) {
                 ForEach(exercises, id: \.name) { ex in
                     exerciseRow(name: ex.name, unit: "每组 \(ex.repetitions)",
                                 done: min(max(counts?[ex.name] ?? 0, 0), ex.sets), sets: ex.sets)
@@ -619,6 +604,58 @@ struct HUDBoardSection: View {
         }
         .padding(16)
         .expeditionPanel()
+    }
+
+    /// Fitness header: icon + title + count badge + 打卡 button in one
+    /// row while it fits; at narrow widths or accessibility text sizes
+    /// the button drops to its own full-width row instead of squeezing
+    /// the badge and title out of the card.
+    private func fitnessHeader(done: Int, total: Int) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                cardTitleIcon("figure.strengthtraining.traditional", tint: ExpeditionStyle.sky)
+                Text("生存")
+                    .font(.headline)
+                Spacer()
+                countBadge("今日 \(done)/\(total)")
+                checkinButton()
+            }
+            .foregroundColor(ExpeditionStyle.ink)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    cardTitleIcon("figure.strengthtraining.traditional", tint: ExpeditionStyle.sky)
+                    Text("生存")
+                        .font(.headline)
+                    Spacer()
+                    countBadge("今日 \(done)/\(total)")
+                }
+                checkinButton(fullWidth: true)
+            }
+            .foregroundColor(ExpeditionStyle.ink)
+        }
+    }
+
+    /// The 打卡 button, shared by both header layouts.
+    private func checkinButton(fullWidth: Bool = false) -> some View {
+        Button("打卡") { sheet = .fitness }
+            .font(.footnote.bold())
+            .foregroundColor(ExpeditionStyle.ink)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
+            .background(ExpeditionStyle.line.opacity(0.35))
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+            .accessibilityLabel("今日训练打卡")
+    }
+
+    /// Exercise columns: two across on phones, one when the card is
+    /// narrow (320pt screens) or at accessibility text sizes, where a
+    /// half-width column would clip names and squeeze the set cells.
+    private var fitnessGridColumns: [GridItem] {
+        if dynamicTypeSize >= .accessibility1 {
+            return [GridItem(.flexible())]
+        }
+        return [GridItem(.adaptive(minimum: 140), spacing: 12)]
     }
 
     /// Tapping a grid cell toggles one set: an empty cell records a

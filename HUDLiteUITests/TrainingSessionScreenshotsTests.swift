@@ -280,6 +280,28 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertEqual(todayTotal(app), before, "Tapping the same cell again did not undo the set")
     }
 
+    /// P1-6: at accessibility text sizes the fitness header must fall
+    /// back to its vertical layout and the grid to one column — the
+    /// 打卡 button, the count badge, and the grid cells stay reachable
+    /// instead of being squeezed out of the card.
+    func testFitnessHeaderFitsAtAccessibilityTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName",
+                               "UICTContentSizeCategoryAccessibilityExtraLarge"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
+        let checkin = app.buttons["今日训练打卡"]
+        for _ in 0..<10 where !checkin.isHittable { app.swipeUp() }
+        XCTAssertTrue(checkin.isHittable, "Check-in button was not reachable at accessibility text size")
+        let badge = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '今日 ' AND label CONTAINS '/16'")).firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 10), "Count badge is missing at accessibility text size")
+        let cell = app.buttons["fitness-cell-深蹲-0"]
+        for _ in 0..<10 where !cell.isHittable { app.swipeUp() }
+        XCTAssertTrue(cell.isHittable, "Fitness grid cell was not reachable at accessibility text size")
+        attachScreenshot(app, named: "fitness-header-accessibility-size")
+    }
+
     /// Reads the "今日 X/16" count from the fitness card header badge
     /// (the start button shows the same number).
     private func todayTotal(_ app: XCUIApplication) -> Int {
