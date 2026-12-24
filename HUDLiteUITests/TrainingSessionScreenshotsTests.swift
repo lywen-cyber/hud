@@ -434,7 +434,15 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         app.buttons["工具"].tap()
         let history = app.buttons["任务日志"]
         XCTAssertTrue(history.waitForExistence(timeout: 10), "Task log entry is missing from Tools")
-        for _ in 0..<10 where !history.isHittable { app.swipeUp() }
+        // Same tab-bar trap as the book test: isHittable is true while
+        // the entry only peeks above the bar, and the tap then dies on
+        // the bar's background (Max5: tap landed at y=951.6, the log
+        // never opened). Scroll by frame until it clears the bar.
+        let toolsTab = app.buttons["工具"]
+        for _ in 0..<10 where history.frame.maxY > toolsTab.frame.minY {
+            app.swipeUp()
+        }
+        XCTAssertLessThanOrEqual(history.frame.maxY, toolsTab.frame.minY, "Task log entry was not reachable after ten swipes")
         history.tap()
         XCTAssertTrue(app.navigationBars["任务日志"].waitForExistence(timeout: 10), "Task log did not open")
         let newMission = app.buttons["新建主线"]
