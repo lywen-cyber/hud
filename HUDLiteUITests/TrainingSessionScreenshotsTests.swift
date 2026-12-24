@@ -263,12 +263,19 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         let cell = app.buttons["fitness-cell-深蹲-0"]
         for _ in 0..<10 where !cell.isHittable { app.swipeUp() }
         XCTAssertTrue(cell.isHittable, "Fitness grid cell was not reachable after ten swipes")
+        // Start from a known-empty state: the simulator keeps
+        // yesterday's sets, so 深蹲 may already have some. A filled
+        // cell cancels one set per tap; at most four can be there.
+        for _ in 0..<4 where cell.label.contains("已完成") {
+            cell.tap()
+        }
+        XCTAssertFalse(cell.label.contains("已完成"), "Could not clear 深蹲 to empty")
         let before = todayTotal(app)
         XCTAssertGreaterThanOrEqual(before, 0, "Today total badge is missing")
         cell.tap()
         let afterFirst = todayTotal(app)
-        XCTAssertTrue(abs(afterFirst - before) == 1,
-                      "Tapping a grid cell did not move the today total by one (\(before) -> \(afterFirst))")
+        XCTAssertEqual(afterFirst, before + 1,
+                       "Tapping an empty grid cell did not add a set (\(before) -> \(afterFirst))")
         cell.tap()
         XCTAssertEqual(todayTotal(app), before, "Tapping the same cell again did not undo the set")
     }
