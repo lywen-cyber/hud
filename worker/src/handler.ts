@@ -604,6 +604,10 @@ function signalKey(signal: Signal): string {
   return `${SIGNAL_PREFIX}${signal.type}:${signal.id}`;
 }
 
+// NOTE: KV list is eventually consistent — a key put seconds ago may
+// not show up in list results yet. Reads right after a write can look
+// stale for a few seconds; the app renders its own just-written
+// entries optimistically, so this is tolerable.
 async function loadSignals(env: WorkerEnv): Promise<Signal[]> {
   const kv = store(env);
   const listed = await kv.list({ prefix: SIGNAL_PREFIX });
@@ -789,28 +793,76 @@ async function handleIngestSignals(request: Request, env: WorkerEnv): Promise<Re
   return json({ ok: true, source, count: incoming.length, total: (await loadSignals(env)).length });
 }
 
-/// Scheduled market check: fetch BTC price/change from a public API
-/// (no key) and write it as a market signal. Runs from the Worker's
-/// cron trigger; failures leave the previous signal untouched.
+/// Fetch the BTC price, CoinGecko first, Binance second. CoinGecko's
+/// free tier rate-limits by egress IP and Workers share egress IPs, so
+/// a single source fails silently too often. Every failure is logged:
+/// the old code swallowed them, which is how the cron ran four hours
+/// without a single write and nobody could tell why.
+async function fetchBtcPrice(
+  fetchFn: FetchLike,
+): Promise<{ price: number; change: number | null } | null> {
+  try {
+    const response = await fetchFn(
+      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true",
+    );
+    if (response.ok) {
+      const data = (await response.json()) as {
+        bitcoin?: { usd?: number; usd_24h_change?: number };
+      };
+      const price = data.bitcoin?.usd;
+      if (typeof price === "number") {
+        const change = data.bitcoin?.usd_24h_change;
+        return { price, change: typeof change === "number" ? change : null };
+      }
+      console.log(JSON.stringify({ event: "market_signal", source: "coingecko", ok: false, reason: "no_price" }));
+    } else {
+      console.log(JSON.stringify({ event: "market_signal", source: "coingecko", ok: false, status: response.status }));
+    }
+  } catch (error) {
+    console.log(JSON.stringify({ event: "market_signal", source: "coingecko", ok: false, error: String(error) }));
+  }
+  try {
+    const response = await fetchFn(
+      "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
+    );
+    if (response.ok) {
+      const data = (await response.json()) as {
+        lastPrice?: string;
+        priceChangePercent?: string;
+      };
+      const price = Number(data.lastPrice);
+      if (Number.isFinite(price)) {
+        const change = Number(data.priceChangePercent);
+        return { price, change: Number.isFinite(change) ? change : null };
+      }
+      console.log(JSON.stringify({ event: "market_signal", source: "binance", ok: false, reason: "no_price" }));
+    } else {
+      console.log(JSON.stringify({ event: "market_signal", source: "binance", ok: false, status: response.status }));
+    }
+  } catch (error) {
+    console.log(JSON.stringify({ event: "market_signal", source: "binance", ok: false, error: String(error) }));
+  }
+  return null;
+}
+
+/// Scheduled market check: fetch BTC price/change and write it as a
+/// market signal. Runs from the Worker's cron trigger; failures leave
+/// the previous signal untouched.
 export async function runMarketSignal(
   env: WorkerEnv,
   fetchFn: FetchLike,
 ): Promise<void> {
   try {
-    const response = await fetchFn(
-      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true",
-    );
-    if (!response.ok) return;
-    const data = (await response.json()) as {
-      bitcoin?: { usd?: number; usd_24h_change?: number };
-    };
-    const price = data.bitcoin?.usd;
-    const change = data.bitcoin?.usd_24h_change;
-    if (typeof price !== "number") return;
+    const quote = await fetchBtcPrice(fetchFn);
+    if (!quote) {
+      console.log(JSON.stringify({ event: "market_signal", ok: false, reason: "all_sources_failed" }));
+      return;
+    }
+    const { price, change } = quote;
     const signal: Signal = {
       id: "market-btc",
       title: `BTC $${price.toLocaleString("en-US")}`,
-      content: typeof change === "number"
+      content: change !== null
         ? `24 小时 ${change >= 0 ? "+" : ""}${change.toFixed(2)}%`
         : "",
       type: "market",
@@ -819,8 +871,10 @@ export async function runMarketSignal(
     };
     // One key, no read: nothing for a concurrent writer to clobber.
     await store(env).put(signalKey(signal), JSON.stringify(signal));
-  } catch {
+    console.log(JSON.stringify({ event: "market_signal", ok: true, price }));
+  } catch (error) {
     // Keep the previous market signal; next cron tick retries.
+    console.log(JSON.stringify({ event: "market_signal", ok: false, reason: "exception", error: String(error) }));
   }
 }
 

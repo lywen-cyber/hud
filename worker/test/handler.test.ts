@@ -526,6 +526,38 @@ describe("hud-ai kv race", () => {
     assert.deepEqual(mbody.entries.map((e) => e.content).sort(), ["记忆一", "记忆二"]);
   });
 
+  it("falls back to Binance when CoinGecko fails", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const fetchFn = mockFetch(async (url) => {
+      if (url.includes("coingecko")) {
+        return new Response("rate limited", { status: 429 });
+      }
+      return Response.json({ lastPrice: "91234.50", priceChangePercent: "-0.75" });
+    });
+    await runMarketSignal(env, fetchFn);
+    const get = await handleRequest(
+      request("/v1/signals", { headers: authHeaders() }), env,
+      mockFetch(() => new Response()));
+    const body = await get.json() as { signals: { id: string; title: string; content: string }[] };
+    assert.equal(body.signals.length, 1);
+    assert.equal(body.signals[0]?.id, "market-btc");
+    assert.match(body.signals[0]?.title ?? "", /91,234/);
+    assert.match(body.signals[0]?.content ?? "", /-0.75%/);
+  });
+
+  it("writes nothing and throws nothing when both price sources fail", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const fetchFn = mockFetch(async () => new Response("nope", { status: 500 }));
+    await runMarketSignal(env, fetchFn);
+    const get = await handleRequest(
+      request("/v1/signals", { headers: authHeaders() }), env,
+      mockFetch(() => new Response()));
+    const body = await get.json() as { signals: unknown[] };
+    assert.deepEqual(body.signals, []);
+  });
+
   it("re-ingesting a source replaces only that source's signals", async () => {
     const store = new Map<string, string>();
     const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
