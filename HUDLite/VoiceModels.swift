@@ -84,6 +84,8 @@ enum VoiceSessionError: LocalizedError {
     case unavailable(String)
     case microphoneDenied
     case failed
+    /// A TTS wait (Begin / flush / playback) ran past its deadline.
+    case timeout
 
     var errorDescription: String? {
         switch self {
@@ -92,6 +94,7 @@ enum VoiceSessionError: LocalizedError {
         case .microphoneDenied:
             return "需要麦克风权限才能语音通话。请到系统设置里打开 Ou 的麦克风权限。"
         case .failed: return "语音通道暂时不可用，请稍后重试。"
+        case .timeout: return "语音播报等太久没回应，请再试一次。"
         }
     }
 }

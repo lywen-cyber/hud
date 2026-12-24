@@ -545,6 +545,28 @@ final class HUDStore: ObservableObject {
         writeQueue.sync {}
     }
 
+    /// Drain the write queue without blocking the main thread: start a
+    /// background task so the system lets the flush finish after the app
+    /// leaves the foreground, then end it once the queue is empty.
+    /// This is what the app calls on scene-phase change; the synchronous
+    /// `flushPendingWrites()` stays for tests and other callers that
+    /// need a drain guarantee before proceeding.
+    func flushPendingWritesInBackground() {
+        var taskID: UIBackgroundTaskIdentifier = .invalid
+        taskID = UIApplication.shared.beginBackgroundTask(withName: "HUDStore.flush") {
+            UIApplication.shared.endBackgroundTask(taskID)
+        }
+        guard taskID != .invalid else {
+            // No background time granted (already suspended): still
+            // queue the drain; it lands if the process lives.
+            writeQueue.async {}
+            return
+        }
+        writeQueue.async {
+            UIApplication.shared.endBackgroundTask(taskID)
+        }
+    }
+
     /// Settles yesterday's idle decay once per window-day. Cheap no-op
     /// when already settled; safe to call on every launch and
     /// foregrounding (see GameRules.settleIdleDay).
@@ -665,7 +687,7 @@ final class HUDStore: ObservableObject {
             let summary = mission.reflection.isEmpty
                 ? "已收尾：\(mission.title)"
                 : "\(mission.title)：\(mission.reflection)"
-            MemoryStore().propose(summary, kind: .lesson, source: .closure)
+            MemoryStore.shared.propose(summary, kind: .lesson, source: .closure)
         }
         return saved
     }

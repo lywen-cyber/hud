@@ -47,13 +47,25 @@ final class VoiceCallController: ObservableObject {
     private var context: AssistantContext?
     private var processingTurn = false
     private var ttsEndpoint: VoiceEndpointInfo?
-    private var flushWaiter: CheckedContinuation<Void, Never>?
+    /// Throwing continuations: a timeout resumes them with
+    /// `VoiceSessionError.timeout` so a stalled turn fails visibly
+    /// instead of hanging; teardown resumes them with success so the
+    /// awaiting turn unwinds and exits on the `callActive` check.
+    private var flushWaiter: CheckedContinuation<Void, Error>?
     private var scheduledBuffers = 0
     private var finishedBuffers = 0
     private var bufferedFrames = 0
     private var playbackStarted = false
-    private var playbackWaiter: CheckedContinuation<Void, Never>?
+    private var playbackWaiter: CheckedContinuation<Void, Error>?
     private var flushDone = false
+    /// The run-call task, so stop/fail can cancel it instead of
+    /// leaving a hung socket receive behind.
+    private var callTask: Task<Void, Never>?
+    /// Seconds the TTS socket may take to confirm a flush / finish
+    /// playback / send Begin before the turn fails visibly.
+    private let ttsFlushTimeoutSeconds: UInt64 = 30
+    private let ttsPlaybackTimeoutSeconds: UInt64 = 60
+    private let ttsBeginTimeoutSeconds: UInt64 = 15
     private var micConverter: AVAudioConverter?
     private var micOutputFormat: AVAudioFormat?
     private var sttSampleRate: Double = 16_000
@@ -88,7 +100,7 @@ final class VoiceCallController: ObservableObject {
         callActive = true
         callGeneration += 1
         let generation = callGeneration
-        Task { await runCall() }
+        callTask = Task { await runCall() }
         Task { await watchConnection(generation: generation) }
     }
 
@@ -104,6 +116,9 @@ final class VoiceCallController: ObservableObject {
     /// the reason. Used by the run-call catch and the connect watchdog.
     private func failConnection(_ message: String) {
         callActive = false
+        callTask?.cancel()
+        callTask = nil
+        resumeTTSWaiters()
         tearDownAudio()
         sttTask?.cancel(with: .goingAway, reason: nil)
         ttsTask?.cancel(with: .goingAway, reason: nil)
@@ -124,6 +139,9 @@ final class VoiceCallController: ObservableObject {
         startedAt = nil
         callActive = false
         processingTurn = false
+        callTask?.cancel()
+        callTask = nil
+        resumeTTSWaiters()
         tearDownAudio()
         sttTask?.cancel(with: .goingAway, reason: nil)
         ttsTask?.cancel(with: .goingAway, reason: nil)
@@ -137,6 +155,39 @@ final class VoiceCallController: ObservableObject {
             // keep error visible until next start
         } else {
             phase = .idle
+        }
+    }
+
+    /// Resume a pending waiter exactly once. A nil error resumes with
+    /// success (teardown path: the awaiting turn unwinds and exits on
+    /// its `callActive` check); a non-nil error fails the waiting turn.
+    private func resumeFlushWaiter(throwing error: Error? = nil) {
+        guard let waiter = flushWaiter else { return }
+        flushWaiter = nil
+        if let error { waiter.resume(throwing: error) } else { waiter.resume() }
+    }
+
+    private func resumePlaybackWaiter(throwing error: Error? = nil) {
+        guard let waiter = playbackWaiter else { return }
+        playbackWaiter = nil
+        if let error { waiter.resume(throwing: error) } else { waiter.resume() }
+    }
+
+    /// Wake every waiter so no turn stays suspended after the call
+    /// ends. Called from stop/fail and from the socket failure paths.
+    private func resumeTTSWaiters() {
+        resumeFlushWaiter()
+        resumePlaybackWaiter()
+    }
+
+    /// Sleep, then run `action` unless cancelled first. Same pattern
+    /// as the connect watchdog: the caller cancels the task when the
+    /// wait it guards completes in time.
+    private func startTTSWatchdog(seconds: UInt64, action: @escaping () -> Void) -> Task<Void, Never> {
+        Task {
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            action()
         }
     }
 
@@ -361,8 +412,16 @@ final class VoiceCallController: ObservableObject {
         }
         let flush = try JSONSerialization.data(withJSONObject: ["type": "Flush"] as [String: Any])
         try await task.send(.string(String(decoding: flush, as: UTF8.self)))
-        await withCheckedContinuation { flushWaiter = $0 }
-        await waitForPlaybackDone()
+        // The flush wait used to hang forever when the socket died:
+        // a timeout now fails the turn visibly, and teardown resumes
+        // the waiter so the turn unwinds instead of suspending again.
+        let flushTimeout = startTTSWatchdog(seconds: ttsFlushTimeoutSeconds) { [weak self] in
+            self?.resumeFlushWaiter(throwing: VoiceSessionError.timeout)
+        }
+        try await withCheckedThrowingContinuation { flushWaiter = $0 }
+        flushTimeout.cancel()
+        guard callActive else { return }
+        try await waitForPlaybackDone()
     }
 
     private func sentences(of text: String) -> [String] {
@@ -383,9 +442,16 @@ final class VoiceCallController: ObservableObject {
         task.receive { [weak self] result in
             Task { @MainActor in
                 guard let self, self.callActive else { return }
-                if case .success(let message) = result {
+                switch result {
+                case .success(let message):
                     self.handleTTSMessage(message)
                     self.receiveTTSLoop(task)
+                case .failure(let error):
+                    // The socket died: wake any suspended turn and fail
+                    // visibly instead of silently dropping the loop and
+                    // leaving `speak` hung on its waiters.
+                    self.phase = .failed(error.localizedDescription)
+                    self.stop()
                 }
             }
         }
@@ -404,6 +470,11 @@ final class VoiceCallController: ObservableObject {
         if type == "Audio", let b64 = json["audio"] as? String,
            let pcm = Data(base64Encoded: b64) {
             enqueuePCM(pcm, sampleRate: ttsSampleRate)
+        } else if type == "Error" {
+            // Server-side TTS failure: wake the suspended turn and fail
+            // visibly instead of waiting on a flush that never comes.
+            phase = .failed("语音播报出错，请再试一次。")
+            stop()
         } else if type == "FlushDone" || type == "Termination" {
             flushDone = true
             if !playbackStarted, scheduledBuffers > 0 {
@@ -415,12 +486,33 @@ final class VoiceCallController: ObservableObject {
         }
     }
 
-    private func waitForPlaybackDone() async {
+    private func waitForPlaybackDone() async throws {
         if scheduledBuffers == finishedBuffers, playbackStarted || scheduledBuffers == 0 { return }
-        await withCheckedContinuation { playbackWaiter = $0 }
+        guard callActive else { return }
+        let playbackTimeout = startTTSWatchdog(seconds: ttsPlaybackTimeoutSeconds) { [weak self] in
+            self?.resumePlaybackWaiter(throwing: VoiceSessionError.timeout)
+        }
+        try await withCheckedThrowingContinuation { playbackWaiter = $0 }
+        playbackTimeout.cancel()
     }
 
     private func waitForTTSBegin(_ task: URLSessionWebSocketTask) async throws {
+        // Frames are capped at 20, but a single receive() has no time
+        // bound: race the loop against a timeout so a dead socket fails
+        // the connect step instead of hanging it.
+        let timeoutNanos = ttsBeginTimeoutSeconds * 1_000_000_000
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { try await self.waitForTTSBeginFrames(task) }
+            group.addTask {
+                try await Task.sleep(nanoseconds: timeoutNanos)
+                throw VoiceSessionError.timeout
+            }
+            _ = try await group.next()
+            group.cancelAll()
+        }
+    }
+
+    private func waitForTTSBeginFrames(_ task: URLSessionWebSocketTask) async throws {
         for _ in 0..<20 {
             let message = try await task.receive()
             let text: String

@@ -33,7 +33,7 @@ enum CalendarSignals {
         }
         store.requestFullAccessToEvents { _, _ in
             Task { @MainActor in
-                refresh()
+                await refresh()
                 onComplete?()
             }
         }
@@ -56,27 +56,34 @@ enum CalendarSignals {
 
     /// Re-read the next 48 hours and cache a summary + event list.
     /// Safe to call when unauthorized: clears the cache instead.
+    /// The EventKit query runs off the main thread: `events(matching:)`
+    /// is a database read and can stall the UI on a slow store.
+    /// Callers must await; the cache updates when the read lands.
     @MainActor
-    static func refresh(on date: Date = Date()) {
+    static func refresh(on date: Date = Date()) async {
         let status = EKEventStore.authorizationStatus(for: .event)
         guard status == .fullAccess || status == .authorized else {
             save(summary: "", events: [])
             return
         }
         let end = date.addingTimeInterval(48 * 3600)
-        let predicate = store.predicateForEvents(withStart: date, end: end, calendars: nil)
-        let events = store.events(matching: predicate)
-            .sorted { $0.startDate < $1.startDate }
-            .prefix(10)
-            .map {
-                UpcomingEvent(
-                    id: $0.eventIdentifier ?? UUID().uuidString,
-                    title: $0.title ?? "（无标题）",
-                    start: $0.startDate,
-                    end: $0.endDate,
-                    allDay: $0.isAllDay
-                )
-            }
+        // EKEventStore is thread-safe; run the query detached and hop
+        // back to the main actor only to write the cache.
+        let events = await Task.detached(priority: .userInitiated) { [store] in
+            let predicate = store.predicateForEvents(withStart: date, end: end, calendars: nil)
+            return store.events(matching: predicate)
+                .sorted { $0.startDate < $1.startDate }
+                .prefix(10)
+                .map {
+                    UpcomingEvent(
+                        id: $0.eventIdentifier ?? UUID().uuidString,
+                        title: $0.title ?? "（无标题）",
+                        start: $0.startDate,
+                        end: $0.endDate,
+                        allDay: $0.isAllDay
+                    )
+                }
+        }.value
         save(summary: summarize(Array(events), on: date), events: Array(events))
     }
 

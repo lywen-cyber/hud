@@ -267,6 +267,27 @@ final class MemoryStore: ObservableObject {
     @Published private(set) var error: String?
     private let file: URL
     private var canWrite = true
+    /// Serial queue for JSON encode + atomic write, shared across
+    /// instances: throwaway writers (`MemoryStore().propose/log`) and
+    /// the long-lived chat instance serialize on the same queue, so a
+    /// later write always supersedes (and repairs) an earlier one.
+    private static let ioQueue = DispatchQueue(label: "com.hudlite.memory.write", qos: .utility)
+    /// In-memory snapshot per file, so `confirmedContext` (called on
+    /// every context build) does not re-read the file from disk.
+    /// Updated on every load and every update.
+    private static var cachedFiles: [URL: MemoryFile] = [:]
+    /// Queued-but-unlanded writes per file. `reload()` skips the disk
+    /// read while a write is in flight: memory already holds the newer
+    /// content, and the disk copy is stale until the write lands.
+    private static var pendingWrites: [URL: Int] = [:]
+    /// The one in-app instance: every production writer (chat, mission
+    /// closure, action log) goes through it, so edits always apply to
+    /// the same in-memory value instead of racing throwaway instances
+    /// loaded from a stale disk copy.
+    static let shared = MemoryStore()
+    /// Bumped per queued write (main actor only); completions from older
+    /// writes must not set the error of a newer one.
+    private var writeGeneration = 0
 
     init(file: URL = .applicationSupportDirectory.appending(path: "HUDLite/memory.json")) {
         self.file = file
@@ -274,6 +295,11 @@ final class MemoryStore: ObservableObject {
     }
 
     func reload() {
+        // A write is in flight: memory already holds the newer content
+        // and the disk copy is stale. Skipping keeps the cache and the
+        // published value from being downgraded; the next reload after
+        // the write lands reads the fresh file.
+        guard Self.pendingWrites[file, default: 0] == 0 else { return }
         do {
             value = try JSONDecoder().decode(MemoryFile.self, from: Data(contentsOf: file))
             canWrite = true
@@ -286,24 +312,60 @@ final class MemoryStore: ObservableObject {
             canWrite = false
             self.error = "记忆文件无法读取，原文件已保留；请先备份再处理。"
         }
+        Self.cachedFiles[file] = value
     }
 
+    /// Applies the edit in memory immediately and queues the encode +
+    /// atomic write on a shared serial background queue.
+    ///
+    /// Semantics change vs. the old synchronous write: `true` now means
+    /// "applied and queued", not "already on disk". A disk failure
+    /// surfaces asynchronously via `error` instead of a `false` return,
+    /// and the next update rewrites the full snapshot, so a transient
+    /// failure self-heals. `false` is still returned when writes are
+    /// blocked after a failed load.
     @discardableResult
     func update(_ edit: (inout MemoryFile) -> Void) -> Bool {
         guard canWrite else { return false }
         var next = value
         edit(&next)
-        do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true)
-            try JSONEncoder().encode(next).write(to: file, options: .atomic)
-            value = next
-            error = nil
-            return true
-        } catch {
-            self.error = "记忆保存失败，请检查本机存储。"
-            return false
+        value = next
+        error = nil
+        Self.cachedFiles[file] = next
+        Self.pendingWrites[file, default: 0] += 1
+        writeGeneration += 1
+        let generation = writeGeneration
+        let snapshot = next
+        let fileURL = file
+        // Strong capture is deliberate and temporary: a throwaway
+        // instance lives until its write lands, then the cycle breaks.
+        Self.ioQueue.async {
+            do {
+                try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try JSONEncoder().encode(snapshot).write(to: fileURL, options: .atomic)
+            } catch {
+                Task { @MainActor in
+                    self.noteWriteFailure(generation: generation)
+                }
+            }
+            Task { @MainActor in
+                let remaining = max(0, Self.pendingWrites[fileURL, default: 0] - 1)
+                if remaining == 0 {
+                    Self.pendingWrites.removeValue(forKey: fileURL)
+                } else {
+                    Self.pendingWrites[fileURL] = remaining
+                }
+            }
         }
+        return true
+    }
+
+    private func noteWriteFailure(generation: Int) {
+        // A newer write already superseded this snapshot; its result
+        // is the one that counts.
+        guard generation == writeGeneration else { return }
+        error = "记忆保存失败，请检查本机存储。"
     }
 
     func propose(_ content: String, kind: AssistantMemory.Kind, source: AssistantMemory.Source = .chat) {
@@ -322,14 +384,31 @@ final class MemoryStore: ObservableObject {
         }
     }
 
+    /// Test hook: drop the in-memory snapshots (production path is
+    /// reload/update, which keep them warm).
+    static func resetCacheForTests() {
+        cachedFiles.removeAll()
+    }
+
     /// Confirmed entries only. Rules stay in file order (they are
     /// standing instructions, always in the profile). Facts/lessons
     /// are ranked by relevance to `topic` so the model gets the memories
     /// the conversation is actually about, not just the newest eight.
     static func confirmedContext(topic: String? = nil) -> (rules: [String], facts: [String]) {
         let file = URL.applicationSupportDirectory.appending(path: "HUDLite/memory.json")
-        guard let data = try? Data(contentsOf: file),
-              let memory = try? JSONDecoder().decode(MemoryFile.self, from: data) else { return ([], []) }
+        // Prefer the in-memory snapshot: this runs on every context
+        // build (every message sent) and must not hit the disk. The
+        // first call before any instance exists falls back to one read.
+        let memory: MemoryFile
+        if let cached = cachedFiles[file] {
+            memory = cached
+        } else if let data = try? Data(contentsOf: file),
+                  let decoded = try? JSONDecoder().decode(MemoryFile.self, from: data) {
+            memory = decoded
+            cachedFiles[file] = decoded
+        } else {
+            return ([], [])
+        }
         let confirmed = memory.entries.filter(\.confirmed)
         let rules = confirmed.filter { $0.kind == .rule }.prefix(8).map(\.content)
         let factEntries = confirmed.filter { $0.kind != .rule }.sorted { $0.date < $1.date }

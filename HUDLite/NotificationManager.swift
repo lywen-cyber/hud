@@ -239,8 +239,47 @@ enum NotificationManager {
         (title: "HUD 晨间简报", body: briefingInvitationBody, userInfo: ["kind": "briefing"])
     }
 
+    /// Serializes scheduleAllAlerts: bumped per call; only the latest
+    /// generation's pending-request callback may apply its plan, so a
+    /// slow callback can no longer delete a newer plan's requests.
+    @MainActor private static var scheduleGeneration = 0
+    /// Cap on signal-alert notifications per plan: briefing (1) +
+    /// fitness (1) + calendar (<=10) + alerts (<=40) stays under the
+    /// system's 64 pending-request limit.
+    static let maxScheduledAlerts = 40
+    /// Adds that failed in the last applied plan (0 when clean).
+    /// Diagnostics only; the in-app signal tray stays the fallback.
+    @MainActor private(set) static var lastScheduleFailedAdds = 0
+
+    /// Alert requests for one plan, in store order, capped so the whole
+    /// plan stays under the pending-request limit. Pure construction;
+    /// the center calls stay in scheduleAllAlerts.
+    static func alertRequests(_ alerts: [HUDStore.Alert], fireDate: Date) -> [UNNotificationRequest] {
+        alerts.prefix(maxScheduledAlerts).map { alert in
+            let content = UNMutableNotificationContent()
+            content.title = alert.title
+            content.body = alert.detail
+            if alert.id.hasPrefix("remote-") {
+                // Tapping opens the signal in the inbox.
+                content.userInfo = [
+                    "kind": "signal",
+                    "signalID": String(alert.id.dropFirst("remote-".count)),
+                ]
+            }
+            content.sound = .default
+            let components = Calendar.current.dateComponents(
+                [.year, .month, .day, .hour, .minute], from: fireDate)
+            let trigger = UNCalendarNotificationTrigger(
+                dateMatching: components, repeats: false)
+            return UNNotificationRequest(
+                identifier: prefix + alert.id, content: content, trigger: trigger)
+        }
+    }
+
     @MainActor
     static func scheduleAllAlerts(store: HUDStore, on date: Date = Date()) {
+        scheduleGeneration += 1
+        let generation = scheduleGeneration
         var alerts = store.alerts(on: date)
             .filter { !store.data.readIDs.contains($0.id) }
         // Read or cleared remote signals do not re-notify; the
@@ -268,9 +307,8 @@ enum NotificationManager {
         let briefingTrigger = UNCalendarNotificationTrigger(
             dateMatching: Calendar.current.dateComponents(
                 [.year, .month, .day, .hour, .minute], from: fireDate), repeats: false)
-        center.removePendingNotificationRequests(withIdentifiers: [briefingID])
-        center.add(UNNotificationRequest(identifier: briefingID, content: briefing,
-                                         trigger: briefingTrigger))
+        let briefingRequest = UNNotificationRequest(
+            identifier: briefingID, content: briefing, trigger: briefingTrigger)
         // Fitness nudge inputs, decided now so the pending-request
         // closure below only schedules or removes.
         let fitnessDate = fitnessFireDate(on: date)
@@ -280,65 +318,68 @@ enum NotificationManager {
         let fitnessDone = training.phase == .finished
         let fitnessRemaining = TrainingSession.totalSets - training.completedCount
         center.getPendingNotificationRequests { pending in
-            let center = UNUserNotificationCenter.current()
-            let stale = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
-            center.removePendingNotificationRequests(withIdentifiers: stale)
-            // Calendar events remind 30 minutes before they start,
-            // independent of the day-window signal batch.
-            for event in CalendarSignals.upcomingEvents() where !event.allDay {
-                let remindAt = event.start.addingTimeInterval(-30 * 60)
-                guard remindAt > date else { continue }
-                let note = calendarNotificationContent(event, on: date)
-                let content = UNMutableNotificationContent()
-                content.title = note.title
-                content.body = note.body
-                content.userInfo = note.userInfo
-                content.sound = .default
-                let components = Calendar.current.dateComponents(
-                    [.year, .month, .day, .hour, .minute], from: remindAt)
-                center.add(UNNotificationRequest(
-                    identifier: prefix + "calendar-" + event.id,
-                    content: content,
-                    trigger: UNCalendarNotificationTrigger(
-                        dateMatching: components, repeats: false)))
-            }
-            // Fitness: one gentle nudge at 20:00 if today's 4x50 is
-            // unfinished. The whole hud-fitness-* set is replaced on
-            // every reschedule, so finishing the training removes the
-            // pending nudge and it fires at most once a day.
-            let staleFitness = pending.map(\.identifier).filter { $0.hasPrefix(fitnessPrefix) }
-            center.removePendingNotificationRequests(withIdentifiers: staleFitness)
-            if fitnessDate > date && !fitnessDone {
-                let content = UNMutableNotificationContent()
-                content.title = "动一动"
-                content.body = fitnessBody(remainingSets: fitnessRemaining)
-                content.sound = .default
-                let components = Calendar.current.dateComponents(
-                    [.year, .month, .day, .hour, .minute], from: fitnessDate)
-                center.add(UNNotificationRequest(
-                    identifier: fitnessID,
-                    content: content,
-                    trigger: UNCalendarNotificationTrigger(
-                        dateMatching: components, repeats: false)))
-            }
-            for alert in alerts {
-                let content = UNMutableNotificationContent()
-                content.title = alert.title
-                content.body = alert.detail
-                if alert.id.hasPrefix("remote-") {
-                    // Tapping opens the signal in the inbox.
-                    content.userInfo = [
-                        "kind": "signal",
-                        "signalID": String(alert.id.dropFirst("remote-".count)),
-                    ]
+            Task { @MainActor in
+                // A newer plan has superseded this one: drop it, or its
+                // stale snapshot would delete the newer requests.
+                guard generation == scheduleGeneration else { return }
+                lastScheduleFailedAdds = 0
+                let center = UNUserNotificationCenter.current()
+                func add(_ request: UNNotificationRequest) {
+                    center.add(request) { error in
+                        if error != nil {
+                            Task { @MainActor in
+                                if generation == scheduleGeneration {
+                                    lastScheduleFailedAdds += 1
+                                }
+                            }
+                        }
+                    }
                 }
-                content.sound = .default
-                let components = Calendar.current.dateComponents(
-                    [.year, .month, .day, .hour, .minute], from: fireDate)
-                let trigger = UNCalendarNotificationTrigger(
-                    dateMatching: components, repeats: false)
-                center.add(UNNotificationRequest(
-                    identifier: prefix + alert.id, content: content, trigger: trigger))
+                center.removePendingNotificationRequests(withIdentifiers: [briefingID])
+                add(briefingRequest)
+                let stale = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
+                center.removePendingNotificationRequests(withIdentifiers: stale)
+                // Calendar events remind 30 minutes before they start,
+                // independent of the day-window signal batch.
+                for event in CalendarSignals.upcomingEvents() where !event.allDay {
+                    let remindAt = event.start.addingTimeInterval(-30 * 60)
+                    guard remindAt > date else { continue }
+                    let note = calendarNotificationContent(event, on: date)
+                    let content = UNMutableNotificationContent()
+                    content.title = note.title
+                    content.body = note.body
+                    content.userInfo = note.userInfo
+                    content.sound = .default
+                    let components = Calendar.current.dateComponents(
+                        [.year, .month, .day, .hour, .minute], from: remindAt)
+                    add(UNNotificationRequest(
+                        identifier: prefix + "calendar-" + event.id,
+                        content: content,
+                        trigger: UNCalendarNotificationTrigger(
+                            dateMatching: components, repeats: false)))
+                }
+                // Fitness: one gentle nudge at 20:00 if today's 4x50 is
+                // unfinished. The whole hud-fitness-* set is replaced on
+                // every reschedule, so finishing the training removes the
+                // pending nudge and it fires at most once a day.
+                let staleFitness = pending.map(\.identifier).filter { $0.hasPrefix(fitnessPrefix) }
+                center.removePendingNotificationRequests(withIdentifiers: staleFitness)
+                if fitnessDate > date && !fitnessDone {
+                    let content = UNMutableNotificationContent()
+                    content.title = "动一动"
+                    content.body = fitnessBody(remainingSets: fitnessRemaining)
+                    content.sound = .default
+                    let components = Calendar.current.dateComponents(
+                        [.year, .month, .day, .hour, .minute], from: fitnessDate)
+                    add(UNNotificationRequest(
+                        identifier: fitnessID,
+                        content: content,
+                        trigger: UNCalendarNotificationTrigger(
+                            dateMatching: components, repeats: false)))
+                }
+                for request in alertRequests(alerts, fireDate: fireDate) {
+                    add(request)
+                }
             }
         }
     }

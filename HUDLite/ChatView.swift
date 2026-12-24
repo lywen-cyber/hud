@@ -54,7 +54,7 @@ struct ChatView: View {
     @State private var proposed: [UUID: [AssistantAction]] = [:]
     @State private var actionStatus: [UUID: String] = [:]
     @State private var actionCards: [UUID: ActionCard] = [:]
-    @StateObject private var memories = MemoryStore()
+    @StateObject private var memories = MemoryStore.shared
     @State private var pendingActions: [ProposedAction] = []
     /// The idea this chat was opened from, if any. The next mission
     /// created in this chat links back to it (see P1-9); cleared once
@@ -601,7 +601,7 @@ struct ChatView: View {
     }
 
     private func log(_ kind: String, _ summary: String) {
-        MemoryStore().log(kind: kind, summary: summary)
+        MemoryStore.shared.log(kind: kind, summary: summary)
         memories.reload()
     }
 

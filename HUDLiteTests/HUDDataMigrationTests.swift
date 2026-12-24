@@ -235,7 +235,24 @@ final class AssistantReviewTests: XCTestCase {
     }
 
     @MainActor
-    func testMemoryRequiresConfirmationAndProtectsCorruptFile() throws {
+    /// Memory writes are queued on a background queue now: wait until
+    /// the file decodes to a value passing `check`, or time out.
+    private func waitForPersistedMemory(
+        _ file: URL, timeoutSeconds: Double = 5,
+        check: (MemoryFile) -> Bool
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while Date() < deadline {
+            if let data = try? Data(contentsOf: file),
+               let decoded = try? JSONDecoder().decode(MemoryFile.self, from: data),
+               check(decoded) { return true }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return false
+    }
+
+    @MainActor
+    func testMemoryRequiresConfirmationAndProtectsCorruptFile() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "hud-memory-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -244,12 +261,17 @@ final class AssistantReviewTests: XCTestCase {
         memory.propose("别替我发邮件", kind: .rule)
         XCTAssertEqual(memory.value.entries.count, 1)
         XCTAssertFalse(memory.value.entries[0].confirmed)
-        let persisted = try JSONDecoder().decode(MemoryFile.self, from: Data(contentsOf: file))
-        XCTAssertFalse(persisted.entries[0].confirmed)
+        let proposedPersisted = await waitForPersistedMemory(file) { persisted in
+            persisted.entries.count == 1 && !persisted.entries[0].confirmed
+        }
+        XCTAssertTrue(proposedPersisted, "proposed memory did not persist")
         let reopened = MemoryStore(file: file)
         XCTAssertEqual(reopened.value.entries[0].content, "别替我发邮件")
         XCTAssertTrue(reopened.update { $0.entries[0].confirmed = true })
-        XCTAssertTrue(try JSONDecoder().decode(MemoryFile.self, from: Data(contentsOf: file)).entries[0].confirmed)
+        let confirmedPersisted = await waitForPersistedMemory(file) { persisted in
+            persisted.entries.count == 1 && persisted.entries[0].confirmed
+        }
+        XCTAssertTrue(confirmedPersisted, "confirmed memory did not persist")
 
         try Data(#"{"entries":"broken"}"#.utf8).write(to: file)
         let corrupt = MemoryStore(file: file)

@@ -148,4 +148,42 @@ final class NotificationTests: XCTestCase {
                 on: date(24, 15), endHour: 4, calendar: calendar),
             "hud-fitness-2026-12-24")
     }
+
+    // MARK: - Alert requests: capped, ordered, remote userInfo
+
+    private func alert(id: String) -> HUDStore.Alert {
+        HUDStore.Alert(id: id, title: "标题 \(id)", detail: "内容 \(id)",
+                       missionID: UUID())
+    }
+
+    func testAlertRequestsEmptyInEmptyOut() {
+        XCTAssertTrue(NotificationManager.alertRequests([], fireDate: date(24, 12)).isEmpty)
+    }
+
+    func testAlertRequestsKeepOrderAndPrefix() {
+        let requests = NotificationManager.alertRequests(
+            [alert(id: "a1"), alert(id: "a2")], fireDate: date(24, 12))
+        XCTAssertEqual(requests.map(\.identifier), ["hud-alert-a1", "hud-alert-a2"])
+        XCTAssertEqual(requests[0].content.title, "标题 a1")
+        XCTAssertEqual(requests[0].content.body, "内容 a1")
+        XCTAssertNil(requests[0].content.userInfo["signalID"])
+    }
+
+    func testAlertRequestsRemoteSignalCarriesSignalID() {
+        let requests = NotificationManager.alertRequests(
+            [alert(id: "remote-s9")], fireDate: date(24, 12))
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests[0].identifier, "hud-alert-remote-s9")
+        XCTAssertEqual(requests[0].content.userInfo["kind"] as? String, "signal")
+        XCTAssertEqual(requests[0].content.userInfo["signalID"] as? String, "s9")
+    }
+
+    func testAlertRequestsCappedAtMax() {
+        let many = (0..<100).map { alert(id: "a\($0)") }
+        let requests = NotificationManager.alertRequests(many, fireDate: date(24, 12))
+        XCTAssertEqual(requests.count, NotificationManager.maxScheduledAlerts)
+        XCTAssertEqual(requests.first?.identifier, "hud-alert-a0")
+        XCTAssertEqual(requests.last?.identifier,
+                       "hud-alert-a\(NotificationManager.maxScheduledAlerts - 1)")
+    }
 }

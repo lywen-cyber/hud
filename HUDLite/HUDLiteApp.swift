@@ -27,7 +27,7 @@ struct HUDLiteApp: App {
                     // first launch. The user connects them from
                     // MuseView ("AI 与同步" -> 信号来源) instead.
                     // refresh() is safe while unauthorized (clears cache).
-                    CalendarSignals.refresh()
+                    Task { await CalendarSignals.refresh() }
                     Task { await HealthSignals.refresh() }
                     NotificationManager.scheduleAllAlerts(store: store)
                     Task { await NotificationManager.refreshRemoteSignals(store: store) }
@@ -41,12 +41,13 @@ struct HUDLiteApp: App {
                     NotificationManager.scheduleAllAlerts(store: store)
                 }
                 .onChange(of: phase) { _, newPhase in
-                    // Writes are queued off-main; drain before the app
-                    // can be killed in the background.
-                    if newPhase != .active { store.flushPendingWrites() }
+                    // Writes are queued off-main; drain them under a
+                    // background task instead of blocking the main
+                    // thread while the app is leaving the foreground.
+                    if newPhase != .active { store.flushPendingWritesInBackground() }
                     if newPhase == .active {
                         store.settleDayIfNeeded()
-                        CalendarSignals.refresh()
+                        Task { await CalendarSignals.refresh() }
                         Task { await HealthSignals.refresh() }
                         NotificationManager.scheduleAllAlerts(store: store)
                         Task { await NotificationManager.refreshRemoteSignals(store: store) }
