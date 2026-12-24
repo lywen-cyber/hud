@@ -275,28 +275,27 @@ struct TodayView: View {
                 TopBarCircleButton(systemName: "circle.lefthalf.filled", label: "外观与今日窗口") { sheet = .appearance }
                 TopBarCircleButton(systemName: "sparkles", label: "AI 与同步") { sheet = .muse }
             }
-            GroupHeader(title: "钱包", dot: ExpeditionStyle.gold, count: "2/2")
+            GroupHeader(title: "钱包", dot: ExpeditionStyle.gold, count: nil)
             HUDWalletStrip(sheet: $sheet, now: today)
             miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled",
                       color: ExpeditionStyle.gold) { sheet = .finance }
-            GroupHeader(title: "指南", dot: ExpeditionStyle.mint, count: "3/3")
-            miniPanel("生存指南", detail: "章节与搜索", icon: "book.pages.fill",
-                      color: ExpeditionStyle.mint) { showingGuide = true }
-            miniPanel(starterComplete ? "查看新手规划" : "新手任务", detail: "从十年后倒推",
-                      icon: "flag.fill", color: ExpeditionStyle.gold) { sheet = .starter }
-            miniPanel("今日锦囊", detail: "每天一句", icon: "sparkles",
-                      color: ExpeditionStyle.mint) { sheet = .tip }
+            GroupHeader(title: "指南", dot: ExpeditionStyle.mint, count: "\(GuidePanel.allCases.count) 项")
+            ForEach(GuidePanel.allCases) { panel in
+                let config = guideConfig(for: panel)
+                miniPanel(config.title, detail: config.detail, icon: config.icon,
+                          color: config.color, action: config.action)
+            }
             GroupHeader(title: "书目", dot: ExpeditionStyle.sky,
                         count: "\(booksProgress.read)/\(booksProgress.total)")
             CognitionBoardCard(sheet: $sheet)
-            GroupHeader(title: "角色", dot: ExpeditionStyle.mint.opacity(0.55), count: "2/2")
+            GroupHeader(title: "角色", dot: ExpeditionStyle.mint.opacity(0.55), count: nil)
             HUDProgressBar(now: today)
             statusPanel
             GroupHeader(title: "训练", dot: ExpeditionStyle.sky,
                         count: "\(trainingProgress.done)/\(trainingProgress.total)")
             miniPanel("训练打卡", detail: "深蹲 · 推肩 · 俯卧撑 · 划船", icon: "dumbbell.fill",
                       color: ExpeditionStyle.mint) { sheet = .fitness }
-            GroupHeader(title: "历史", dot: ExpeditionStyle.gold.opacity(0.6), count: "1/1")
+            GroupHeader(title: "历史", dot: ExpeditionStyle.gold.opacity(0.6), count: nil)
             miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill",
                       color: ExpeditionStyle.mint) { sheet = .history }
         }
@@ -376,6 +375,30 @@ struct TodayView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(value.map { "\($0)，共 5 格" } ?? "未自评")
+    }
+
+    /// The guide panels under 工具 → 指南. The header count
+    /// ("\(GuidePanel.allCases.count) 项") is generated from this list,
+    /// so adding or removing a panel updates the count.
+    private enum GuidePanel: String, CaseIterable, Identifiable {
+        case guide, starter, tip
+        var id: String { rawValue }
+    }
+
+    private func guideConfig(for panel: GuidePanel)
+        -> (title: String, detail: String, icon: String, color: Color, action: () -> Void)
+    {
+        switch panel {
+        case .guide:
+            return ("生存指南", "章节与搜索", "book.pages.fill", ExpeditionStyle.mint,
+                    { showingGuide = true })
+        case .starter:
+            return (starterComplete ? "查看新手规划" : "新手任务", "从十年后倒推",
+                    "flag.fill", ExpeditionStyle.gold, { sheet = .starter })
+        case .tip:
+            return ("今日锦囊", "每天一句", "sparkles", ExpeditionStyle.mint,
+                    { sheet = .tip })
+        }
     }
 
     private func miniPanel(_ title: String, detail: String, icon: String, color: Color,

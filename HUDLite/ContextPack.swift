@@ -55,7 +55,7 @@ struct AssistantContext: Encodable, Sendable {
         formatter.dateFormat = "yyyy-MM-dd HH:mm EEEE"
         var nowLines = [
             "现在：\(formatter.string(from: date))",
-            "他的日窗口：\(startHour):00 → 次日 \(endHour):00，窗口外的事别催。",
+            "他的日窗口：\(DayWindow.describe(start: startHour, end: endHour))，窗口外的事别催。",
         ]
         if let mission = store.current, mission.finishedAt == nil {
             if let margin = mission.margin(on: date) {

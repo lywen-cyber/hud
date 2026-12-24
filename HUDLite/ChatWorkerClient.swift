@@ -116,8 +116,9 @@ struct ChatMissionContext: Encodable, Sendable {
 }
 
 /// The phone validates every proposed action before presenting it. The
-/// current Worker still returns text only; this also accepts its future
-/// `{reply, actions}` envelope without granting the model write access.
+/// Worker returns a `{reply, actions}` envelope; actions are proposals
+/// only — the user confirms before anything executes, so the model gets
+/// no write access.
 struct AssistantAction: Codable, Identifiable, Equatable {
     enum Kind: String, Codable {
         case createMission, setNext, recordState, recordIdea, readSignals, setReminder

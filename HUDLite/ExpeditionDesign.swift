@@ -53,12 +53,10 @@ enum ExpeditionStyle {
 }
 
 
-/// Progress ring (warm step 3): a thick terracotta arc over a warm
-/// line base ring, big center number + small label underneath
-/// (reference: "5/6" over "打包"). The arc is ExpeditionStyle.mintFill
-/// (terracotta since the warm-token pass, never green) and the base
-/// ring is ExpeditionStyle.line (warm rice). Pure display: no logic,
-/// no game numbers change — callers pass already-computed values.
+/// Progress ring: a thick arc (ExpeditionStyle.mintFill) over a base ring
+/// (ExpeditionStyle.line), big center number + small label underneath
+/// (reference: "5/6" over "打包"). Pure display: no logic, no game
+/// numbers change — callers pass already-computed values.
 struct ExpeditionProgressRing: View {
     /// Completed fraction, 0...1 (clamped).
     let fraction: Double
@@ -286,6 +284,23 @@ enum DayWindow {
     static let endKey = "dayWindow.endHour"
     static let defaultStart = 12
     static let defaultEnd = 4
+
+    /// Whether the window crosses midnight: end <= start (end == start
+    /// is a full 24h window). Same rule as `HUDStore.dayDate` — keep
+    /// them in sync.
+    static func isOvernight(start: Int, end: Int) -> Bool { end <= start }
+
+    /// One-line window description, shared by the Appearance page and
+    /// the assistant context pack so both always agree: a same-day
+    /// window reads "09:00 → 17:00", an overnight window
+    /// "12:00 → 次日 04:00".
+    static func describe(start: Int, end: Int) -> String {
+        let startText = String(format: "%02d:00", start)
+        let endText = String(format: "%02d:00", end)
+        return isOvernight(start: start, end: end)
+            ? "\(startText) → 次日 \(endText)"
+            : "\(startText) → \(endText)"
+    }
 }
 
 struct AppearanceView: View {
@@ -331,7 +346,7 @@ struct AppearanceView: View {
                 ExpeditionField("结束") {
                     Stepper(String(format: "%02d:00", dayEnd), value: $dayEnd, in: 0...23)
                 }
-                ExpeditionFormCardDescription("今日页的进度条按这个窗口计算；结束早于开始时按次日算（默认 12:00 到次日 04:00），结束晚于开始时按当日算（例如 09:00 到 17:00）。窗口开始前显示「窗口未开始」。改窗口不移动已有记录。")
+                ExpeditionFormCardDescription("当前窗口：\(DayWindow.describe(start: dayStart, end: dayEnd))。今日页的进度条按这个窗口计算；结束早于开始时按次日算（默认 12:00 到次日 04:00），结束晚于开始时按当日算（例如 09:00 到 17:00）。窗口开始前显示「窗口未开始」。改窗口不移动已有记录。")
             }
             ExpeditionFormCardTitle("预览")
             HStack(spacing: 12) {
@@ -483,7 +498,7 @@ extension View {
     }
 }
 
-// MARK: - Top bar (warm step 6)
+// MARK: - Top bar
 //
 // One top-bar set for the whole app: a round button for back/close, a
 // centered inline title, capsules for text actions. Round buttons and

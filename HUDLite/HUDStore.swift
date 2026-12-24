@@ -98,8 +98,10 @@ struct CrewTask: Codable, Identifiable, Sendable {
 }
 
 struct HUDData: Codable, Sendable {
-    /// 1 = files written before the restored HUD board fields existed
-    /// (no schemaVersion key on disk). 2 = current layout.
+    /// On-disk schema version. Bump only on an incompatible shape
+    /// change: missing keys decode as defaults, so additive fields do
+    /// not bump it. 1 = pre-board files with no schemaVersion key;
+    /// 2 = current. A file newer than this build is refused on load.
     static let currentSchemaVersion = 2
     var schemaVersion = HUDData.currentSchemaVersion
     var missions: [Mission] = []
