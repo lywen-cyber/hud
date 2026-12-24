@@ -1,0 +1,51 @@
+name: iOS Tests
+
+# Run unit tests on cloud Mac runners so agent work on the mini is not
+# blocked by simulator contention. Public repo: macOS runners are free.
+# Tests only - no packaging, no signing, no TestFlight.
+
+on:
+  push:
+    branches:
+      - '**'
+
+jobs:
+  unit-tests:
+    name: Unit tests (${{ matrix.device }})
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ['iPhone 18 Pro Max', 'iPhone 18 Pro']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode and simulators
+        run: |
+          xcodebuild -version
+          xcrun simctl list devicetypes | grep -i "iPhone 18" || true
+
+      - name: Create CI stubs for gitignored defaults
+        # ChatWorkerDefault.swift is generated on the build machine and
+        # gitignored, but it is in the project and referenced by code.
+        # CI uses empty values; unit tests do not need the Worker.
+        run: |
+          cat > HUDLite/ChatWorkerDefault.swift <<'EOF'
+          // CI stub. The real file is generated on the build machine and gitignored.
+          enum ChatWorkerDefault {
+              static let address = ""
+              static let token = ""
+          }
+          EOF
+
+      - name: Run unit tests
+        run: |
+          xcodebuild test \
+            -project HUDLite.xcodeproj \
+            -scheme HUDLite \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,name=${{ matrix.device }}" \
+            -only-testing:HUDLiteTests \
+            CODE_SIGNING_ALLOWED=NO
