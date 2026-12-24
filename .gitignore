@@ -29,3 +29,6 @@ worker/.dev.vars.*
 worker/.env
 worker/.env.*
 
+
+# Local materials (backups, screenshots, docs) — not part of the repo
+materials/
