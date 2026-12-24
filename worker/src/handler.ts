@@ -6,6 +6,7 @@ export type FetchLike = (
 export interface WorkerEnv {
   OPENROUTER_API_KEY: string;
   HUD_ACCESS_TOKEN: string;
+  ASSEMBLYAI_API_KEY?: string;
   OPENROUTER_MODEL?: string;
   /// Cloudflare KV binding for the signal list (key "signals").
   /// Optional: without it the Worker falls back to in-memory storage,
@@ -62,7 +63,14 @@ const MAX_REPLY_CHARS = 8_000;
 const CHAT_MAX_TOKENS = 800;
 const ORGANIZE_MAX_TOKENS = 700;
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-const DEFAULT_MODEL = "deepseek/deepseek-chat";
+const OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key";
+const OPENROUTER_REALTIME_URL = "wss://openrouter.ai/api/alpha/realtime";
+const ASSEMBLYAI_TOKEN_URL = "https://token.assemblyai.com/v1/token";
+const ASSEMBLYAI_STT_WS = "wss://streaming.assemblyai.com/v3/ws";
+const ASSEMBLYAI_TTS_WS = "wss://tts.us.assemblyai.com/v1/ws";
+const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash";
+const VOICE_TOKEN_TTL_SECONDS = 60;
+const VOICE_SESSION_MAX_SECONDS = 300;
 
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -70,6 +78,7 @@ const JSON_HEADERS = {
 };
 
 type ChatRole = "user" | "assistant";
+type VoiceChannel = "assemblyai" | "openrouter";
 
 interface ChatMessage {
   role: ChatRole;
@@ -117,6 +126,35 @@ export async function handleRequest(
         if (auth) return auth;
       }
       return json({ ok: true, service: "hud-ai" });
+    }
+
+if (request.method === "GET" && path === "/v1/voice/channels") {
+      const auth = await authorize(request, env);
+      if (auth) return auth;
+      return json({
+        channels: [
+          {
+            id: "assemblyai",
+            label: "AssemblyAI",
+            available: Boolean(env.ASSEMBLYAI_API_KEY?.trim()),
+            mode: "stt_llm_tts",
+            default: true,
+          },
+          {
+            id: "openrouter",
+            label: "OpenRouter Realtime",
+            available: Boolean(env.OPENROUTER_API_KEY?.trim()),
+            mode: "realtime_s2s",
+            default: false,
+          },
+        ],
+      });
+    }
+
+    if (request.method === "POST" && path === "/v1/voice/session") {
+      const auth = await authorize(request, env);
+      if (auth) return auth;
+      return await handleVoiceSession(request, env, fetchFn);
     }
 
     if (request.method === "POST" && path === "/v1/chat") {
@@ -188,6 +226,263 @@ async function authorize(request: Request, env: WorkerEnv): Promise<Response | n
     return json({ error: "unauthorized" }, 401);
   }
   return null;
+}
+
+async function handleVoiceSession(
+  request: Request,
+  env: WorkerEnv,
+  fetchFn: FetchLike,
+): Promise<Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+
+  const channelRaw =
+    typeof body.channel === "string" ? body.channel.trim().toLowerCase() : "assemblyai";
+  if (channelRaw !== "assemblyai" && channelRaw !== "openrouter") {
+    return json(
+      { error: "invalid_request", message: "channel must be assemblyai or openrouter" },
+      400,
+    );
+  }
+  const channel = channelRaw as VoiceChannel;
+  if (channel === "assemblyai") return await mintAssemblyAISession(env, fetchFn);
+  return await probeOpenRouterRealtime(env, fetchFn);
+}
+
+async function mintAssemblyAISession(env: WorkerEnv, fetchFn: FetchLike): Promise<Response> {
+  const apiKey = env.ASSEMBLYAI_API_KEY?.trim() ?? "";
+  if (!apiKey) {
+    console.error(JSON.stringify({ event: "missing_secret", name: "ASSEMBLYAI_API_KEY" }));
+    return json({ error: "missing_config", message: "AssemblyAI 未配置" }, 503);
+  }
+
+  const [stt, tts] = await Promise.all([
+    mintAssemblyAIToken(fetchFn, apiKey, "streaming"),
+    mintAssemblyAIToken(fetchFn, apiKey, "tts"),
+  ]);
+  if (stt instanceof Response) return stt;
+  if (tts instanceof Response) return tts;
+
+  return json({
+    channel: "assemblyai",
+    mode: "stt_llm_tts",
+    expires_in_seconds: VOICE_TOKEN_TTL_SECONDS,
+    chat: { path: "/v1/chat", method: "POST" },
+    stt: {
+      product: "streaming",
+      token: stt.token,
+      expires_in_seconds: stt.expires_in_seconds,
+      websocket_url: ASSEMBLYAI_STT_WS,
+      sample_rate: 16_000,
+      encoding: "pcm_s16le",
+    },
+    tts: {
+      product: "tts",
+      token: tts.token,
+      expires_in_seconds: tts.expires_in_seconds,
+      websocket_url: ASSEMBLYAI_TTS_WS,
+      sample_rate: 24_000,
+      encoding: "pcm_s16le",
+      voice_id: "aai-mengling",
+    },
+  });
+}
+
+async function mintAssemblyAIToken(
+  fetchFn: FetchLike,
+  apiKey: string,
+  product: "streaming" | "tts",
+): Promise<{ token: string; expires_in_seconds: number } | Response> {
+  let response: Response;
+  try {
+    response = await fetchFn(ASSEMBLYAI_TOKEN_URL, {
+      method: "POST",
+      headers: {
+        Authorization: apiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        product,
+        expires_in_seconds: VOICE_TOKEN_TTL_SECONDS,
+        max_session_duration_seconds: VOICE_SESSION_MAX_SECONDS,
+      }),
+    });
+  } catch (error) {
+    console.error(
+      JSON.stringify({ event: "assemblyai_network", product, name: errorName(error) }),
+    );
+    return json({ error: "provider_network", channel: "assemblyai" }, 502);
+  }
+
+  const raw = await readBounded(response, 65_536);
+  if (raw instanceof Response) return raw;
+  if (!response.ok) {
+    console.error(
+      JSON.stringify({ event: "assemblyai_http", product, status: response.status }),
+    );
+    return json(
+      { error: "provider_error", channel: "assemblyai", status: response.status },
+      502,
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return json({ error: "provider_format", channel: "assemblyai" }, 502);
+  }
+  const token = (parsed as { token?: unknown }).token;
+  const expires = (parsed as { expires_in_seconds?: unknown }).expires_in_seconds;
+  if (typeof token !== "string" || !token) {
+    return json({ error: "provider_format", channel: "assemblyai" }, 502);
+  }
+  return {
+    token,
+    expires_in_seconds: typeof expires === "number" ? expires : VOICE_TOKEN_TTL_SECONDS,
+  };
+}
+
+async function probeOpenRouterRealtime(env: WorkerEnv, fetchFn: FetchLike): Promise<Response> {
+  const apiKey = env.OPENROUTER_API_KEY?.trim() ?? "";
+  if (!apiKey) {
+    console.error(JSON.stringify({ event: "missing_secret", name: "OPENROUTER_API_KEY" }));
+    return json({ error: "missing_config", message: "OpenRouter 未配置" }, 503);
+  }
+
+  const realtimeModel = "openai/gpt-realtime-2.1";
+  const realtimeHttp =
+    OPENROUTER_REALTIME_URL.replace(/^wss:/, "https:") +
+    "?model=" +
+    encodeURIComponent(realtimeModel);
+
+  let credits: number | null = null;
+  let keyRes: Response;
+  try {
+    keyRes = await fetchFn(OPENROUTER_KEY_URL, {
+      method: "GET",
+      headers: { Authorization: "Bearer " + apiKey },
+    });
+  } catch (error) {
+    console.error(JSON.stringify({ event: "openrouter_key_network", name: errorName(error) }));
+    return json({ error: "provider_network", channel: "openrouter" }, 502);
+  }
+
+  const raw = await readBounded(keyRes, 65_536);
+  if (raw instanceof Response) return raw;
+  if (keyRes.ok) {
+    try {
+      const parsed = JSON.parse(raw) as {
+        data?: { limit_remaining?: number; limit?: number | null };
+      };
+      const remaining = parsed.data?.limit_remaining;
+      if (typeof remaining === "number") credits = remaining;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  let probeStatus = 0;
+  let probeBody = "";
+  let upgraded = false;
+  try {
+    const probe = await fetchFn(realtimeHttp, {
+      headers: {
+        Authorization: "Bearer " + apiKey,
+        Upgrade: "websocket",
+        Connection: "Upgrade",
+      },
+    });
+    probeStatus = probe.status;
+    const ws = (probe as Response & { webSocket?: WebSocket | null }).webSocket;
+    if (ws) {
+      upgraded = true;
+      try {
+        ws.accept();
+        ws.close(1000, "hud-probe");
+      } catch {
+        /* ignore */
+      }
+    } else {
+      try {
+        const body = await readBounded(probe, 2_048);
+        if (typeof body === "string") probeBody = body.slice(0, 300);
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch (error) {
+    console.error(
+      JSON.stringify({ event: "openrouter_realtime_probe", name: errorName(error) }),
+    );
+  }
+
+  if (probeStatus === 402 || (credits !== null && credits <= 0)) {
+    return json(
+      {
+        error: "insufficient_credits",
+        channel: "openrouter",
+        message: "OpenRouter Realtime 余额不足，请先充值。文字聊天仍可用免费额度。",
+        credits_remaining: credits,
+        realtime_url: OPENROUTER_REALTIME_URL,
+        model: realtimeModel,
+        probe_status: probeStatus || 402,
+      },
+      402,
+    );
+  }
+
+  if (probeStatus === 401 || probeStatus === 403) {
+    const regionBlocked = /not available in your region/i.test(probeBody);
+    return json(
+      {
+        error: regionBlocked ? "channel_unavailable" : "provider_error",
+        channel: "openrouter",
+        message: regionBlocked
+          ? "OpenRouter Realtime 当前密钥/区域不可用（model 探测返回 region unavailable）。请先用 AssemblyAI；文字聊天不受影响。"
+          : "OpenRouter Realtime 拒绝了当前密钥。",
+        credits_remaining: credits,
+        realtime_url: OPENROUTER_REALTIME_URL,
+        model: realtimeModel,
+        probe_status: probeStatus,
+        probe_body: probeBody || undefined,
+      },
+      regionBlocked ? 503 : 502,
+    );
+  }
+
+  // Endpoint reachable via WebSocket upgrade. App still cannot hold the
+  // OpenRouter key, so calls stay on AssemblyAI until a Worker proxy lands.
+  if (upgraded || probeStatus === 101) {
+    return json(
+      {
+        error: "channel_unavailable",
+        channel: "openrouter",
+        message:
+          "OpenRouter Realtime 端点可达，但 App 不能带密钥直连；需要 Worker 代理，尚未接上。请先用 AssemblyAI。",
+        credits_remaining: credits,
+        realtime_url: OPENROUTER_REALTIME_URL,
+        model: realtimeModel,
+        probe_status: probeStatus || 101,
+      },
+      503,
+    );
+  }
+
+  return json(
+    {
+      error: "channel_unavailable",
+      channel: "openrouter",
+      message:
+        "OpenRouter Realtime 握手失败，通道已保留。请先用 AssemblyAI；若已充值仍失败，再说一声我再加 Worker 代理。",
+      credits_remaining: credits,
+      realtime_url: OPENROUTER_REALTIME_URL,
+      model: realtimeModel,
+      probe_status: probeStatus,
+      probe_body: probeBody || undefined,
+    },
+    503,
+  );
 }
 
 async function handleChat(

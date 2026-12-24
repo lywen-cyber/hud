@@ -6,7 +6,7 @@ const TOKEN = "test-access-token-value-32chars!!";
 const ENV: WorkerEnv = {
   OPENROUTER_API_KEY: "test-openrouter-key",
   HUD_ACCESS_TOKEN: TOKEN,
-  OPENROUTER_MODEL: "deepseek/deepseek-chat",
+  OPENROUTER_MODEL: "deepseek/deepseek-v4.1-flash",
 };
 
 function request(path: string, init: RequestInit = {}): Request {
@@ -93,7 +93,7 @@ describe("hud-ai worker", () => {
     assert.equal(messages[0]?.role, "system");
     assert.match(messages[0]?.content ?? "", /完成原型/);
     assert.equal(messages.at(-1)?.content, "那就给我一个最小动作。");
-    assert.equal(captured?.body.model, "deepseek/deepseek-chat");
+    assert.equal(captured?.body.model, "deepseek/deepseek-v4.1-flash");
   });
 
   it("organizes a mission draft into the existing result shape", async () => {
@@ -365,3 +365,81 @@ describe("hud-ai worker", () => {
     assert.ok(systemPrompt.includes("晨间简报"));
   });
 });
+
+describe("hud-ai voice", () => {
+  it("lists voice channels when authorized", async () => {
+    const env = { ...ENV, ASSEMBLYAI_API_KEY: "aai-test-key" };
+    const response = await handleRequest(
+      request("/v1/voice/channels", { headers: authHeaders() }),
+      env,
+      mockFetch(() => {
+        throw new Error("channels must not call providers");
+      }),
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json() as { channels: Array<{ id: string; default?: boolean }> };
+    assert.equal(body.channels.length, 2);
+    assert.equal(body.channels[0]?.id, "assemblyai");
+    assert.equal(body.channels[0]?.default, true);
+  });
+
+  it("mints AssemblyAI temporary tokens for a voice session", async () => {
+    const env = { ...ENV, ASSEMBLYAI_API_KEY: "aai-test-key" };
+    const response = await handleRequest(
+      request("/v1/voice/session", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ channel: "assemblyai" }),
+      }),
+      env,
+      mockFetch((url, init) => {
+        assert.match(url, /token\.assemblyai\.com/);
+        assert.equal(init?.method, "POST");
+        const body = JSON.parse(String(init?.body ?? "{}")) as { product?: string };
+        return new Response(
+          JSON.stringify({ token: `temp-${body.product}`, expires_in_seconds: 60 }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }),
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json() as {
+      channel: string;
+      stt: { token: string; websocket_url: string };
+      tts: { token: string; websocket_url: string; voice_id?: string };
+      chat: { path: string };
+    };
+    assert.equal(body.channel, "assemblyai");
+    assert.equal(body.stt.token, "temp-streaming");
+    assert.equal(body.tts.token, "temp-tts");
+    assert.equal(body.tts.voice_id, "aai-mengling");
+    assert.match(body.stt.websocket_url, /^wss:\/\/streaming/);
+    assert.match(body.tts.websocket_url, /^wss:\/\/tts/);
+    assert.equal(body.chat.path, "/v1/chat");
+  });
+
+  it("returns 402 for OpenRouter realtime when credits are empty", async () => {
+    const response = await handleRequest(
+      request("/v1/voice/session", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ channel: "openrouter" }),
+      }),
+      ENV,
+      mockFetch((url) => {
+        if (url.includes("/api/v1/key")) {
+          return new Response(
+            JSON.stringify({ data: { limit_remaining: 0, limit: 0 } }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        return new Response("Payment Required", { status: 402 });
+      }),
+    );
+    assert.equal(response.status, 402);
+    const body = await response.json() as { error: string; channel: string };
+    assert.equal(body.error, "insufficient_credits");
+    assert.equal(body.channel, "openrouter");
+  });
+});
+
