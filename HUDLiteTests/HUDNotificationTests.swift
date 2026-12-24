@@ -1,0 +1,151 @@
+import XCTest
+@testable import HUDLite
+
+/// Proactive nudges: the calendar 30-minute heads-up (start time +
+/// title in the body, event in userInfo for the tap detail) and the
+/// single gentle 20:00 fitness nudge. Pure helpers only; the
+/// UNUserNotificationCenter scheduling itself is not unit-tested.
+///
+/// @MainActor because NotificationManager's store helpers and dayKey
+/// are MainActor-isolated, same as the store tests.
+@MainActor
+final class NotificationTests: XCTestCase {
+
+    private var calendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        return cal
+    }()
+
+    override func setUp() {
+        super.setUp()
+        // Default-path tests must see the default 04:00 window end,
+        // not a value left in the test host's defaults by another run.
+        UserDefaults.standard.removeObject(forKey: DayWindow.endKey)
+    }
+
+    private func date(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day,
+                                           hour: hour, minute: minute))!
+    }
+
+    private func event(startDay: Int, hour: Int, minute: Int = 0,
+                       title: String = "开会") -> CalendarSignals.UpcomingEvent {
+        let start = date(startDay, hour, minute)
+        return CalendarSignals.UpcomingEvent(
+            id: "e1", title: title,
+            start: start, end: start.addingTimeInterval(3600), allDay: false)
+    }
+
+    // MARK: - Event time label
+
+    func testTimeLabelToday() {
+        let label = NotificationManager.eventTimeLabel(
+            event(startDay: 24, hour: 15, minute: 30), on: date(24, 10), calendar: calendar)
+        XCTAssertEqual(label, "今天 15:30")
+    }
+
+    func testTimeLabelTomorrow() {
+        let label = NotificationManager.eventTimeLabel(
+            event(startDay: 25, hour: 9), on: date(24, 10), calendar: calendar)
+        XCTAssertEqual(label, "明天 09:00")
+    }
+
+    func testTimeLabelDayAfter() {
+        let label = NotificationManager.eventTimeLabel(
+            event(startDay: 26, hour: 9), on: date(24, 10), calendar: calendar)
+        XCTAssertEqual(label, "后天 09:00")
+    }
+
+    func testTimeLabelFartherOutUsesDate() {
+        let label = NotificationManager.eventTimeLabel(
+            event(startDay: 28, hour: 9), on: date(24, 10), calendar: calendar)
+        XCTAssertEqual(label, "12-28 09:00")
+    }
+
+    // MARK: - Calendar notification content
+
+    func testCalendarContentHasTimeAndTitle() {
+        let content = NotificationManager.calendarNotificationContent(
+            event(startDay: 24, hour: 15, minute: 30), on: date(24, 10), calendar: calendar)
+        XCTAssertEqual(content.title, "日程将开始")
+        XCTAssertEqual(content.body, "今天 15:30 · 开会")
+        XCTAssertEqual(content.userInfo["kind"] as? String, "calendar")
+        XCTAssertEqual(content.userInfo["eventID"] as? String, "e1")
+        XCTAssertEqual(content.userInfo["title"] as? String, "开会")
+        XCTAssertNotNil(content.userInfo["start"])
+        XCTAssertNotNil(content.userInfo["end"])
+    }
+
+    // MARK: - Fitness fire date
+
+    func testFitnessFireDateIsEightPM() {
+        let fire = NotificationManager.fitnessFireDate(
+            on: date(24, 15), endHour: 4, calendar: calendar)
+        XCTAssertEqual(fire, date(24, 20))
+    }
+
+    func testFitnessFireDateIsPastAfterEightPM() {
+        let fire = NotificationManager.fitnessFireDate(
+            on: date(24, 21), endHour: 4, calendar: calendar)
+        XCTAssertLessThan(fire, date(24, 21))
+    }
+
+    func testFitnessFireDateAtOneAMIsYesterdayEightPM() {
+        // 01:00 still belongs to the previous window day, whose 20:00
+        // already passed: no nudge for a day that is over.
+        let fire = NotificationManager.fitnessFireDate(
+            on: date(25, 1), endHour: 4, calendar: calendar)
+        XCTAssertEqual(fire, date(24, 20))
+        XCTAssertLessThan(fire, date(25, 1))
+    }
+
+    // MARK: - Training completion
+
+    func testEmptyCountsNotComplete() {
+        XCTAssertFalse(NotificationManager.isTrainingComplete(counts: [:]))
+    }
+
+    func testPartialCountsNotComplete() {
+        XCTAssertFalse(NotificationManager.isTrainingComplete(counts: [
+            "深蹲": 4, "推肩": 4, "俯卧撑": 4]))
+    }
+
+    func testAllSetsComplete() {
+        XCTAssertTrue(NotificationManager.isTrainingComplete(counts: [
+            "深蹲": 4, "推肩": 4, "俯卧撑": 4, "单臂划船": 4]))
+    }
+
+    func testExtraSetsStillComplete() {
+        XCTAssertTrue(NotificationManager.isTrainingComplete(counts: [
+            "深蹲": 5, "推肩": 4, "俯卧撑": 4, "单臂划船": 4]))
+    }
+
+    // MARK: - Fitness body and identifier
+
+    func testFitnessBodyWhenNothingDone() {
+        XCTAssertEqual(
+            NotificationManager.fitnessBody(remainingSets: 16),
+            "今天还没动，空了动一动？")
+    }
+
+    func testFitnessBodyWhenSomeLeft() {
+        XCTAssertEqual(
+            NotificationManager.fitnessBody(remainingSets: 3),
+            "今天还差 3 组，空了动一动。")
+    }
+
+    func testFitnessBodyIsOneSentence() {
+        for remaining in [16, 5, 1] {
+            let body = NotificationManager.fitnessBody(remainingSets: remaining)
+            XCTAssertFalse(body.contains("\n"), "fitness body must be one line: \(body)")
+        }
+    }
+
+    func testFitnessIdentifierEmbedsDayKey() {
+        XCTAssertEqual(
+            NotificationManager.fitnessIdentifier(
+                on: date(24, 15), endHour: 4, calendar: calendar),
+            "hud-fitness-2026-12-24")
+    }
+}

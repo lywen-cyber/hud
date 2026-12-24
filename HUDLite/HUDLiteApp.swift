@@ -1,10 +1,17 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct HUDLiteApp: App {
     @StateObject private var store = HUDStore()
     @Environment(\.scenePhase) private var phase
     @AppStorage("appearance.theme") private var theme = AppTheme.light
+
+    init() {
+        // Route notification taps (calendar event detail) into the app.
+        // No permission is requested here.
+        UNUserNotificationCenter.current().delegate = NotificationResponseDelegate.shared
+    }
 
     var body: some Scene {
         WindowGroup {

@@ -118,6 +118,7 @@ enum NotificationManager {
                                calendar: Calendar = .current) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "HH:mm"
         let time = formatter.string(from: event.start)
         let startDay = calendar.startOfDay(for: event.start)

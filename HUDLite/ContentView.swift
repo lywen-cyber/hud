@@ -26,6 +26,7 @@ enum Tab: String, CaseIterable {
 struct ContentView: View {
     @State private var tab: Tab = .today
     @EnvironmentObject private var store: HUDStore
+    @StateObject private var notificationRouter = NotificationManager.router
     @State private var confirmReset = false
     @State private var tabBarHeight: CGFloat = 70
 
@@ -111,6 +112,9 @@ struct ContentView: View {
         } message: {
             Text("原 state.json 会改名备份保留，不会删除；App 将从空记录重新开始。建议先导出原文件。")
         }
+        .sheet(item: $notificationRouter.pendingEvent) { event in
+            CalendarEventDetailSheet(event: event)
+        }
     }
 
     @ViewBuilder
@@ -195,5 +199,37 @@ extension EnvironmentValues {
     var hudTabBarClearance: CGFloat {
         get { self[HUDTabBarClearanceKey.self] }
         set { self[HUDTabBarClearanceKey.self] = newValue }
+    }
+}
+
+/// Detail shown when a calendar notification is tapped: title, time
+/// range, and a single dismiss button. Nothing is edited here.
+private struct CalendarEventDetailSheet: View {
+    var event: CalendarSignals.UpcomingEvent
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(event.title)
+                .font(.title3.bold())
+            Text(timeRange)
+                .font(.body)
+                .foregroundColor(ExpeditionStyle.muted)
+            Button("知道了") { dismiss() }
+                .expeditionPrimaryButton()
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ExpeditionStyle.background)
+        .presentationDetents([.medium])
+    }
+
+    private var timeRange: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "MM月dd日 HH:mm"
+        let start = formatter.string(from: event.start)
+        formatter.dateFormat = "HH:mm"
+        return "\(start) – \(formatter.string(from: event.end))"
     }
 }

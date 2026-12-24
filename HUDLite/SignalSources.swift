@@ -14,7 +14,7 @@ enum CalendarSignals {
     private static let cacheKey = "signals.calendarSummary"
     private static let eventsKey = "signals.calendarEvents"
 
-    struct UpcomingEvent: Codable, Sendable {
+    struct UpcomingEvent: Codable, Sendable, Identifiable {
         var id: String
         var title: String
         var start: Date
