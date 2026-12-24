@@ -12,9 +12,12 @@ struct HUDLiteApp: App {
                 .preferredColorScheme(theme.scheme)
                 .onAppear {
                     NotificationManager.requestAuthorizationIfNeeded()
-                    CalendarSignals.requestAccessIfNeeded()
+                    // Calendar/Health access is NOT asked here on purpose:
+                    // the HealthKit sheet would cover the whole app on
+                    // first launch. The user connects them from
+                    // MuseView ("AI 与同步" -> 信号来源) instead.
+                    // refresh() is safe while unauthorized (clears cache).
                     CalendarSignals.refresh()
-                    HealthSignals.requestAccessIfNeeded()
                     Task { await HealthSignals.refresh() }
                     NotificationManager.scheduleAllAlerts(store: store)
                     Task { await NotificationManager.refreshRemoteSignals(store: store) }

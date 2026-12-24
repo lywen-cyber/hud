@@ -23,11 +23,34 @@ enum CalendarSignals {
     }
 
     /// Ask once; read-only access is enough (iOS 17+).
-    static func requestAccessIfNeeded() {
+    /// Only call from explicit user action (settings), never on launch:
+    /// the system prompt covers the screen until answered.
+    static func requestAccessIfNeeded(onComplete: (() -> Void)? = nil) {
         guard EKEventStore.authorizationStatus(for: .event) == .notDetermined
-        else { return }
+        else {
+            onComplete?()
+            return
+        }
         store.requestFullAccessToEvents { _, _ in
-            Task { @MainActor in refresh() }
+            Task { @MainActor in
+                refresh()
+                onComplete?()
+            }
+        }
+    }
+
+    static var isDenied: Bool {
+        let status = EKEventStore.authorizationStatus(for: .event)
+        return status == .denied || status == .restricted
+    }
+
+    static func authorizationDescription() -> String {
+        switch EKEventStore.authorizationStatus(for: .event) {
+        case .fullAccess, .authorized: return "已连接"
+        case .denied, .restricted: return "已拒绝，去系统设置里打开"
+        case .writeOnly: return "仅可写入，未接读取"
+        case .notDetermined: return "未连接"
+        @unknown default: return "未连接"
         }
     }
 
@@ -99,8 +122,13 @@ enum HealthSignals {
     private static let store = HKHealthStore()
     private static let cacheKey = "signals.healthSummary"
 
-    static func requestAccessIfNeeded() {
-        guard HKHealthStore.isHealthDataAvailable() else { return }
+    /// Only call from explicit user action (settings), never on launch:
+    /// the HealthKit sheet covers the whole app until answered.
+    static func requestAccessIfNeeded(onComplete: (() -> Void)? = nil) {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            onComplete?()
+            return
+        }
         var types = Set<HKObjectType>()
         if let sleep = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) {
             types.insert(sleep)
@@ -110,8 +138,36 @@ enum HealthSignals {
         }
         types.insert(HKObjectType.workoutType())
         store.requestAuthorization(toShare: [], read: types) { _, _ in
-            Task { @MainActor in await refresh() }
+            Task { @MainActor in
+                await refresh()
+                onComplete?()
+            }
         }
+    }
+
+    private static var readTypes: [HKObjectType] {
+        var types: [HKObjectType] = []
+        if let sleep = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) {
+            types.append(sleep)
+        }
+        if let steps = HKObjectType.quantityType(forIdentifier: .stepCount) {
+            types.append(steps)
+        }
+        types.append(HKObjectType.workoutType())
+        return types
+    }
+
+    static var isDenied: Bool {
+        let states = readTypes.map { store.authorizationStatus(for: $0) }
+        return !states.isEmpty
+            && states.allSatisfy { $0 == .sharingDenied }
+    }
+
+    static func authorizationDescription() -> String {
+        let states = readTypes.map { store.authorizationStatus(for: $0) }
+        if states.allSatisfy({ $0 == .notDetermined }) { return "未连接" }
+        if states.contains(.sharingAuthorized) { return "已连接" }
+        return "已拒绝，去系统设置里打开"
     }
 
     @MainActor

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct MuseRequest: Codable, Equatable, Sendable {
@@ -93,8 +94,47 @@ struct MuseView: View {
     @State private var pastedReply = ""
     @State private var showPaste = false
     @State private var showNewMission = false
+    @State private var calendarPermission = ""
+    @State private var healthPermission = ""
     @State private var pasteError = ""
     @State private var showingChat = false
+
+    private func refreshSignalPermissions() {
+        calendarPermission = CalendarSignals.authorizationDescription()
+        healthPermission = HealthSignals.authorizationDescription()
+    }
+
+    private func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
+    private func connectCalendar() {
+        if CalendarSignals.isDenied { openSystemSettings(); return }
+        CalendarSignals.requestAccessIfNeeded { refreshSignalPermissions() }
+    }
+
+    private func connectHealth() {
+        if HealthSignals.isDenied { openSystemSettings(); return }
+        HealthSignals.requestAccessIfNeeded { refreshSignalPermissions() }
+    }
+
+    private func signalRow(title: String, status: String, action: @escaping () -> Void) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(status.isEmpty ? "未连接" : status)
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if status != "已连接" {
+                Button(status.contains("已拒绝") ? "去设置打开" : "连接", action: action)
+            } else {
+                Label("已连接", systemImage: "checkmark")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
 
     private func longValue(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -132,6 +172,17 @@ struct MuseView: View {
                 Text("点上方「和 AI 对话」开始聊天；一句话整理任务可在主线编辑页使用。需要调整连接时，打开聊天连接设置。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            Section("信号来源") {
+                signalRow(title: "日历", status: calendarPermission) {
+                    connectCalendar()
+                }
+                signalRow(title: "健康", status: healthPermission) {
+                    connectHealth()
+                }
+                Text("接上后，助理做计划时会参考你的日程和身体状态；不接也不影响其他功能。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .onAppear { refreshSignalPermissions() }
             Section("连接 Muse（文件桥）") {
                 Button(bookmark.isEmpty ? "选择共享文件夹" : "更换共享文件夹") { choosingFolder = true }
                 Text("通过 iCloud Drive 文件夹与 Mac 上的 Muse 交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
