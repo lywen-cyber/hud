@@ -97,6 +97,60 @@ struct ExpeditionProgressRing: View {
     }
 }
 
+/// Group header, the one form for Tools groups, Today sections and the
+/// books group: a small low-saturation warm dot + bold group name +
+/// a warm-gray count ("n/m") on the right (nil count hides it: the
+/// fitness card carries its count in the progress ring below the
+/// header instead). The dot color comes from the existing warm
+/// tokens only (terracotta shades, warm umber, gold) — never green.
+/// The count is plain muted text, not a badge, and stays its own
+/// element so UI tests can still read it.
+struct GroupHeader<Trailing: View>: View {
+    let title: String
+    let dot: Color
+    let count: String?
+    let trailing: () -> Trailing
+
+    /// Plain header: dot + title + count, nothing after the count.
+    init(title: String, dot: Color, count: String?) where Trailing == EmptyView {
+        self.title = title
+        self.dot = dot
+        self.count = count
+        self.trailing = { EmptyView() }
+    }
+
+    /// Header with a trailing action (e.g. 打卡 / 添加) after the count.
+    init(title: String, dot: Color, count: String?,
+         @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.title = title
+        self.dot = dot
+        self.count = count
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(dot)
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.headline)
+                .fontWeight(.bold)
+                .foregroundStyle(ExpeditionStyle.ink)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if let count {
+                Text(count)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(ExpeditionStyle.muted)
+                    .fixedSize()
+            }
+            trailing()
+        }
+    }
+}
+
 struct ExpeditionArt: View {
     var tint: Color = ExpeditionStyle.mint
 

@@ -213,8 +213,8 @@ struct TodayView: View {
             briefCard
 
             if !priorityItems.isEmpty {
-                Text("待处理 · 按紧急程度")
-                    .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                GroupHeader(title: "待处理 · 按紧急程度", dot: ExpeditionStyle.mint,
+                            count: "\(priorityItems.count)/\(pendingCount)")
                 ForEach(priorityItems) { item in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
@@ -264,6 +264,9 @@ struct TodayView: View {
     }
 
     private var toolsContent: some View {
+        // Group-header counts are the items listed under each header
+        // (钱包 2: strip + 保命垫; 指南 3; 角色 2: progress + status;
+        // 历史 1). 书目 and 训练 carry real progress instead.
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("工具")
@@ -276,32 +279,28 @@ struct TodayView: View {
                     Image(systemName: "sparkles").frame(width: 44, height: 44)
                 }.accessibilityLabel("AI 与同步")
             }
-            Text("钱包")
-                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            GroupHeader(title: "钱包", dot: ExpeditionStyle.gold, count: "2/2")
             HUDWalletStrip(sheet: $sheet, now: today)
             miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled",
                       color: ExpeditionStyle.gold) { sheet = .finance }
-            Text("指南")
-                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            GroupHeader(title: "指南", dot: ExpeditionStyle.mint, count: "3/3")
             miniPanel("生存指南", detail: "章节与搜索", icon: "book.pages.fill",
                       color: ExpeditionStyle.mint) { showingGuide = true }
             miniPanel(starterComplete ? "查看新手规划" : "新手任务", detail: "从十年后倒推",
                       icon: "flag.fill", color: ExpeditionStyle.gold) { sheet = .starter }
             miniPanel("今日锦囊", detail: "每天一句", icon: "sparkles",
                       color: ExpeditionStyle.mint) { sheet = .tip }
-            Text("书目")
-                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            GroupHeader(title: "书目", dot: ExpeditionStyle.sky,
+                        count: "\(booksProgress.read)/\(booksProgress.total)")
             CognitionBoardCard(sheet: $sheet)
-            Text("角色")
-                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            GroupHeader(title: "角色", dot: ExpeditionStyle.mint.opacity(0.55), count: "2/2")
             HUDProgressBar(now: today)
             statusPanel
-            Text("训练")
-                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            GroupHeader(title: "训练", dot: ExpeditionStyle.sky,
+                        count: "\(trainingProgress.done)/\(trainingProgress.total)")
             miniPanel("训练打卡", detail: "深蹲 · 推肩 · 俯卧撑 · 划船", icon: "dumbbell.fill",
                       color: ExpeditionStyle.mint) { sheet = .fitness }
-            Text("历史")
-                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            GroupHeader(title: "历史", dot: ExpeditionStyle.gold.opacity(0.6), count: "1/1")
             miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill",
                       color: ExpeditionStyle.mint) { sheet = .history }
         }
@@ -328,6 +327,21 @@ struct TodayView: View {
         var draft = store.data.days[HUDStore.dayKey(today)] ?? DailyCheck()
         draft.plan = .training
         return draft
+    }
+
+    /// Books progress for the 书目 group header: read / total.
+    private var booksProgress: (read: Int, total: Int) {
+        let books = store.data.cognition
+        return (books.filter { $0.tag == "已读" }.count, books.count)
+    }
+
+    /// Today's training progress for the 训练 group header: sets done / total.
+    private var trainingProgress: (done: Int, total: Int) {
+        let counts = store.data.days[HUDStore.dayKey(today)]?.exerciseCounts
+        let done = TrainingSession.exercises.reduce(0) {
+            $0 + min(max(counts?[$1.name] ?? 0, 0), $1.sets)
+        }
+        return (done, TrainingSession.totalSets)
     }
 
     private var statusPanel: some View {

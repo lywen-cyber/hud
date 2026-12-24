@@ -553,9 +553,8 @@ struct HUDBoardSection: View {
     private var willBanner: some View {
         Button { sheet = .wallet } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Text("意志充能")
-                    .font(.headline)
-                    .foregroundColor(ExpeditionStyle.ink)
+                GroupHeader(title: "意志充能", dot: ExpeditionStyle.gold,
+                            count: "\(store.data.willFilled)/5")
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(ExpeditionStyle.line)
@@ -565,13 +564,9 @@ struct HUDBoardSection: View {
                     }
                 }
                 .frame(height: 6)
-                HStack {
-                    Text("点按调整")
-                        .font(.caption2.bold())
-                    Text("\(store.data.willFilled)/5")
-                        .font(.caption2.bold().monospacedDigit())
-                }
-                .foregroundColor(ExpeditionStyle.muted)
+                Text("点按调整")
+                    .font(.caption2.bold())
+                    .foregroundColor(ExpeditionStyle.muted)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -627,30 +622,20 @@ struct HUDBoardSection: View {
         .expeditionPanel()
     }
 
-    /// Fitness header: icon + title + 打卡 button in one row while
+    /// Fitness header: dot + title + 打卡 button in one row while
     /// it fits; at narrow widths or accessibility text sizes the
     /// button drops to its own full-width row instead of squeezing
-    /// the title out of the card. Progress lives in the ring below
-    /// the header now, not in a count badge here.
+    /// the title out of the card. The count lives in the progress
+    /// ring below the header now (warm step 3), not in this row.
     private func fitnessHeader() -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack {
-                cardTitleIcon("figure.strengthtraining.traditional", tint: ExpeditionStyle.sky)
-                Text("生存")
-                    .font(.headline)
-                Spacer()
+            GroupHeader(title: "生存", dot: ExpeditionStyle.sky, count: nil) {
                 checkinButton()
             }
-            .foregroundColor(ExpeditionStyle.ink)
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    cardTitleIcon("figure.strengthtraining.traditional", tint: ExpeditionStyle.sky)
-                    Text("生存")
-                        .font(.headline)
-                }
+                GroupHeader(title: "生存", dot: ExpeditionStyle.sky, count: nil)
                 checkinButton(fullWidth: true)
             }
-            .foregroundColor(ExpeditionStyle.ink)
         }
     }
 
@@ -773,6 +758,11 @@ struct CognitionBoardCard: View {
     @State private var editingBook: CognitionBook?
     @State private var deletingBook: CognitionBook?
 
+    /// Read books for the header count: 已读 / total.
+    private var readCount: Int {
+        store.data.cognition.filter { $0.tag == "已读" }.count
+    }
+
     /// Progress by tag: 已读 / 待读 / 重读.
     private var progressLine: String {
         let books = store.data.cognition
@@ -784,12 +774,8 @@ struct CognitionBoardCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                cardTitleIcon("book.fill", tint: ExpeditionStyle.mint)
-                Text("认知")
-                    .font(.headline)
-                Spacer()
-                countBadge("\(store.data.cognition.count) 本在列")
+            GroupHeader(title: "认知", dot: ExpeditionStyle.sky,
+                        count: "已读 \(readCount)/\(store.data.cognition.count)") {
                 Button("添加") { sheet = .book }
                     .font(.footnote.bold())
                     .foregroundColor(ExpeditionStyle.ink)
@@ -800,7 +786,6 @@ struct CognitionBoardCard: View {
                     .contentShape(Capsule())
                     .accessibilityLabel("添加书目")
             }
-            .foregroundColor(ExpeditionStyle.ink)
             Text(progressLine)
                 .font(.caption)
                 .foregroundColor(ExpeditionStyle.muted)
@@ -851,31 +836,6 @@ struct CognitionBoardCard: View {
             Button("取消", role: .cancel) { deletingBook = nil }
         }
     }
-}
-
-/// Title-row accent only: a small 40pt badged icon in the card's
-/// accent color (sky for fitness, mint for cognition). Pastel
-/// survives nowhere else on the board.
-private func cardTitleIcon(_ systemName: String, tint: Color) -> some View {
-    Image(systemName: systemName)
-        .font(.system(size: 18))
-        .foregroundStyle(tint)
-        .frame(width: 40, height: 40)
-        .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(tint.opacity(0.35), lineWidth: 1))
-        .accessibilityHidden(true)
-}
-
-/// Small inline count capsule (replaces PillBadge): caption2 bold,
-/// ink text, line background.
-private func countBadge(_ text: String) -> some View {
-    Text(text)
-        .font(.caption2.bold())
-        .foregroundColor(ExpeditionStyle.ink)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(ExpeditionStyle.line.opacity(0.35))
-        .clipShape(Capsule())
 }
 
 // MARK: - Wallet + will editor (user enters their own numbers on-device)
