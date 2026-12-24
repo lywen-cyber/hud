@@ -8,7 +8,6 @@ struct InspirationView: View {
     @State private var editing: Idea?
     @State private var deleting: Idea?
     @State private var openingMission: Mission?
-    @State private var chattingIdea: Idea?
     @State private var expandedIdeas: Set<UUID> = []
 
     var body: some View {
@@ -83,13 +82,13 @@ struct InspirationView: View {
                             }
                             Spacer()
                             Button("开始对话") {
-                                    // Drop the keyboard first so the chat
-                                    // sheet is not presented while the
+                                    // Drop the keyboard first so the tab
+                                    // switch is not presented while the
                                     // keyboard is animating away.
                                     UIApplication.shared.sendAction(
                                         #selector(UIResponder.resignFirstResponder),
                                         to: nil, from: nil, for: nil)
-                                    chattingIdea = idea
+                                    store.requestChatOpening(text: idea.text)
                                 }
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(ExpeditionStyle.mint)
@@ -120,9 +119,6 @@ struct InspirationView: View {
         }
         .sheet(item: $openingMission) { mission in
             NavigationStack { MissionEditor(draft: mission, isNew: false) }
-        }
-        .sheet(item: $chattingIdea) { idea in
-            NavigationStack { ChatView(openingText: idea.text) }
         }
         .confirmationDialog("删除这条灵感？", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }),

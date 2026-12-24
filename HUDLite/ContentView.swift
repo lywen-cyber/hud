@@ -26,7 +26,6 @@ enum Tab: String, CaseIterable {
 }
 
 struct ContentView: View {
-    @Environment(\.colorScheme) private var scheme
     @State private var tab: Tab = .today
     @EnvironmentObject private var store: HUDStore
     @State private var confirmReset = false
@@ -74,6 +73,11 @@ struct ContentView: View {
                 UIApplication.shared.sendAction(
                     #selector(UIResponder.resignFirstResponder),
                     to: nil, from: nil, for: nil)
+            }
+            .onChange(of: store.chatOpeningRequest) { _, request in
+                // An idea or the Muse page asked to open the chat: switch
+                // to the Messages tab; ChatView consumes the request.
+                if request != nil { tab = .messages }
             }
 
             // Floating frosted-glass capsule nav (HUD Lite style).
@@ -136,7 +140,7 @@ struct ContentView: View {
                                 .font(.title3.weight(.semibold))
                             if hasUnread {
                                 Circle()
-                                    .fill(HUDTheme.unreadRed)
+                                    .fill(ExpeditionStyle.danger)
                                     .frame(width: 7, height: 7)
                                     .offset(x: 4, y: -2)
                                     .accessibilityHidden(true)
@@ -147,14 +151,14 @@ struct ContentView: View {
                             .tracking(0.4)
                     }
                     .foregroundColor(tab == item
-                        ? HUDTheme.navSelectedText(scheme)
-                        : HUDTheme.navUnselected(scheme))
+                        ? ExpeditionStyle.mint
+                        : ExpeditionStyle.muted)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .padding(.vertical, 10)
                     .contentShape(Rectangle())
                     .background(
                         tab == item
-                            ? HUDTheme.navSelectedBg(scheme)
+                            ? ExpeditionStyle.mint.opacity(0.14)
                             : Color.clear
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 999))

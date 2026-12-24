@@ -9,7 +9,7 @@ struct MessagesView: View {
 
     var body: some View {
         NavigationStack {
-            ChatView(openingText: nil, showsCloseButton: false, persistHistory: true)
+            ChatView()
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showInbox = true } label: {

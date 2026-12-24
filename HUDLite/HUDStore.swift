@@ -287,6 +287,15 @@ extension HUDData {
     }
 }
 
+/// Session-only request to open the Messages chat, optionally seeding it
+/// with a user message (e.g. an idea's text). It is not part of HUDData
+/// and is never persisted: it only routes the user to the one persistent
+/// chat history owned by the Messages tab.
+struct ChatOpeningRequest: Equatable {
+    let id = UUID()
+    let text: String?
+}
+
 @MainActor
 final class HUDStore: ObservableObject {
     @Published private(set) var data: HUDData
@@ -295,6 +304,18 @@ final class HUDStore: ObservableObject {
     /// Writes stay blocked until the user exports the file and resets,
     /// so a corrupt file is never silently overwritten.
     @Published private(set) var loadFailed = false
+    /// Pending request to open the Messages chat (see ChatOpeningRequest).
+    /// Session-only; cleared once ChatView has consumed it.
+    @Published var chatOpeningRequest: ChatOpeningRequest?
+
+    /// Ask the Messages tab to open the chat, optionally sending `text`
+    /// as the first user message once the chat is visible.
+    func requestChatOpening(text: String?) {
+        chatOpeningRequest = ChatOpeningRequest(text: text)
+    }
+
+    /// Consume the pending chat-opening request.
+    func clearChatOpening() { chatOpeningRequest = nil }
     private let file: URL
     private var canWrite = true
     /// Serial queue for JSON encode + atomic write, off the main thread.
