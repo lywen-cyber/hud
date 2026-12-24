@@ -55,7 +55,7 @@ private enum ServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .configuration: return "请填写有效的 HTTPS 服务地址和访问令牌。"
-        case .weakToken: return "访问令牌太弱，服务端会拒绝。请用 32 位以上高熵随机字符，例如 python3 -c 'import secrets; print(secrets.token_urlsafe(32))' 生成。"
+        case .weakToken: return "访问令牌不符合服务要求，请检查后重试。"
         case .response: return "服务没有返回有效结果，请检查地址、令牌和服务状态。"
         case .credential: return "无法将令牌保存到钥匙串。"
         case .rejected: return "服务拒绝了请求，请检查地址、令牌和任务内容。"
@@ -235,9 +235,9 @@ struct BackendView: View {
     var body: some View {
         Form {
             Section("私人 AI 服务") {
-                Text("连接你运行的 Oucef 服务。服务端调用模型并保存任务，访问令牌保存在本机钥匙串。")
+                Text("连接服务后，提交主线并生成汇报。需要持续跟进时，可开启定期汇报。")
                     .font(.footnote)
-                Text("这个 Python 服务尚未部署。当前聊天和任务整理走 Cloudflare Worker；此页留给以后的定时汇报。")
+                Text("提交后可在此查看结果、同步主线、立即运行或停止任务。")
                     .font(.footnote).foregroundStyle(.secondary)
                 TextField("HTTPS 服务地址", text: $draftAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
