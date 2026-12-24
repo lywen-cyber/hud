@@ -38,7 +38,7 @@ struct ChatView: View {
     @State private var didSendOpening = false
     @State private var error: String?
     @State private var showSettings = false
-    @State private var showVoice = false
+    @State private var voiceActive = false
     @State private var showMemory = false
     @State private var pendingAction: AssistantAction?
     @State private var pendingMessageID: UUID?
@@ -92,6 +92,9 @@ struct ChatView: View {
                         }
                         ForEach(messages) { message in
                             VStack(alignment: .leading, spacing: 8) {
+                                if let seconds = message.voiceCallSeconds {
+                                    voiceCallBubble(message, seconds: seconds)
+                                } else {
                                 HStack {
                                     if message.role == .user { Spacer(minLength: 48) }
                                     Text(message.content)
@@ -104,6 +107,7 @@ struct ChatView: View {
                                                     in: RoundedRectangle(cornerRadius: 16))
                                         .textSelection(.enabled)
                                     if message.role == .assistant { Spacer(minLength: 48) }
+                                }
                                 }
                                 if message.role == .assistant {
                                     actionBar(for: message)
@@ -129,6 +133,10 @@ struct ChatView: View {
                             }
                             .id(message.id)
                         }
+                        if voiceActive {
+                            VoiceCallCard(controller: voice)
+                                .id("voice-card")
+                        }
                         if isSending {
                             ProgressView("AI 正在回复…")
                                 .font(.footnote)
@@ -146,6 +154,9 @@ struct ChatView: View {
                 }
                 .onChange(of: isSending) { _, sending in
                     if sending { scrollToBottom(reader, id: "waiting") }
+                }
+                .onChange(of: voice.turns.count) { _, _ in
+                    if voiceActive { scrollToBottom(reader, id: "voice-card") }
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -193,16 +204,20 @@ struct ChatView: View {
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
+                    if voiceActive {
+                        VoiceControlBar(controller: voice) { voiceActive = false }
+                    } else {
                     HStack(spacing: 10) {
-                        TextField("跟 AI 说一句…", text: $text)
+                        TextField("按住说话，点按打字", text: $text)
                             .submitLabel(.send)
                             .onSubmit { send(text) }
                             .padding(.horizontal, 12)
                             .frame(minHeight: 44)
                             .background(ExpeditionStyle.panel,
                                         in: RoundedRectangle(cornerRadius: 12))
+                            .onLongPressGesture(minimumDuration: 0.4) { startVoiceCall() }
                         Button {
-                            showVoice = true
+                            startVoiceCall()
                         } label: {
                             Image(systemName: "phone.fill")
                                 .font(.body.bold())
@@ -218,6 +233,7 @@ struct ChatView: View {
                             .frame(minWidth: 56, minHeight: 44)
                             .background(ExpeditionStyle.mint, in: Capsule())
                             .disabled(isSending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
                     }
                 }
                 .padding(16)
@@ -246,19 +262,6 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showMemory) {
             NavigationStack { AssistantMemoryView(memories: memories) }
-        }
-        .sheet(isPresented: $showVoice, onDismiss: { voice.stop() }) {
-            NavigationStack {
-                VoiceCallPanel(
-                    controller: voice,
-                    history: messages,
-                    context: AssistantContext.build(store: store),
-                    onClose: { showVoice = false }
-                )
-                .navigationTitle("实时语音")
-                .navigationBarTitleDisplayMode(.inline)
-            }
-            .presentationDetents([.medium, .large])
         }
         .sheet(item: $pendingAction, onDismiss: { pendingMessageID = nil }) { proposed in
             NavigationStack {
@@ -303,6 +306,39 @@ struct ChatView: View {
             didSendOpening = true
             send(openingText)
         }
+    }
+
+    private func startVoiceCall() {
+        voice.onCallEnded = { turns, seconds in
+            let transcript = turns.map {
+                ($0.role == .user ? "你：" : "AI：") + $0.content
+            }.joined(separator: "\n")
+            messages.append(ChatMessage(role: .assistant, content: transcript,
+                                        voiceCallSeconds: seconds))
+        }
+        voiceActive = true
+        voice.start(history: messages, context: AssistantContext.build(store: store))
+    }
+
+    private func voiceCallBubble(_ message: ChatMessage, seconds: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "phone.fill")
+                    .font(.caption.bold())
+                    .foregroundStyle(ExpeditionStyle.mint)
+                Text("Voice call · \(durationText(seconds: seconds))")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(ExpeditionStyle.ink)
+            }
+            Text(message.content)
+                .font(.caption)
+                .foregroundStyle(ExpeditionStyle.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ExpeditionStyle.panel, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func scrollToBottom(_ reader: ScrollViewProxy, id: some Hashable) {

@@ -15,13 +15,17 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let role: Role
     let content: String
+    /// Set for a finished voice call: content holds the full
+    /// transcript, this holds its length in seconds.
+    var voiceCallSeconds: Int?
 
-    private enum CodingKeys: String, CodingKey { case role, content }
+    private enum CodingKeys: String, CodingKey { case role, content, voiceCallSeconds }
 
-    init(id: UUID = UUID(), role: Role, content: String) {
+    init(id: UUID = UUID(), role: Role, content: String, voiceCallSeconds: Int? = nil) {
         self.id = id
         self.role = role
         self.content = content
+        self.voiceCallSeconds = voiceCallSeconds
     }
 
     init(from decoder: Decoder) throws {
@@ -29,6 +33,7 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
         id = UUID()
         role = try values.decode(Role.self, forKey: .role)
         content = try values.decode(String.self, forKey: .content)
+        voiceCallSeconds = try values.decodeIfPresent(Int.self, forKey: .voiceCallSeconds)
     }
 }
 

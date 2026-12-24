@@ -29,6 +29,11 @@ final class VoiceCallController: ObservableObject {
     @Published var liveTranscript = ""
     @Published var lastReply = ""
     @Published var sessionReadyNote = ""
+    /// This call's turns only, in order, for the inline transcript.
+    @Published var turns: [ChatMessage] = []
+    @Published var startedAt: Date?
+    /// Fired once when a call with turns ends: transcript + seconds.
+    var onCallEnded: (([ChatMessage], Int) -> Void)?
 
     private var sttTask: URLSessionWebSocketTask?
     private var ttsTask: URLSessionWebSocketTask?
@@ -41,6 +46,13 @@ final class VoiceCallController: ObservableObject {
     private var history: [ChatMessage] = []
     private var context: AssistantContext?
     private var processingTurn = false
+    private var ttsEndpoint: VoiceEndpointInfo?
+    private var flushWaiter: CheckedContinuation<Void, Never>?
+    private var scheduledBuffers = 0
+    private var finishedBuffers = 0
+    private var bufferedFrames = 0
+    private var playbackStarted = false
+    private var playbackWaiter: CheckedContinuation<Void, Never>?
     private var sttSampleRate: Double = 16_000
     private var ttsSampleRate: Double = 24_000
 
@@ -52,7 +64,11 @@ final class VoiceCallController: ObservableObject {
     func start(history: [ChatMessage], context: AssistantContext?) {
         guard phase == .idle || isFailed else { return }
         self.history = history
-        self.context = context
+        var spoken = context
+        spoken?.profile += "现在是语音通话：用口语短句回复，最多两三句，不用列表、标题和 markdown，数字和时间说完整。"
+        self.context = spoken
+        turns = []
+        startedAt = Date()
         liveTranscript = ""
         lastReply = ""
         sessionReadyNote = ""
@@ -62,6 +78,10 @@ final class VoiceCallController: ObservableObject {
     }
 
     func stop() {
+        if callActive, !turns.isEmpty, let startedAt {
+            onCallEnded?(turns, max(1, Int(Date().timeIntervalSince(startedAt))))
+        }
+        startedAt = nil
         callActive = false
         processingTurn = false
         tearDownAudio()
@@ -130,6 +150,7 @@ final class VoiceCallController: ObservableObject {
         ttsSampleRate = Double(session.tts.sample_rate ?? 24_000)
 
         try connectSTT(session.stt)
+        try await connectTTS(session.tts)
         try await startMicCapture()
         guard callActive else { return }
         phase = .listening
@@ -223,20 +244,21 @@ final class VoiceCallController: ObservableObject {
         defer { processingTurn = false }
         guard callActive else { return }
         phase = .thinking
-        history.append(ChatMessage(role: .user, content: transcript))
+        let userTurn = ChatMessage(role: .user, content: transcript)
+        history.append(userTurn)
+        turns.append(userTurn)
         liveTranscript = transcript
         do {
             // Voice keeps to spoken replies for now; proposed actions
             // surface in text chat where they can be confirmed.
             let reply = try await OpenRouterClient.chat(messages: history, context: context).reply
             guard callActive else { return }
-            history.append(ChatMessage(role: .assistant, content: reply))
+            let aiTurn = ChatMessage(role: .assistant, content: reply)
+            history.append(aiTurn)
+            turns.append(aiTurn)
             lastReply = reply
             phase = .speaking
-            // Re-mint TTS token if needed by opening a fresh session for TTS only.
-            let session = try await ChatWorkerClient.stored().createAssemblyAIVoiceSession()
-            guard callActive else { return }
-            try await speak(reply, endpoint: session.tts)
+            try await speak(reply)
             guard callActive else { return }
             phase = .listening
         } catch {
@@ -247,7 +269,8 @@ final class VoiceCallController: ObservableObject {
         }
     }
 
-    private func speak(_ text: String, endpoint: VoiceEndpointInfo) async throws {
+    /// One TTS socket for the whole call, opened at call start.
+    private func connectTTS(_ endpoint: VoiceEndpointInfo) async throws {
         guard var components = URLComponents(string: endpoint.websocket_url) else {
             throw VoiceSessionError.failed
         }
@@ -260,31 +283,89 @@ final class VoiceCallController: ObservableObject {
         items.append(URLQueryItem(name: "token", value: endpoint.token))
         components.queryItems = items
         guard let url = components.url else { throw VoiceSessionError.failed }
-
+        ttsSampleRate = Double(endpoint.sample_rate ?? 24_000)
+        ttsEndpoint = endpoint
         let session = URLSession(configuration: .default)
         ttsSession = session
         let task = session.webSocketTask(with: url)
         ttsTask = task
         task.resume()
-
         try await waitForTTSBegin(task)
-        let chunks = chunkText(text, limit: 400)
-        for chunk in chunks {
-            let payloadObj: [String: Any] = ["type": "Generate", "text": chunk]
-            let payload = try JSONSerialization.data(withJSONObject: payloadObj)
+        try preparePlayback(sampleRate: ttsSampleRate)
+        receiveTTSLoop(task)
+    }
+
+    /// Feed the reply sentence by sentence so the first sentence
+    /// starts speaking while later ones are still synthesizing.
+    private func speak(_ text: String) async throws {
+        guard let task = ttsTask else { throw VoiceSessionError.failed }
+        scheduledBuffers = 0
+        finishedBuffers = 0
+        bufferedFrames = 0
+        playbackStarted = false
+        for sentence in sentences(of: text) {
+            let payload = try JSONSerialization.data(
+                withJSONObject: ["type": "Generate", "text": sentence])
             try await task.send(.string(String(decoding: payload, as: UTF8.self)))
         }
         let flush = try JSONSerialization.data(withJSONObject: ["type": "Flush"] as [String: Any])
         try await task.send(.string(String(decoding: flush, as: UTF8.self)))
+        await withCheckedContinuation { flushWaiter = $0 }
+        await waitForPlaybackDone()
+    }
 
-        try await preparePlayback(sampleRate: ttsSampleRate)
-        try await receiveTTSAudio(task)
-        let terminate = try JSONSerialization.data(withJSONObject: ["type": "Terminate"] as [String: Any])
-        try? await task.send(.string(String(decoding: terminate, as: UTF8.self)))
-        task.cancel(with: .goingAway, reason: nil)
-        ttsTask = nil
-        ttsSession?.invalidateAndCancel()
-        ttsSession = nil
+    private func sentences(of text: String) -> [String] {
+        var result: [String] = []
+        var current = ""
+        for ch in text {
+            current.append(ch)
+            if "。！？.!?\n".contains(ch), current.count >= 2 {
+                result.append(current)
+                current = ""
+            }
+        }
+        if !current.trimmingCharacters(in: .whitespaces).isEmpty { result.append(current) }
+        return result.isEmpty ? [text] : result
+    }
+
+    private func receiveTTSLoop(_ task: URLSessionWebSocketTask) {
+        task.receive { [weak self] result in
+            Task { @MainActor in
+                guard let self, self.callActive else { return }
+                if case .success(let message) = result {
+                    self.handleTTSMessage(message)
+                    self.receiveTTSLoop(task)
+                }
+            }
+        }
+    }
+
+    private func handleTTSMessage(_ message: URLSessionWebSocketTask.Message) {
+        let text: String
+        switch message {
+        case .string(let value): text = value
+        case .data(let data): text = String(decoding: data, as: UTF8.self)
+        @unknown default: return
+        }
+        guard let data = text.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = json["type"] as? String else { return }
+        if type == "Audio", let b64 = json["audio"] as? String,
+           let pcm = Data(base64Encoded: b64) {
+            enqueuePCM(pcm, sampleRate: ttsSampleRate)
+        } else if type == "FlushDone" || type == "Termination" {
+            if !playbackStarted, scheduledBuffers > 0 {
+                playbackStarted = true
+                player?.play()
+            }
+            flushWaiter?.resume()
+            flushWaiter = nil
+        }
+    }
+
+    private func waitForPlaybackDone() async {
+        if scheduledBuffers == finishedBuffers, playbackStarted { return }
+        await withCheckedContinuation { playbackWaiter = $0 }
     }
 
     private func waitForTTSBegin(_ task: URLSessionWebSocketTask) async throws {
@@ -302,43 +383,6 @@ final class VoiceCallController: ObservableObject {
             if type == "Begin" { return }
             if type == "Error" { throw VoiceSessionError.failed }
         }
-    }
-
-    private func receiveTTSAudio(_ task: URLSessionWebSocketTask) async throws {
-        while callActive {
-            let message = try await task.receive()
-            let text: String
-            switch message {
-            case .string(let value): text = value
-            case .data(let data): text = String(decoding: data, as: UTF8.self)
-            @unknown default: continue
-            }
-            guard let data = text.data(using: .utf8),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let type = json["type"] as? String else { continue }
-            if type == "Audio", let b64 = json["audio"] as? String,
-               let pcm = Data(base64Encoded: b64) {
-                enqueuePCM(pcm, sampleRate: ttsSampleRate)
-            } else if type == "FlushDone" || type == "Termination" {
-                // Let buffered audio finish roughly.
-                try await Task.sleep(nanoseconds: 400_000_000)
-                return
-            } else if type == "Error" {
-                throw VoiceSessionError.failed
-            }
-        }
-    }
-
-    private func chunkText(_ text: String, limit: Int) -> [String] {
-        guard text.count > limit else { return [text] }
-        var result: [String] = []
-        var start = text.startIndex
-        while start < text.endIndex {
-            let end = text.index(start, offsetBy: limit, limitedBy: text.endIndex) ?? text.endIndex
-            result.append(String(text[start..<end]))
-            start = end
-        }
-        return result
     }
 
     private func startMicCapture() throws {
@@ -400,7 +444,6 @@ final class VoiceCallController: ObservableObject {
             try eng.start()
             playerEngine = eng
             player = node
-            node.play()
         }
     }
 
@@ -422,7 +465,24 @@ final class VoiceCallController: ObservableObject {
                 dst[i] = Float(src[i]) / Float(Int16.max)
             }
         }
-        player.scheduleBuffer(buffer, completionHandler: nil)
+        scheduledBuffers += 1
+        bufferedFrames += frameCount
+        player.scheduleBuffer(buffer) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.finishedBuffers += 1
+                if self.finishedBuffers >= self.scheduledBuffers {
+                    self.playbackWaiter?.resume()
+                    self.playbackWaiter = nil
+                }
+            }
+        }
+        // Prebuffer ~0.5s before starting so network jitter
+        // doesn't chop the first sentence.
+        if !playbackStarted, Double(bufferedFrames) >= ttsSampleRate * 0.5 {
+            playbackStarted = true
+            player.play()
+        }
     }
 
     private func tearDownAudio() {

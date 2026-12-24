@@ -20,7 +20,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         app.buttons["消息"].tap()
-        let input = app.textFields["跟 AI 说一句…"]
+        let input = app.textFields["按住说话，点按打字"]
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         input.tap()
         input.typeText("记灵感：用一句话建主线\n")
