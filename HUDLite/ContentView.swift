@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 enum Tab: String, CaseIterable {
-    case today, guide, inspiration, messages
+    case today, guide, inspiration, messages, tools
 
     var title: String {
         switch self {
@@ -10,6 +10,7 @@ enum Tab: String, CaseIterable {
         case .guide: return "指南"
         case .inspiration: return "灵感"
         case .messages: return "消息"
+        case .tools: return "工具"
         }
     }
 
@@ -19,6 +20,7 @@ enum Tab: String, CaseIterable {
         case .guide: return "book.closed.fill"
         case .inspiration: return "lightbulb.fill"
         case .messages: return "envelope.fill"
+        case .tools: return "square.grid.2x2.fill"
         }
     }
 }
@@ -36,7 +38,7 @@ struct ContentView: View {
             ExpeditionStyle.background
                 .ignoresSafeArea()
 
-            // All four tabs stay mounted so drafts, scroll position and
+            // All tabs stay mounted so drafts, scroll position and
             // the guide navigation stack survive tab switches; only the
             // selected tab is visible, tappable and exposed to VoiceOver.
             ZStack {
@@ -46,6 +48,9 @@ struct ContentView: View {
                 tabPage(.guide) { GuideView() }
                 tabPage(.inspiration) { InspirationView() }
                 tabPage(.messages) { MessagesView { tab = .today } }
+                tabPage(.tools) {
+                    TodayView(openGuide: { tab = .guide }, toolsMode: true)
+                }
             }
             // Reserve exactly the tab bar's footprint (its measured
             // height plus how far it sits from the physical bottom,
