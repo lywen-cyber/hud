@@ -291,28 +291,38 @@ final class MemoryStore: ObservableObject {
 
     init(file: URL = .applicationSupportDirectory.appending(path: "HUDLite/memory.json")) {
         self.file = file
-        reload()
+        // A fresh instance has no in-memory value to protect, so it
+        // always reads the disk as it stands. Without the force, a
+        // write whose landing was seen by a poller but whose
+        // pendingWrites decrement had not run yet would make init skip
+        // the read — a corrupt file would then look writable and the
+        // next update would overwrite it.
+        reload(forceDiskRead: true)
     }
 
-    func reload() {
+    func reload(forceDiskRead: Bool = false) {
         // A write is in flight: memory already holds the newer content
         // and the disk copy is stale. Skipping keeps the cache and the
         // published value from being downgraded; the next reload after
-        // the write lands reads the fresh file.
-        guard Self.pendingWrites[file, default: 0] == 0 else { return }
+        // the write lands reads the fresh file. A fresh instance has
+        // nothing to downgrade, so it always reads.
+        guard forceDiskRead || Self.pendingWrites[file, default: 0] == 0 else { return }
         do {
             value = try JSONDecoder().decode(MemoryFile.self, from: Data(contentsOf: file))
             canWrite = true
             error = nil
+            Self.cachedFiles[file] = value
         } catch CocoaError.fileReadNoSuchFile {
             value = MemoryFile()
             canWrite = true
             error = nil
+            Self.cachedFiles[file] = value
         } catch {
             canWrite = false
             self.error = "记忆文件无法读取，原文件已保留；请先备份再处理。"
+            // Keep the last good snapshot: the corrupt bytes stay on
+            // disk untouched, and context keeps serving what was known.
         }
-        Self.cachedFiles[file] = value
     }
 
     /// Applies the edit in memory immediately and queues the encode +
