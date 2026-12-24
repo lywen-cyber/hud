@@ -110,7 +110,7 @@ an OpenRouter key.
      title / next / acceptance / assumption, shown as an editable
      single-input preview first. Adopting it never overwrites fields the
      AI left empty, and abandoning the preview restores the original text.
-   The Worker calls OpenRouter with model `openai/gpt-4o-mini` using the
+   The Worker calls OpenRouter with model `deepseek/deepseek-chat` using the
    Worker secret `OPENROUTER_API_KEY`. The phone authenticates with
    `HUD_ACCESS_TOKEN`, not with an OpenRouter key. Set those secrets with
    Wrangler; never commit them. This repository does not deploy the

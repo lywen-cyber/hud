@@ -60,7 +60,7 @@ Worker 使用两个 secret，都不要写进 `wrangler.jsonc` 或源码：
 
 | 名称 | 用途 |
 | --- | --- |
-| `OPENROUTER_API_KEY` | Worker 调用 OpenRouter，默认模型 `openai/gpt-4o-mini` |
+| `OPENROUTER_API_KEY` | Worker 调用 OpenRouter，默认模型 `deepseek/deepseek-chat` |
 | `HUD_ACCESS_TOKEN` | 手机访问本 Worker 的共享令牌，不是 OpenRouter 密钥 |
 
 生成访问令牌：

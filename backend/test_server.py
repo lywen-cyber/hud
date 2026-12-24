@@ -58,7 +58,7 @@ class ServiceTests(unittest.TestCase):
         sent = call.call_args.args[0]
         self.assertEqual(sent.full_url, "https://openrouter.ai/api/v1/responses")
         payload = json.loads(sent.data)
-        self.assertEqual(payload["model"], "openai/gpt-4o-mini")
+        self.assertEqual(payload["model"], "deepseek/deepseek-chat")
         self.assertEqual(payload["max_output_tokens"], 1200)
         self.assertEqual(result["requestID"], data["requestID"])
 

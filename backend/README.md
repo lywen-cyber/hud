@@ -19,7 +19,7 @@ Cloudflare Worker（见 [worker/README.md](../worker/README.md)），不再由
 
 | Provider | 说明 | 必需环境变量 |
 | --- | --- | --- |
-| `openrouter`（默认） | 调用 OpenRouter Responses API，默认模型 `openai/gpt-4o-mini`，可用 `OPENROUTER_MODEL` 覆盖 | `OPENROUTER_API_KEY` |
+| `openrouter`（默认） | 调用 OpenRouter Responses API，默认模型 `deepseek/deepseek-chat`，可用 `OPENROUTER_MODEL` 覆盖 | `OPENROUTER_API_KEY` |
 | `openai` | 调用 OpenAI Responses API，模型必须显式指定 | `OPENAI_API_KEY`、`OPENAI_MODEL` |
 | `muse` | Muse 文件桥：把请求写进共享目录，等待你配置的 Muse 运行器写回结果 | `MUSE_BRIDGE_DIR`（已存在的目录） |
 
@@ -41,7 +41,7 @@ Worker secret `OPENROUTER_API_KEY` 中；本 Python 服务若以后部署，应�
 | `OUCHEF_SERVICE_TOKEN` | 是 | 无 | App 访问本服务的 Bearer 令牌，见下方强度要求 |
 | `OUCHEF_PROVIDER` | 否 | `openrouter` | `openrouter` / `openai` / `muse`，其他值启动即报错 |
 | `OPENROUTER_API_KEY` | provider=openrouter 时 | 无 | OpenRouter 密钥 |
-| `OPENROUTER_MODEL` | 否 | `openai/gpt-4o-mini` | OpenRouter 模型名 |
+| `OPENROUTER_MODEL` | 否 | `deepseek/deepseek-chat` | OpenRouter 模型名 |
 | `OPENAI_API_KEY` | provider=openai 时 | 无 | OpenAI 密钥 |
 | `OPENAI_MODEL` | provider=openai 时 | 无 | OpenAI 模型名（无默认值，必须设置） |
 | `MUSE_BRIDGE_DIR` | provider=muse 时 | 无 | 已存在的共享目录；支持 `~` 展开 |

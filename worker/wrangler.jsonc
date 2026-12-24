@@ -14,7 +14,7 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.01 }
   },
   "vars": {
-    "OPENROUTER_MODEL": "openai/gpt-4o-mini"
+    "OPENROUTER_MODEL": "deepseek/deepseek-chat"
   },
   // Signal list storage. Create once with:
   //   npx wrangler kv namespace create SIGNALS_KV

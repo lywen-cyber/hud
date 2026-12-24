@@ -62,7 +62,7 @@ const MAX_REPLY_CHARS = 8_000;
 const CHAT_MAX_TOKENS = 800;
 const ORGANIZE_MAX_TOKENS = 700;
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-const DEFAULT_MODEL = "openai/gpt-4o-mini";
+const DEFAULT_MODEL = "deepseek/deepseek-chat";
 
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",

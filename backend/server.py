@@ -121,7 +121,7 @@ def max_output_tokens():
 
 
 def model_report(request, router=False):
-    model = os.environ.get("OPENROUTER_MODEL", "openai/gpt-4o-mini") if router else os.environ["OPENAI_MODEL"]
+    model = os.environ.get("OPENROUTER_MODEL", "deepseek/deepseek-chat") if router else os.environ["OPENAI_MODEL"]
     payload = {
         "model": model, "instructions": INSTRUCTIONS,
         "input": json.dumps(request, ensure_ascii=False), "store": False,

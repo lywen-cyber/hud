@@ -6,7 +6,7 @@ const TOKEN = "test-access-token-value-32chars!!";
 const ENV: WorkerEnv = {
   OPENROUTER_API_KEY: "test-openrouter-key",
   HUD_ACCESS_TOKEN: TOKEN,
-  OPENROUTER_MODEL: "openai/gpt-4o-mini",
+  OPENROUTER_MODEL: "deepseek/deepseek-chat",
 };
 
 function request(path: string, init: RequestInit = {}): Request {
@@ -93,7 +93,7 @@ describe("hud-ai worker", () => {
     assert.equal(messages[0]?.role, "system");
     assert.match(messages[0]?.content ?? "", /完成原型/);
     assert.equal(messages.at(-1)?.content, "那就给我一个最小动作。");
-    assert.equal(captured?.body.model, "openai/gpt-4o-mini");
+    assert.equal(captured?.body.model, "deepseek/deepseek-chat");
   });
 
   it("organizes a mission draft into the existing result shape", async () => {
