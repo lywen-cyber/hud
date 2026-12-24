@@ -19,29 +19,43 @@ enum ExpeditionStyle {
     static let panel = adaptive("FDFBF6", "221C16")
     static let line = adaptive("E7DFD2", "33291F")
     static let ink = adaptive("2A251D", "F2EBDD")
-    static let muted = adaptive("8B8378", "A89E8D")
+    static let muted = adaptive("6F6960", "A89E8D")
+    /// Terracotta accent for graphics only (unread dots, icons,
+    /// decorative fills): never for text, never for a fill that
+    /// carries text. #C96F4A is 3.59:1 with white and 3.47:1 on
+    /// panel, below the 4.5:1 text threshold; use mintFill / mintText.
     static let mint = adaptive("C96F4A", "E08A68")
-    /// Text on a terracotta fill: white on terracotta (light mode), dark
-    /// warm ink on the pale terracotta (dark mode).
+    /// Terracotta fill that carries white text (user bubbles,
+    /// primary buttons, send buttons, ring arc, progress fills):
+    /// #A1593B is 5.24:1 with white, 5.07:1 on panel, 4.70:1 on
+    /// background (light); dark keeps #E08A68 (7.04:1 with dark ink).
+    static let mintFill = adaptive("A1593B", "E08A68")
+    /// Terracotta text on light/dark surfaces: #A1593B is 5.07:1
+    /// on panel and 4.70:1 on background (light); #E08A68 is
+    /// 6.43:1 on dark panel. Never use `mint` for text.
+    static let mintText = adaptive("A1593B", "E08A68")
+    /// Text on a terracotta fill (mintFill): white on terracotta
+    /// (light mode), dark warm ink on the pale terracotta (dark mode).
     static let onMint = adaptive("FFFFFF", "171310")
     static let gold = adaptive("88570C", "F3C878")
     /// Alert red (unread dot, destructive text). The single red.
     static let danger = adaptive("B42318", "FF8A7A")
     /// Warm umber: diamond numbers + the fitness card accent. A muted
     /// terracotta-family brown, so the secondary accent stays warm
-    /// (no blue, no green in the token set).
-    static let sky = adaptive("9C6B4F", "C49A7A")
+    /// (no blue, no green in the token set). Light value darkened so
+    /// the diamond count passes 4.5:1 on background (#8C6047: 4.85:1).
+    static let sky = adaptive("8C6047", "C49A7A")
     static let sceneTop = adaptive("F3EAD9", "2C2318")
     static let sceneBottom = adaptive("E4D9C4", "1D1712")
     static let sceneShade = adaptive("F3EAD9", "241B13")
     static let sceneInk = adaptive("2E241A", "F2EBDD")
-    static let sceneMuted = adaptive("7C7266", "CFC3B0")
+    static let sceneMuted = adaptive("6F6960", "CFC3B0")
 }
 
 
 /// Progress ring (warm step 3): a thick terracotta arc over a warm
 /// line base ring, big center number + small label underneath
-/// (reference: "5/6" over "打包"). The arc is ExpeditionStyle.mint
+/// (reference: "5/6" over "打包"). The arc is ExpeditionStyle.mintFill
 /// (terracotta since the warm-token pass, never green) and the base
 /// ring is ExpeditionStyle.line (warm rice). Pure display: no logic,
 /// no game numbers change — callers pass already-computed values.
@@ -68,7 +82,7 @@ struct ExpeditionProgressRing: View {
                     .stroke(ExpeditionStyle.line, lineWidth: lineWidth)
                 Circle()
                     .trim(from: 0, to: clampedFraction)
-                    .stroke(ExpeditionStyle.mint,
+                    .stroke(ExpeditionStyle.mintFill,
                             style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text(center)
@@ -458,7 +472,7 @@ struct ExpeditionPrimaryButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
             .padding(.horizontal, 20)
-            .background(ExpeditionStyle.mint, in: Capsule())
+            .background(ExpeditionStyle.mintFill, in: Capsule())
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
@@ -480,7 +494,8 @@ extension View {
 
 /// Round top-bar button: back (chevron.left), close (xmark), or one
 /// icon action (new chat, inbox). 36pt circle, panel fill, 1pt line
-/// border, ink glyph. `label` is the VoiceOver / UI-test label: it
+/// border, ink glyph; hit area is 44x44 (transparent padding around
+/// the 36pt circle). `label` is the VoiceOver / UI-test label: it
 /// keeps the word the old text button used (关闭 / 完成 / 新会话 …),
 /// so existing UI tests keep finding the button.
 struct TopBarCircleButton: View {
@@ -499,6 +514,10 @@ struct TopBarCircleButton: View {
                 .overlay(Circle().stroke(ExpeditionStyle.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        // 44pt hit area: the visual circle stays 36pt, the frame
+        // around it makes the tappable area 44x44.
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
         .disabled(disabled)
         .opacity(disabled ? 0.4 : 1)
         .accessibilityLabel(label)
@@ -511,6 +530,8 @@ struct TopBarCircleButton: View {
 /// (screenshot proof: 取消 -> 取, 连接 -> 连), while the same capsule
 /// trailing renders perfectly. The leading slot always takes a round
 /// button instead. 34pt tall, panel fill, 1pt line border, ink text.
+/// Hit area is at least 44pt tall (transparent padding around the
+/// 34pt capsule).
 /// Disabled actions dim instead of disappearing, so the range of
 /// actions stays visible.
 struct TopBarCapsuleButton: View {
@@ -529,6 +550,10 @@ struct TopBarCapsuleButton: View {
                 .overlay(Capsule().stroke(ExpeditionStyle.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        // 44pt hit area: the visual capsule stays 34pt tall, the
+        // frame around it makes the tappable area at least 44pt tall.
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
         .disabled(disabled)
         .opacity(disabled ? 0.4 : 1)
     }
@@ -760,11 +785,11 @@ struct CompletedStamp: View {
     var body: some View {
         Text(text)
             .font(.caption2.bold())
-            .foregroundColor(ExpeditionStyle.mint)
+            .foregroundColor(ExpeditionStyle.mintText)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .overlay(RoundedRectangle(cornerRadius: 4)
-                .stroke(ExpeditionStyle.mint, lineWidth: 1))
+                .stroke(ExpeditionStyle.mintText, lineWidth: 1))
             .rotationEffect(.degrees(-8))
             .fixedSize()
     }

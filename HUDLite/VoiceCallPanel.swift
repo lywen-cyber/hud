@@ -55,7 +55,7 @@ struct VoiceCallCard: View {
         HStack(alignment: .top, spacing: 6) {
             Text(role == .user ? "你" : "AI")
                 .font(.caption2.bold())
-                .foregroundStyle(role == .user ? ExpeditionStyle.mint : ExpeditionStyle.muted)
+                .foregroundStyle(role == .user ? ExpeditionStyle.mintText : ExpeditionStyle.muted)
                 .frame(width: 18, alignment: .leading)
             MarkdownText(text: text, font: .caption)
                 .foregroundStyle(ExpeditionStyle.ink)
@@ -83,7 +83,7 @@ struct VoiceControlBar: View {
                     if let onRetry {
                         Button("重试", action: onRetry)
                             .font(.subheadline.bold())
-                            .foregroundStyle(ExpeditionStyle.mint)
+                            .foregroundStyle(ExpeditionStyle.mintText)
                             .accessibilityIdentifier("voice-retry")
                     }
                 }

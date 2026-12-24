@@ -365,7 +365,7 @@ struct ChatWorkerSettings: View {
                 ExpeditionFormCardTitle("HUD AI Worker")
                 Label(configured ? "已保存 Worker 连接" : "尚未保存 Worker 连接",
                       systemImage: configured ? "checkmark.circle.fill" : "link.badge.plus")
-                    .foregroundStyle(configured ? ExpeditionStyle.mint : .secondary)
+                    .foregroundStyle(configured ? ExpeditionStyle.mintText : .secondary)
                 ExpeditionField("Worker 地址",
                                 description: "聊天和任务整理都发到你自己的 Cloudflare Worker。手机只保存 Worker 地址和访问令牌；OpenRouter 密钥只放在 Worker secret 里，不要填到 App。") {
                     TextField("HTTPS Worker 地址", text: $address)

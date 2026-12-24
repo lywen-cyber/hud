@@ -154,7 +154,7 @@ struct TodayView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Label("晨间简报", systemImage: "sunrise.fill")
-                    .font(.headline).foregroundStyle(ExpeditionStyle.mint)
+                    .font(.headline).foregroundStyle(ExpeditionStyle.mintText)
                 if brief.source == .local {
                     Text("本机版")
                         .font(.caption.bold())
@@ -176,7 +176,7 @@ struct TodayView: View {
     private var todayContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("现在该看什么")
-                .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mint)
+                .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
             Text("今日")
                 .font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
 
@@ -198,7 +198,7 @@ struct TodayView: View {
                         .foregroundStyle(ExpeditionStyle.background)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 44)
-                        .background(ExpeditionStyle.mint, in: Capsule())
+                        .background(ExpeditionStyle.mintFill, in: Capsule())
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(18)
@@ -230,7 +230,7 @@ struct TodayView: View {
                         Button(item.button) { handle(item) }
                             .font(.caption.bold())
                             .frame(minWidth: 70, minHeight: 44)
-                            .foregroundStyle(item.overdue ? Color.red : ExpeditionStyle.mint)
+                            .foregroundStyle(item.overdue ? Color.red : ExpeditionStyle.mintText)
                     }
                     .padding(12)
                     .expeditionPanel()
@@ -348,13 +348,13 @@ struct TodayView: View {
                     .foregroundStyle(ExpeditionStyle.ink)
                 Spacer()
                 Button(check == nil ? "开始自评" : "更新") { sheet = .check }
-                    .font(.footnote.bold()).foregroundStyle(ExpeditionStyle.mint)
+                    .font(.footnote.bold()).foregroundStyle(ExpeditionStyle.mintText)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             HStack(alignment: .top, spacing: 14) {
                 stat("生命", value: check?.health, color: ExpeditionStyle.adaptive("A73B51", "F28A97"))
-                stat("体力", value: check?.energy, color: ExpeditionStyle.mint)
+                stat("体力", value: check?.energy, color: ExpeditionStyle.mintText)
                 stat("精神", value: check?.focus, color: ExpeditionStyle.adaptive("285EA8", "8BB5F5"))
             }
         }.padding(16).expeditionPanel()
@@ -718,7 +718,7 @@ struct MissionHistory: View {
                             if store.update({ $0.selectedMissionID = mission.id }) { dismiss() }
                         }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(ExpeditionStyle.mint)
+                        .foregroundStyle(ExpeditionStyle.mintText)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }

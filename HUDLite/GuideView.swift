@@ -71,7 +71,7 @@ struct GuideView: View {
                         ], startPoint: .leading, endPoint: .trailing)
                         VStack(alignment: .leading, spacing: 7) {
                             Text("WORLD ATLAS  /  V6").font(.caption2.bold().monospaced())
-                                .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
+                                .tracking(1.4).foregroundStyle(ExpeditionStyle.mintText)
                             Text("生存地图").font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
                             Text("你上线是为了体验这个世界。")
                                 .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
@@ -132,7 +132,7 @@ struct GuideView: View {
                                         if readSet.contains(index) {
                                             Label("已读", systemImage: "checkmark.circle.fill")
                                                 .font(.caption.bold())
-                                                .foregroundStyle(ExpeditionStyle.mint)
+                                                .foregroundStyle(ExpeditionStyle.mintText)
                                         }
                                         Image(systemName: "chevron.right").font(.caption)
                                             .foregroundStyle(ExpeditionStyle.muted)
@@ -195,7 +195,7 @@ struct GuideView: View {
                 Spacer()
                 if readSet.contains(0) {
                     Label("已读", systemImage: "checkmark.circle.fill")
-                        .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mint)
+                        .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
                 }
                 Text("CORE RULES").font(.caption2.bold().monospaced())
                     .tracking(1).foregroundStyle(ExpeditionStyle.muted)
@@ -263,7 +263,7 @@ private struct ChapterTile: View {
                     if isRead {
                         Label("已读", systemImage: "checkmark.circle.fill")
                             .font(.caption2.bold())
-                            .foregroundStyle(ExpeditionStyle.mint)
+                            .foregroundStyle(ExpeditionStyle.mintText)
                     }
                 }
                 Spacer(minLength: 3)

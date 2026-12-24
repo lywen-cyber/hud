@@ -152,7 +152,7 @@ struct MuseView: View {
     private func routeBadge(_ text: String, primary: Bool) -> some View {
         Text(text)
             .font(.caption2.bold())
-            .foregroundStyle(primary ? ExpeditionStyle.mint : ExpeditionStyle.muted)
+            .foregroundStyle(primary ? ExpeditionStyle.mintText : ExpeditionStyle.muted)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background((primary ? ExpeditionStyle.mint : ExpeditionStyle.muted)

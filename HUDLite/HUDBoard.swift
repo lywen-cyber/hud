@@ -477,13 +477,13 @@ struct HUDProgressBar: View {
                 Spacer()
                 Text(statusText)
                     .font(.footnote.weight(.semibold))
-                    .foregroundColor(ExpeditionStyle.mint)
+                    .foregroundColor(ExpeditionStyle.mintText)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(ExpeditionStyle.line)
                     Capsule()
-                        .fill(ExpeditionStyle.mint)
+                        .fill(ExpeditionStyle.mintFill)
                         .frame(width: geo.size.width * progressFraction)
                 }
             }
@@ -564,7 +564,7 @@ struct HUDBoardSection: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(ExpeditionStyle.line)
                         Capsule()
-                            .fill(ExpeditionStyle.mint)
+                            .fill(ExpeditionStyle.mintFill)
                             .frame(width: geo.size.width * Double(store.data.willFilled) / 5.0)
                     }
                 }
@@ -734,7 +734,7 @@ struct HUDBoardSection: View {
         ZStack {
             RoundedRectangle(cornerRadius: 6)
                 .fill(done
-                      ? AnyShapeStyle(ExpeditionStyle.mint)
+                      ? AnyShapeStyle(ExpeditionStyle.mintFill)
                       : AnyShapeStyle(ExpeditionStyle.line))
                 .frame(width: 20, height: 20)
                 .overlay(RoundedRectangle(cornerRadius: 6)

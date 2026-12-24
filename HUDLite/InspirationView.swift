@@ -15,7 +15,7 @@ struct InspirationView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("FIELD NOTES  /  LAB").font(.caption2.bold().monospaced())
-                        .tracking(1.4).foregroundStyle(ExpeditionStyle.mint)
+                        .tracking(1.4).foregroundStyle(ExpeditionStyle.mintText)
                     Text("灵感").font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
                 }
                 VStack(alignment: .leading, spacing: 12) {
@@ -61,7 +61,7 @@ struct InspirationView: View {
                                             else { expandedIdeas.insert(idea.id) }
                                         }
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(ExpeditionStyle.mint)
+                                        .foregroundStyle(ExpeditionStyle.mintText)
                                         .frame(minHeight: 44)
                                         .contentShape(Rectangle())
                                     }
@@ -77,7 +77,7 @@ struct InspirationView: View {
                                 Button { openingMission = mission } label: {
                                     Label("已转为任务 · 查看", systemImage: "checkmark.circle")
                                 }
-                                .font(.caption).foregroundStyle(ExpeditionStyle.mint)
+                                .font(.caption).foregroundStyle(ExpeditionStyle.mintText)
                                 .padding(.horizontal, 8)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
@@ -98,7 +98,7 @@ struct InspirationView: View {
                                     store.requestChatOpening(text: idea.text, ideaID: idea.id)
                                 }
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(ExpeditionStyle.mint)
+                                .foregroundStyle(ExpeditionStyle.mintText)
                                 .padding(.horizontal, 8)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())

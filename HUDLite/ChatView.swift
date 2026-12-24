@@ -99,7 +99,7 @@ struct ChatView: View {
                                                          ? ExpeditionStyle.onMint : ExpeditionStyle.ink)
                                         .padding(12)
                                         .background(message.role == .user
-                                                    ? ExpeditionStyle.mint : ExpeditionStyle.panel,
+                                                    ? ExpeditionStyle.mintFill : ExpeditionStyle.panel,
                                                     in: RoundedRectangle(cornerRadius: 16))
                                         .textSelection(.enabled)
                                     if message.role == .assistant { Spacer(minLength: 48) }
@@ -299,7 +299,7 @@ struct ChatView: View {
         VStack(alignment: .leading, spacing: 6) {
             Label(card.title, systemImage: card.icon)
                 .font(.subheadline.bold())
-                .foregroundStyle(ExpeditionStyle.mint)
+                .foregroundStyle(ExpeditionStyle.mintText)
             ForEach(Array(card.lines.enumerated()), id: \.offset) { _, line in
                 MarkdownText(text: line, font: .footnote).foregroundStyle(ExpeditionStyle.ink)
             }
@@ -410,7 +410,7 @@ struct ChatView: View {
                         .font(.body.bold())
                         .foregroundStyle(ExpeditionStyle.onMint)
                         .frame(width: 44, height: 44)
-                        .background(ExpeditionStyle.mint, in: Circle())
+                        .background(ExpeditionStyle.mintFill, in: Circle())
                 }
                 .accessibilityIdentifier("voice-open-button")
                 .accessibilityLabel("实时语音")
@@ -419,7 +419,7 @@ struct ChatView: View {
                     .font(.subheadline.bold())
                     .foregroundStyle(ExpeditionStyle.onMint)
                     .frame(minWidth: 56, minHeight: 44)
-                    .background(ExpeditionStyle.mint, in: Capsule())
+                    .background(ExpeditionStyle.mintFill, in: Capsule())
                     .disabled(isSending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             }
@@ -432,11 +432,11 @@ struct ChatView: View {
     private func suggestionLabel(_ action: AssistantAction) -> some View {
         Label("建议：\(label(for: action.kind)) · \(action.text)", systemImage: "checkmark.circle")
             .font(.footnote).lineLimit(2)
-            .foregroundStyle(ExpeditionStyle.mint)
+            .foregroundStyle(ExpeditionStyle.mintText)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(ExpeditionStyle.panel, in: Capsule())
-            .overlay(Capsule().stroke(ExpeditionStyle.mint, lineWidth: 1))
+            .overlay(Capsule().stroke(ExpeditionStyle.mintText, lineWidth: 1))
     }
 
     private func label(for kind: AssistantAction.Kind) -> String {

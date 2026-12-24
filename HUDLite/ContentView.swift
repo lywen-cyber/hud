@@ -166,7 +166,7 @@ struct ContentView: View {
                             .tracking(0.4)
                     }
                     .foregroundColor(tab == item
-                        ? ExpeditionStyle.mint
+                        ? ExpeditionStyle.mintText
                         : ExpeditionStyle.muted)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .padding(.vertical, 10)
