@@ -107,6 +107,31 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["晨间简报"].firstMatch.waitForExistence(timeout: 10), "Morning brief card is missing from Today")
     }
 
+    /// Chat bubbles render Markdown: **bold** must show as bold QQ with
+    /// no raw asterisks, and `code` must show without backticks.
+    /// Uses local commands (记灵感：) so no Worker is needed; the user
+    /// bubble echoes the typed text verbatim through MarkdownText.
+    func testChatMarkdownRendersWithoutRawMarkers() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["对话"].tap()
+        let input = app.textFields["按住说话，点按打字"]
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        input.tap()
+        input.typeText("记灵感：**QQ** 重点\n")
+        XCTAssertTrue(app.staticTexts["记灵感：QQ 重点"].waitForExistence(timeout: 10),
+                      "Bold user message did not appear")
+        XCTAssertFalse(app.staticTexts["**QQ**"].exists,
+                       "Raw ** markers are still visible in the chat bubble")
+        input.tap()
+        input.typeText("记灵感：运行 `print(1)` 看看\n")
+        XCTAssertTrue(app.staticTexts["记灵感：运行 print(1) 看看"].waitForExistence(timeout: 10),
+                      "Code user message did not appear")
+        XCTAssertFalse(app.staticTexts["`print(1)`"].exists,
+                       "Raw backticks are still visible in the chat bubble")
+        attachScreenshot(app, named: "chat-markdown")
+    }
     private func attachScreenshot(_ app: XCUIApplication, named name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

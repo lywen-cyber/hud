@@ -59,8 +59,7 @@ struct VoiceCallCard: View {
                 .font(.caption2.bold())
                 .foregroundStyle(role == .user ? ExpeditionStyle.mint : ExpeditionStyle.muted)
                 .frame(width: 18, alignment: .leading)
-            Text(text)
-                .font(.caption)
+            MarkdownText(text: text, font: .caption)
                 .foregroundStyle(ExpeditionStyle.ink)
                 .fixedSize(horizontal: false, vertical: true)
         }

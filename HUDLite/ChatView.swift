@@ -86,8 +86,7 @@ struct ChatView: View {
                                 } else {
                                 HStack {
                                     if message.role == .user { Spacer(minLength: 48) }
-                                    Text(message.content)
-                                        .font(.body)
+                                    MarkdownText(text: message.content, font: .body)
                                         .foregroundStyle(message.role == .user
                                                          ? ExpeditionStyle.background : ExpeditionStyle.ink)
                                         .padding(12)
@@ -317,8 +316,7 @@ struct ChatView: View {
                     .font(.subheadline.bold())
                     .foregroundStyle(ExpeditionStyle.ink)
             }
-            Text(message.content)
-                .font(.caption)
+            MarkdownText(text: message.content, font: .caption)
                 .foregroundStyle(ExpeditionStyle.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -359,7 +357,7 @@ struct ChatView: View {
                 .font(.subheadline.bold())
                 .foregroundStyle(ExpeditionStyle.mint)
             ForEach(Array(card.lines.enumerated()), id: \.offset) { _, line in
-                Text(line).font(.footnote).foregroundStyle(ExpeditionStyle.ink)
+                MarkdownText(text: line, font: .footnote).foregroundStyle(ExpeditionStyle.ink)
             }
             if let undo = card.undo {
                 Button("撤销") { undo() }
