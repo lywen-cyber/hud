@@ -624,9 +624,12 @@ struct HUDBoardSection: View {
     /// a filled cell cancels the last set for that exercise and
     /// reverses its gold (see TrainingSession.unrecordSet). The cells
     /// stay tappable even when the exercise is full, so an accidental
-    /// tap can always be undone.
-    private func toggleExerciseCell(name: String, cellIndex: Int, done: Int) {
-        if cellIndex < done {
+    /// tap can always be undone. The count is read from the store at
+    /// tap time, not from the rendered `done`: two quick taps must
+    /// not both see the stale value from before the view re-rendered.
+    private func toggleExerciseCell(name: String, cellIndex: Int) {
+        let current = store.data.days[HUDStore.dayKey(now)]?.exerciseCounts?[name] ?? 0
+        if cellIndex < current {
             _ = store.update { _ = TrainingSession.unrecordSet(name, at: now, in: &$0) }
         } else {
             _ = store.update { TrainingSession.recordSet(name, at: now, in: &$0) }
@@ -658,7 +661,7 @@ struct HUDBoardSection: View {
             }
             HStack(spacing: 3) {
                 ForEach(0..<sets, id: \.self) { i in
-                    Button { toggleExerciseCell(name: name, cellIndex: i, done: done) } label: {
+                    Button { toggleExerciseCell(name: name, cellIndex: i) } label: {
                         fitnessCell(done: i < done)
                             .frame(width: 24, height: 44)
                             .contentShape(Rectangle())
