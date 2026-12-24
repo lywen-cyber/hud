@@ -25,17 +25,12 @@ struct ChatView: View {
         var undo: (() -> Void)? = nil
     }
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.hudTabBarClearance) private var tabBarClearance
     @EnvironmentObject private var store: HUDStore
-    let openingText: String?
-    var showsCloseButton = true
-    var persistHistory = false
 
     @State private var messages: [ChatMessage] = []
     @State private var text = ""
     @State private var isSending = false
-    @State private var didSendOpening = false
     @State private var error: String?
     @State private var showSettings = false
     @State private var voiceActive = false
@@ -50,12 +45,6 @@ struct ChatView: View {
     @State private var pendingActions: [ProposedAction] = []
     @State private var actionNote: String?
     @StateObject private var voice = VoiceCallController()
-
-    init(openingText: String? = nil, showsCloseButton: Bool = true, persistHistory: Bool = false) {
-        self.openingText = openingText
-        self.showsCloseButton = showsCloseButton
-        self.persistHistory = persistHistory
-    }
 
     var body: some View {
         ScrollViewReader { reader in
@@ -84,7 +73,7 @@ struct ChatView: View {
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        if messages.isEmpty && openingText == nil {
+                        if messages.isEmpty {
                             Text("直接聊：把想法聊透、拆开、起草，马上动手。")
                                 .font(.subheadline)
                                 .foregroundStyle(ExpeditionStyle.muted)
@@ -116,9 +105,13 @@ struct ChatView: View {
                                             Button { present(action, for: message.id) } label: {
                                                 Label("建议：\(label(for: action.kind)) · \(action.text)", systemImage: "checkmark.circle")
                                                     .font(.footnote).lineLimit(2)
+                                                    .foregroundStyle(ExpeditionStyle.mint)
+                                                    .padding(.horizontal, 12)
                                                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                                    .background(ExpeditionStyle.panel, in: Capsule())
+                                                    .overlay(Capsule().stroke(ExpeditionStyle.mint, lineWidth: 1))
                                             }
-                                            .buttonStyle(.bordered)
+                                            .buttonStyle(.plain)
                                         }
                                     }
                                     if let status = actionStatus[message.id] {
@@ -240,7 +233,7 @@ struct ChatView: View {
                 .background(ExpeditionStyle.background)
             }
             .background(ExpeditionStyle.background)
-            .padding(.bottom, showsCloseButton ? 0 : tabBarClearance)
+            .padding(.bottom, tabBarClearance)
         }
         .navigationTitle("AI 对话")
         .navigationBarTitleDisplayMode(.inline)
@@ -250,11 +243,6 @@ struct ChatView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("记忆") { showMemory = true }
-            }
-            if showsCloseButton {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("关闭") { dismiss() }
-                }
             }
         }
         .sheet(isPresented: $showSettings) {
@@ -292,17 +280,17 @@ struct ChatView: View {
             }
         }
         .onAppear {
-            if persistHistory, messages.isEmpty {
+            if messages.isEmpty {
                 messages = ChatHistoryStore.load()
             }
         }
         .onChange(of: messages) { _, newValue in
-            if persistHistory { ChatHistoryStore.save(newValue) }
+            ChatHistoryStore.save(newValue)
         }
-        .task {
-            guard !didSendOpening, let openingText else { return }
-            didSendOpening = true
-            send(openingText)
+        .onChange(of: store.chatOpeningRequest) { _, request in
+            guard let request else { return }
+            if let text = request.text { send(text) }
+            store.clearChatOpening()
         }
     }
 

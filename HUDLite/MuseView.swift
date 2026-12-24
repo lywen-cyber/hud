@@ -97,7 +97,6 @@ struct MuseView: View {
     @State private var calendarPermission = ""
     @State private var healthPermission = ""
     @State private var pasteError = ""
-    @State private var showingChat = false
 
     private func refreshSignalPermissions() {
         calendarPermission = CalendarSignals.authorizationDescription()
@@ -161,7 +160,10 @@ struct MuseView: View {
             }
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("直接对话")
-                Button { showingChat = true } label: {
+                Button {
+                    dismiss()
+                    store.requestChatOpening(text: nil)
+                } label: {
                     Label("和 AI 对话", systemImage: "message.fill")
                 }
                 .expeditionPrimaryButton()
@@ -284,9 +286,6 @@ struct MuseView: View {
         .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showNewMission) {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
-        }
-        .sheet(isPresented: $showingChat) {
-            NavigationStack { ChatView(openingText: nil) }
         }
         .navigationTitle("AI 与同步")
         .navigationBarTitleDisplayMode(.inline)
