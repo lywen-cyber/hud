@@ -981,6 +981,15 @@ struct CognitionEditor: View {
                     Picker("状态", selection: $tag) {
                         ForEach(tagOptions, id: \.self) { Text($0).tag($0) }
                     }
+                    // System picker, Expedition dress: explicit menu
+                    // style (no surprise sheet), mint tint, and the
+                    // same row padding/background as the text field
+                    // above it instead of the bare system control.
+                    .pickerStyle(.menu)
+                    .tint(ExpeditionStyle.mint)
+                    .foregroundStyle(ExpeditionStyle.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .expeditionInput()
                 }
             }
             if book != nil {

@@ -302,6 +302,31 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         attachScreenshot(app, named: "fitness-header-accessibility-size")
     }
 
+    /// P1-5 remainder: the book status picker in the book editor is a
+    /// styled menu and still switches the status.
+    func testBookStatusPickerSwitchesStatus() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["工具"].tap()
+        let addBook = app.buttons["添加书目"]
+        for _ in 0..<10 where !addBook.isHittable { app.swipeUp() }
+        XCTAssertTrue(addBook.waitForExistence(timeout: 10), "Add-book button did not appear")
+        addBook.tap()
+        XCTAssertTrue(app.navigationBars["添加书目"].waitForExistence(timeout: 10), "Book editor did not open")
+        // The menu-style picker shows the current status as its label.
+        let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS '待读'")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), "Book status picker did not appear")
+        picker.tap()
+        let readOption = app.buttons["已读"]
+        XCTAssertTrue(readOption.waitForExistence(timeout: 10), "Status options did not open")
+        readOption.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '已读'")).firstMatch.waitForExistence(timeout: 10),
+                      "Status did not switch to 已读")
+        attachScreenshot(app, named: "book-status-picker")
+        app.buttons["取消"].tap()
+    }
+
     /// Reads the "今日 X/16" count from the fitness card header badge
     /// (the start button shows the same number).
     private func todayTotal(_ app: XCUIApplication) -> Int {
