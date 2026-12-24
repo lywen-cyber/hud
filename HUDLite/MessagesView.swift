@@ -38,6 +38,13 @@ struct MessagesView: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let alerts = store.alerts(on: context.date)
             List {
+                if !MorningBrief.cached.isEmpty {
+                    Section("晨间简报") {
+                        Text(MorningBrief.cached)
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 Section("今日派遣") {
                     Text(dispatchTitle).font(.headline)
                     Text(dispatchDetail).font(.subheadline).foregroundStyle(.secondary)
