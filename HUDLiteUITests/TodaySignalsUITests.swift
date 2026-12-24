@@ -28,4 +28,38 @@ final class TodaySignalsUITests: XCTestCase {
         XCTAssertTrue(starter.waitForExistence(timeout: 10),
                       "Starter panel is missing from Tools")
     }
+
+    // MARK: - P1-11: state note is visible and editable in CheckEditor
+
+    func testCheckEditorNoteField() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30))
+        let openEditor = {
+            // "开始自评" on a fresh day, "更新" once a check exists.
+            let button = app.buttons["开始自评"].exists
+                ? app.buttons["开始自评"] : app.buttons["更新"]
+            for _ in 0..<10 where !button.isHittable { app.swipeUp() }
+            XCTAssertTrue(button.waitForExistence(timeout: 10),
+                          "State editor entry is missing from Today")
+            button.tap()
+            XCTAssertTrue(app.navigationBars["角色状态"].waitForExistence(timeout: 10))
+        }
+        openEditor()
+        let note = app.textViews["状态记录"]
+        XCTAssertTrue(note.waitForExistence(timeout: 10),
+                      "State note field is missing from CheckEditor")
+        note.tap()
+        note.typeText("今天状态一般，先做小事")
+        app.buttons["保存"].tap()
+        // Reopen: the note must still be there (same DailyCheck.note).
+        openEditor()
+        let reopened = app.textViews["状态记录"]
+        XCTAssertTrue(reopened.waitForExistence(timeout: 10))
+        let value = reopened.value as? String ?? ""
+        XCTAssertTrue(value.contains("今天状态一般，先做小事"),
+                      "Saved state note did not survive reopen: \(value)")
+        app.buttons["取消"].tap()
+    }
 }

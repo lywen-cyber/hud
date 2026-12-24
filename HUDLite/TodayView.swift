@@ -694,6 +694,17 @@ private struct CheckEditor: View {
                 }
             }
             ExpeditionFormCard {
+                ExpeditionFormCardTitle("状态记录")
+                Text("聊天里「记状态」写的内容会出现在这里，可以接着改。")
+                    .font(.footnote).foregroundStyle(.secondary)
+                ExpeditionField("状态记录") {
+                    TextEditor(text: $draft.note)
+                        .frame(minHeight: 80)
+                        .expeditionInput()
+                        .accessibilityLabel("状态记录")
+                }
+            }
+            ExpeditionFormCard {
                 ExpeditionFormCardTitle("训练与恢复")
                 Picker("计划", selection: $draft.plan) {
                     ForEach(DailyCheck.Plan.allCases) { Text($0.rawValue).tag($0) }
