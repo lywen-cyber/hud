@@ -793,56 +793,97 @@ async function handleIngestSignals(request: Request, env: WorkerEnv): Promise<Re
   return json({ ok: true, source, count: incoming.length, total: (await loadSignals(env)).length });
 }
 
-/// Fetch the BTC price, CoinGecko first, Binance second. CoinGecko's
-/// free tier rate-limits by egress IP and Workers share egress IPs, so
-/// a single source fails silently too often. Every failure is logged:
-/// the old code swallowed them, which is how the cron ran four hours
-/// without a single write and nobody could tell why.
+/// One price-source attempt. Workers fetch sends no User-Agent by
+/// default and some APIs reject that, so a UA header is always sent.
+/// Every failure is logged: the old code swallowed them, which is how
+/// the cron ran four hours without a single write and nobody could
+/// tell why.
+async function tryPriceSource(
+  fetchFn: FetchLike,
+  name: string,
+  url: string,
+  parse: (data: unknown) => { price: number; change: number | null } | null,
+): Promise<{ price: number; change: number | null } | null> {
+  try {
+    const response = await fetchFn(url, {
+      headers: { "User-Agent": "hud-ai-worker/1.0", Accept: "application/json" },
+    });
+    if (!response.ok) {
+      console.log(JSON.stringify({ event: "market_signal", source: name, ok: false, status: response.status }));
+      return null;
+    }
+    const quote = parse(await response.json());
+    if (!quote) {
+      console.log(JSON.stringify({ event: "market_signal", source: name, ok: false, reason: "no_price" }));
+      return null;
+    }
+    return quote;
+  } catch (error) {
+    console.log(JSON.stringify({ event: "market_signal", source: name, ok: false, error: String(error) }));
+    return null;
+  }
+}
+
+function parseBinanceQuote(data: unknown): { price: number; change: number | null } | null {
+  if (!data || typeof data !== "object") return null;
+  const src = data as Record<string, unknown>;
+  const price = Number(src.lastPrice);
+  if (!Number.isFinite(price)) return null;
+  const change = Number(src.priceChangePercent);
+  return { price, change: Number.isFinite(change) ? change : null };
+}
+
+function parseKrakenQuote(data: unknown): { price: number; change: number | null } | null {
+  if (!data || typeof data !== "object") return null;
+  const result = (data as Record<string, unknown>).result;
+  if (!result || typeof result !== "object") return null;
+  const pair = (result as Record<string, unknown>).XXBTZUSD;
+  if (!pair || typeof pair !== "object") return null;
+  const p = pair as Record<string, unknown>;
+  const last = Array.isArray(p.c) ? Number(p.c[0]) : NaN;
+  if (!Number.isFinite(last)) return null;
+  const open = Number(p.o);
+  const change = Number.isFinite(open) && open > 0 ? ((last - open) / open) * 100 : null;
+  return { price: last, change };
+}
+
+/// Fetch the BTC price. Proven 2026-12-25 by triggering the scheduled
+/// handler in remote dev: CoinGecko answers 403 and binance.com 451
+/// (geo-blocked) from Workers egress, so neither can be the only
+/// source. Order: CoinGecko (with UA header), Binance US endpoint,
+/// Kraken. First success wins.
 async function fetchBtcPrice(
   fetchFn: FetchLike,
 ): Promise<{ price: number; change: number | null } | null> {
-  try {
-    const response = await fetchFn(
-      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true",
-    );
-    if (response.ok) {
-      const data = (await response.json()) as {
-        bitcoin?: { usd?: number; usd_24h_change?: number };
-      };
-      const price = data.bitcoin?.usd;
-      if (typeof price === "number") {
-        const change = data.bitcoin?.usd_24h_change;
-        return { price, change: typeof change === "number" ? change : null };
-      }
-      console.log(JSON.stringify({ event: "market_signal", source: "coingecko", ok: false, reason: "no_price" }));
-    } else {
-      console.log(JSON.stringify({ event: "market_signal", source: "coingecko", ok: false, status: response.status }));
-    }
-  } catch (error) {
-    console.log(JSON.stringify({ event: "market_signal", source: "coingecko", ok: false, error: String(error) }));
-  }
-  try {
-    const response = await fetchFn(
-      "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
-    );
-    if (response.ok) {
-      const data = (await response.json()) as {
-        lastPrice?: string;
-        priceChangePercent?: string;
-      };
-      const price = Number(data.lastPrice);
-      if (Number.isFinite(price)) {
-        const change = Number(data.priceChangePercent);
-        return { price, change: Number.isFinite(change) ? change : null };
-      }
-      console.log(JSON.stringify({ event: "market_signal", source: "binance", ok: false, reason: "no_price" }));
-    } else {
-      console.log(JSON.stringify({ event: "market_signal", source: "binance", ok: false, status: response.status }));
-    }
-  } catch (error) {
-    console.log(JSON.stringify({ event: "market_signal", source: "binance", ok: false, error: String(error) }));
-  }
-  return null;
+  const coingecko = await tryPriceSource(
+    fetchFn,
+    "coingecko",
+    "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true",
+    (data) => {
+      if (!data || typeof data !== "object") return null;
+      const bitcoin = (data as Record<string, unknown>).bitcoin;
+      if (!bitcoin || typeof bitcoin !== "object") return null;
+      const src = bitcoin as Record<string, unknown>;
+      const price = src.usd;
+      if (typeof price !== "number") return null;
+      const change = src.usd_24h_change;
+      return { price, change: typeof change === "number" ? change : null };
+    },
+  );
+  if (coingecko) return coingecko;
+  const binanceUs = await tryPriceSource(
+    fetchFn,
+    "binance-us",
+    "https://api.binance.us/api/v3/ticker/24hr?symbol=BTCUSDT",
+    parseBinanceQuote,
+  );
+  if (binanceUs) return binanceUs;
+  return await tryPriceSource(
+    fetchFn,
+    "kraken",
+    "https://api.kraken.com/0/public/Ticker?pair=XBTUSD",
+    parseKrakenQuote,
+  );
 }
 
 /// Scheduled market check: fetch BTC price/change and write it as a

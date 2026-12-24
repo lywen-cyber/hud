@@ -526,13 +526,14 @@ describe("hud-ai kv race", () => {
     assert.deepEqual(mbody.entries.map((e) => e.content).sort(), ["记忆一", "记忆二"]);
   });
 
-  it("falls back to Binance when CoinGecko fails", async () => {
+  it("falls back to Binance US when CoinGecko fails", async () => {
     const store = new Map<string, string>();
     const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
     const fetchFn = mockFetch(async (url) => {
       if (url.includes("coingecko")) {
-        return new Response("rate limited", { status: 429 });
+        return new Response("forbidden", { status: 403 });
       }
+      assert.match(url, /api\.binance\.us/);
       return Response.json({ lastPrice: "91234.50", priceChangePercent: "-0.75" });
     });
     await runMarketSignal(env, fetchFn);
@@ -546,7 +547,31 @@ describe("hud-ai kv race", () => {
     assert.match(body.signals[0]?.content ?? "", /-0.75%/);
   });
 
-  it("writes nothing and throws nothing when both price sources fail", async () => {
+  it("falls through to Kraken when CoinGecko and Binance US both fail", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const fetchFn = mockFetch(async (url) => {
+      if (url.includes("coingecko")) {
+        return new Response("forbidden", { status: 403 });
+      }
+      if (url.includes("binance.us")) {
+        return new Response("unavailable", { status: 451 });
+      }
+      return Response.json({
+        result: { XXBTZUSD: { c: ["91234.50", "1"], o: "92000.00" } },
+      });
+    });
+    await runMarketSignal(env, fetchFn);
+    const get = await handleRequest(
+      request("/v1/signals", { headers: authHeaders() }), env,
+      mockFetch(() => new Response()));
+    const body = await get.json() as { signals: { id: string; title: string; content: string }[] };
+    assert.equal(body.signals.length, 1);
+    assert.match(body.signals[0]?.title ?? "", /91,234/);
+    assert.match(body.signals[0]?.content ?? "", /-0.83%/);
+  });
+
+  it("writes nothing and throws nothing when all price sources fail", async () => {
     const store = new Map<string, string>();
     const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
     const fetchFn = mockFetch(async () => new Response("nope", { status: 500 }));
