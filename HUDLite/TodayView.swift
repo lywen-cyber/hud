@@ -674,9 +674,21 @@ private struct CheckEditor: View {
         ExpeditionFormPage {
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("自评")
-                Stepper("生命 \(draft.health)/5", value: $draft.health, in: 1...5)
-                Stepper("体力 \(draft.energy)/5", value: $draft.energy, in: 1...5)
-                Stepper("精神 \(draft.focus)/5", value: $draft.focus, in: 1...5)
+                HStack {
+                    Text("生命 \(draft.health)/5")
+                    Spacer()
+                    ExpeditionStepper(value: $draft.health, range: 1...5, label: "生命")
+                }
+                HStack {
+                    Text("体力 \(draft.energy)/5")
+                    Spacer()
+                    ExpeditionStepper(value: $draft.energy, range: 1...5, label: "体力")
+                }
+                HStack {
+                    Text("精神 \(draft.focus)/5")
+                    Spacer()
+                    ExpeditionStepper(value: $draft.focus, range: 1...5, label: "精神")
+                }
             }
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("训练与恢复")
@@ -692,8 +704,12 @@ private struct CheckEditor: View {
                             counts[exercise.name] = count
                             draft.exerciseCounts = counts
                         })
-                        Stepper("\(exercise.name) \(binding.wrappedValue) 组", value: binding,
-                                in: 0...exercise.sets)
+                        HStack {
+                            Text("\(exercise.name) \(binding.wrappedValue) 组")
+                            Spacer()
+                            ExpeditionStepper(value: binding, range: 0...exercise.sets,
+                                              label: "\(exercise.name)组数")
+                        }
                     }
                 }
                 ExpeditionField("今天做了什么？") {

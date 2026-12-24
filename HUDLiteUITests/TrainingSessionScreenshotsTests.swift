@@ -59,6 +59,16 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
             return
         }
 
+        // Exercise picker: a fresh day leaves more than one exercise
+        // open, so the session waits for a choice first. When only
+        // one exercise is left the session starts it directly and
+        // the complete button is already there.
+        if !completeSet.exists {
+            let pickSquats = app.buttons["pick-exercise-深蹲"]
+            XCTAssertTrue(pickSquats.waitForExistence(timeout: 10), "Exercise picker did not appear")
+            pickSquats.tap()
+        }
+
         XCTAssertTrue(completeSet.waitForExistence(timeout: 20), "Active set controls did not appear")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '第 ' AND label CONTAINS '组 / 共'")).firstMatch.exists,
                       "Set count is missing")
@@ -178,6 +188,101 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["voice-control-status"].exists, "Status line should be replaced by the error")
     }
 
+    /// Fitness check-in surfaces (before/after reference for the
+    /// white-box restyle): the 打卡 editor with its system steppers,
+    /// and the Today grid cells.
+    func testFitnessCheckinEditorAndGridScreenshots() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
+        let start = app.buttons["start-training"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20), "Training button did not appear")
+        for _ in 0..<10 where !start.isHittable { app.swipeUp() }
+        XCTAssertTrue(start.isHittable, "Training button was not reachable after ten swipes")
+        // Editor (打卡 sheet).
+        let checkin = app.buttons["今日训练打卡"]
+        XCTAssertTrue(checkin.waitForExistence(timeout: 10), "Check-in button did not appear")
+        checkin.tap()
+        XCTAssertTrue(app.navigationBars["角色状态"].waitForExistence(timeout: 10), "Check-in editor did not open")
+        attachScreenshot(app, named: "fitness-checkin-editor")
+        // The editor's dismiss button is 取消 (its toolbar has
+        // 取消 / 保存, not 关闭).
+        app.buttons["取消"].tap()
+        // Grid: scroll until the first exercise name is reachable.
+        let firstExercise = app.staticTexts["深蹲"]
+        for _ in 0..<10 where !firstExercise.isHittable { app.swipeUp() }
+        attachScreenshot(app, named: "fitness-grid")
+    }
+
+    /// Picking a starting exercise + undoing the last set in the
+    /// guided session.
+    func testTrainingPickerStartsChosenExerciseAndUndo() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
+        let start = app.buttons["start-training"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20), "Training button did not appear")
+        for _ in 0..<10 where !start.isHittable { app.swipeUp() }
+        XCTAssertTrue(start.isHittable, "Training button was not reachable after ten swipes")
+        start.tap()
+        XCTAssertTrue(app.navigationBars["训练带练"].waitForExistence(timeout: 30), "Training session did not appear")
+        // Already complete: no picker, nothing to undo here.
+        if app.staticTexts["今日训练已记上"].waitForExistence(timeout: 3) {
+            app.buttons["关闭"].tap()
+            return
+        }
+        let pickPushups = app.buttons["pick-exercise-俯卧撑"]
+        XCTAssertTrue(pickPushups.waitForExistence(timeout: 10), "Exercise picker did not appear")
+        pickPushups.tap()
+        XCTAssertTrue(app.staticTexts["俯卧撑"].firstMatch.waitForExistence(timeout: 10), "Session did not start at 俯卧撑")
+        let completeSet = app.buttons["完成这组"]
+        XCTAssertTrue(completeSet.waitForExistence(timeout: 10), "Active set controls did not appear")
+        completeSet.tap()
+        XCTAssertTrue(app.staticTexts["休息"].waitForExistence(timeout: 15), "Rest phase did not appear")
+        let undo = app.buttons["undo-last-set"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Undo button is missing after completing a set")
+        undo.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '第 1 组'")).firstMatch.waitForExistence(timeout: 10),
+                      "Session did not return to set 1 after undo")
+        app.buttons["关闭"].tap()
+    }
+
+    /// Board grid cells toggle: tap an empty cell to add a set, tap
+    /// the same filled cell to cancel it; the today total moves by
+    /// exactly one each way and returns to where it started.
+    func testFitnessGridCellToggles() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
+        let start = app.buttons["start-training"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20), "Training button did not appear")
+        for _ in 0..<10 where !start.isHittable { app.swipeUp() }
+        let cell = app.buttons["fitness-cell-深蹲-0"]
+        for _ in 0..<10 where !cell.isHittable { app.swipeUp() }
+        XCTAssertTrue(cell.isHittable, "Fitness grid cell was not reachable after ten swipes")
+        let before = todayTotal(app)
+        XCTAssertGreaterThanOrEqual(before, 0, "Today total badge is missing")
+        cell.tap()
+        let afterFirst = todayTotal(app)
+        XCTAssertTrue(abs(afterFirst - before) == 1,
+                      "Tapping a grid cell did not move the today total by one (\(before) -> \(afterFirst))")
+        cell.tap()
+        XCTAssertEqual(todayTotal(app), before, "Tapping the same cell again did not undo the set")
+    }
+
+    /// Reads the "今日 X/16" count from the fitness card header badge
+    /// (the start button shows the same number).
+    private func todayTotal(_ app: XCUIApplication) -> Int {
+        let badge = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '今日 ' AND label CONTAINS '/16'")).firstMatch
+        guard badge.waitForExistence(timeout: 10) else { return -1 }
+        let parts = badge.label.split(separator: " ")
+        guard parts.count == 2 else { return -1 }
+        let numbers = parts[1].split(separator: "/")
+        return Int(numbers.first ?? "") ?? -1
+    }
 
     private func attachScreenshot(_ app: XCUIApplication, named name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())

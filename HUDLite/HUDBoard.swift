@@ -32,6 +32,15 @@ struct TrainingSession {
         findNextSet()
     }
 
+    /// Starts at the chosen exercise instead of the first incomplete
+    /// one (the user picks where to begin; the rest still follows the
+    /// fixed order). Wraps around: if the chosen exercise is already
+    /// full, the next incomplete one after it is used.
+    init(counts: [String: Int] = [:], startingAt index: Int) {
+        self.counts = counts
+        findNextSet(from: index)
+    }
+
     var exercise: Exercise? {
         guard phase != .finished else { return nil }
         return Self.exercises[exerciseIndex]
@@ -45,7 +54,17 @@ struct TrainingSession {
     }
 
     private mutating func findNextSet() {
-        for (index, item) in Self.exercises.enumerated() {
+        findNextSet(from: 0)
+    }
+
+    /// First incomplete exercise at or after `start`, wrapping to the
+    /// start of the list; finished when every exercise is full.
+    /// `start` is clamped to a valid index.
+    private mutating func findNextSet(from start: Int) {
+        let base = ((start % Self.exercises.count) + Self.exercises.count) % Self.exercises.count
+        for offset in 0..<Self.exercises.count {
+            let index = (base + offset) % Self.exercises.count
+            let item = Self.exercises[index]
             if (counts[item.name] ?? 0) < item.sets {
                 exerciseIndex = index
                 repetitionsLeft = item.repetitions
@@ -112,6 +131,28 @@ struct TrainingSession {
             GameRules.applyExerciseChange(to: &data, dayKey: key, oldCheck: oldCheck, newCheck: check)
         }
     }
+
+    /// The exact inverse of one board tap: removes the last recorded
+    /// set for `name` and reverses that set's gold (web HUD rule:
+    /// cancel a set, its reward goes back). Only the per-set gold is
+    /// reversed; the first-record bonus and the routine bonus are
+    /// sticky by design, and manual corrections in the editor still
+    /// go through GameRules.applyExerciseChange, which never claws
+    /// back. Returns true when a set was actually removed.
+    @MainActor
+    static func unrecordSet(_ name: String, at date: Date, in data: inout HUDData) -> Bool {
+        guard exercises.contains(where: { $0.name == name }) else { return false }
+        let key = HUDStore.dayKey(date)
+        guard var check = data.days[key] else { return false }
+        var counts = check.exerciseCounts ?? [:]
+        let before = counts[name] ?? 0
+        guard before > 0 else { return false }
+        counts[name] = before - 1
+        check.exerciseCounts = counts
+        data.days[key] = check
+        data.gold = max(0, data.gold - GameRules.goldPerSet)
+        return true
+    }
 }
 
 private struct TrainingSessionView: View {
@@ -120,7 +161,24 @@ private struct TrainingSessionView: View {
     @State private var session: TrainingSession?
     @State private var now = Date()
     @State private var speaker = AVSpeechSynthesizer()
+    /// Exercise names of the sets finished in this session, in order
+    /// (only these can be undone; sets recorded elsewhere are not
+    /// touched by the undo button).
+    @State private var completedOrder: [String] = []
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    /// Today's counts straight from the store, so the picker shows
+    /// what is still left.
+    private var todayCounts: [String: Int] {
+        store.data.days[HUDStore.dayKey(Date())]?.exerciseCounts ?? [:]
+    }
+
+    /// Exercises with sets still left, in fixed order.
+    private var remainingExercises: [(index: Int, exercise: TrainingSession.Exercise)] {
+        TrainingSession.exercises.enumerated().compactMap { index, exercise in
+            (todayCounts[exercise.name] ?? 0) < exercise.sets ? (index, exercise) : nil
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -161,6 +219,40 @@ private struct TrainingSessionView: View {
                         Button("完成这组") { completeSet() }
                             .expeditionPrimaryButton()
                     }
+                } else {
+                    // No session yet: pick an exercise to start from.
+                    Text("选一个项目开始").font(.title2.bold())
+                    Text("挑一个开始练，练完按顺序继续。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    ForEach(remainingExercises, id: \.index) { item in
+                        Button { startSession(at: item.index) } label: {
+                            HStack {
+                                Text(item.exercise.name).font(.headline)
+                                Text("每组 \(item.exercise.repetitions)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text("还剩 \(item.exercise.sets - (todayCounts[item.exercise.name] ?? 0)) 组")
+                                    .font(.subheadline.bold())
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.secondary)
+                            }
+                            .foregroundColor(ExpeditionStyle.ink)
+                            .padding(16)
+                        }
+                        .expeditionPanel()
+                        .accessibilityIdentifier("pick-exercise-\(item.exercise.name)")
+                    }
+                    Button("按顺序开始") { startSession(at: 0) }
+                        .expeditionPrimaryButton()
+                }
+                if session != nil, !completedOrder.isEmpty {
+                    Button("撤销上一组 · \(completedOrder.last ?? "")") { undoLastSet() }
+                        .font(.subheadline)
+                        .foregroundColor(ExpeditionStyle.muted)
+                        .accessibilityIdentifier("undo-last-set")
                 }
                 Spacer(minLength: 0)
             }
@@ -168,7 +260,7 @@ private struct TrainingSessionView: View {
             .frame(maxWidth: .infinity)
             .navigationTitle("训练带练")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } } }
-            .onAppear { startSession() }
+            .onAppear { prepareSession() }
             .onDisappear { speaker.stopSpeaking(at: .immediate) }
             .onReceive(timer) { date in tick(at: date) }
         }
@@ -192,11 +284,44 @@ private struct TrainingSessionView: View {
         speak("\(exercise.name)，第\(session.setNumber)组")
     }
 
-    private func startSession() {
+    /// One exercise left: start it directly. Nothing left: show the
+    /// finished state. More than one left: show the picker and let the
+    /// user choose where to begin.
+    private func prepareSession() {
         let date = Date()
         now = date
         let counts = store.data.days[HUDStore.dayKey(date)]?.exerciseCounts ?? [:]
-        let fresh = TrainingSession(counts: counts)
+        let remaining = TrainingSession.exercises.filter { (counts[$0.name] ?? 0) < $0.sets }
+        if remaining.count == 1, let only = remaining.first,
+           let index = TrainingSession.exercises.firstIndex(where: { $0.name == only.name }) {
+            startSession(at: index)
+        } else if remaining.isEmpty {
+            session = TrainingSession(counts: counts)
+        }
+    }
+
+    private func startSession(at index: Int) {
+        let date = Date()
+        now = date
+        let counts = store.data.days[HUDStore.dayKey(date)]?.exerciseCounts ?? [:]
+        let fresh = TrainingSession(counts: counts, startingAt: index)
+        session = fresh
+        if fresh.phase == .active { announceCurrent(fresh) }
+    }
+
+    /// Removes the last set finished in this session and resumes the
+    /// guided session at that exercise (first-action and routine
+    /// bonuses stay: they are sticky by design, see unrecordSet).
+    private func undoLastSet() {
+        guard let last = completedOrder.last else { return }
+        let date = Date()
+        var removed = false
+        guard store.update({ removed = TrainingSession.unrecordSet(last, at: date, in: &$0) }) else { return }
+        guard removed else { return }
+        completedOrder.removeLast()
+        let counts = store.data.days[HUDStore.dayKey(date)]?.exerciseCounts ?? [:]
+        let index = TrainingSession.exercises.firstIndex(where: { $0.name == last }) ?? 0
+        let fresh = TrainingSession(counts: counts, startingAt: index)
         session = fresh
         if fresh.phase == .active { announceCurrent(fresh) }
     }
@@ -214,6 +339,7 @@ private struct TrainingSessionView: View {
         let group = current.setNumber
         let date = Date()
         guard store.update({ TrainingSession.recordSet(exercise.name, at: date, in: &$0) }) else { return }
+        completedOrder.append(exercise.name)
         current.finishSet(at: date)
         session = current
         if current.phase == .finished {
@@ -493,12 +619,18 @@ struct HUDBoardSection: View {
         .expeditionPanel()
     }
 
-    /// Tapping a grid cell records one more set for today (capped at
-    /// the exercise's set count) without opening the editor. Goes
-    /// through TrainingSession.recordSet so the game rewards apply
-    /// exactly like a set finished in the guided session.
-    private func incrementExercise(_ name: String) {
-        _ = store.update { TrainingSession.recordSet(name, at: now, in: &$0) }
+    /// Tapping a grid cell toggles one set: an empty cell records a
+    /// set (pays the per-set gold, see TrainingSession.recordSet);
+    /// a filled cell cancels the last set for that exercise and
+    /// reverses its gold (see TrainingSession.unrecordSet). The cells
+    /// stay tappable even when the exercise is full, so an accidental
+    /// tap can always be undone.
+    private func toggleExerciseCell(name: String, cellIndex: Int, done: Int) {
+        if cellIndex < done {
+            _ = store.update { _ = TrainingSession.unrecordSet(name, at: now, in: &$0) }
+        } else {
+            _ = store.update { TrainingSession.recordSet(name, at: now, in: &$0) }
+        }
     }
 
     private func exerciseRow(name: String, unit: String, done: Int, sets: Int) -> some View {
@@ -526,16 +658,16 @@ struct HUDBoardSection: View {
             }
             HStack(spacing: 3) {
                 ForEach(0..<sets, id: \.self) { i in
-                    Button { incrementExercise(name) } label: {
+                    Button { toggleExerciseCell(name: name, cellIndex: i, done: done) } label: {
                         fitnessCell(done: i < done)
                             .frame(width: 24, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(done >= sets)
-                    .accessibilityLabel(done >= sets
-                        ? "\(name) 已完成 \(sets) 组"
-                        : "\(name) 第 \(i + 1) 组\(i < done ? "，已完成" : "")，点按加一组")
+                    .accessibilityIdentifier("fitness-cell-\(name)-\(i)")
+                    .accessibilityLabel(i < done
+                        ? "\(name) 第 \(i + 1) 组，已完成，点按取消一组"
+                        : "\(name) 第 \(i + 1) 组，点按加一组")
                 }
             }
         }
@@ -549,13 +681,15 @@ struct HUDBoardSection: View {
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
+    /// Empty slot: the Expedition line token, not a white gradient —
+    /// the white box was the one element on the card that did not
+    /// belong to the design system. Done stays mint + checkmark.
     private func fitnessCell(done: Bool) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 6)
                 .fill(done
                       ? AnyShapeStyle(ExpeditionStyle.mint)
-                      : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.35)],
-                                                     startPoint: .topLeading, endPoint: .bottomTrailing)))
+                      : AnyShapeStyle(ExpeditionStyle.line))
                 .frame(width: 20, height: 20)
                 .overlay(RoundedRectangle(cornerRadius: 6)
                     .stroke(ExpeditionStyle.ink.opacity(0.35), lineWidth: 1))

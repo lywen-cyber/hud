@@ -328,7 +328,10 @@ extension View {
 }
 
 /// Mint capsule primary button (flx Button, primary). Full-width, mint
-/// fill, on-mint text, pressed state dims to 0.7.
+/// fill, on-mint text, pressed state dims to 0.7. The label is inset
+/// horizontally so its content never touches the capsule's rounded
+/// ends — a full-width label (the training button's trailing count)
+/// was being clipped by the curve.
 struct ExpeditionPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -336,6 +339,7 @@ struct ExpeditionPrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(ExpeditionStyle.onMint)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
+            .padding(.horizontal, 20)
             .background(ExpeditionStyle.mint, in: Capsule())
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
@@ -344,6 +348,44 @@ struct ExpeditionPrimaryButtonStyle: ButtonStyle {
 extension View {
     func expeditionPrimaryButton() -> some View {
         buttonStyle(ExpeditionPrimaryButtonStyle())
+    }
+}
+
+/// Stepper that matches the Expedition tokens: a line-tinted capsule
+/// with − / + buttons (the system Stepper's light-gray pill does not
+/// belong to this design system). Disabled ends dim instead of
+/// disappearing, so the range stays visible.
+struct ExpeditionStepper: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    /// For accessibility, e.g. "深蹲组数".
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { value = max(range.lowerBound, value - 1) } label: {
+                Image(systemName: "minus")
+                    .font(.body.bold())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(value <= range.lowerBound)
+            .opacity(value <= range.lowerBound ? 0.35 : 1)
+            .accessibilityLabel("减少\(label)")
+            Divider()
+                .frame(height: 24)
+            Button { value = min(range.upperBound, value + 1) } label: {
+                Image(systemName: "plus")
+                    .font(.body.bold())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(value >= range.upperBound)
+            .opacity(value >= range.upperBound ? 0.35 : 1)
+            .accessibilityLabel("增加\(label)")
+        }
+        .foregroundColor(ExpeditionStyle.ink)
+        .background(ExpeditionStyle.line.opacity(0.35), in: Capsule())
     }
 }
 
