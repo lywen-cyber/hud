@@ -12,7 +12,7 @@ struct VoiceCallCard: View {
                 Image(systemName: "phone.fill")
                     .font(.caption.bold())
                     .foregroundStyle(ExpeditionStyle.mint)
-                Text("语音通话")
+                Text("语音")
                     .font(.subheadline.bold())
                     .foregroundStyle(ExpeditionStyle.ink)
                 Spacer()

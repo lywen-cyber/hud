@@ -260,7 +260,7 @@ struct ChatView: View {
                 Image(systemName: "phone.fill")
                     .font(.caption.bold())
                     .foregroundStyle(ExpeditionStyle.mint)
-                Text("语音通话 · \(durationText(seconds: seconds))")
+                Text("语音 · \(durationText(seconds: seconds))")
                     .font(.subheadline.bold())
                     .foregroundStyle(ExpeditionStyle.ink)
             }
