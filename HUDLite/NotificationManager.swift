@@ -159,6 +159,7 @@ enum NotificationManager {
     /// At 15:00 that is today 20:00; at 01:00 (still the previous
     /// window day) that is yesterday 20:00, already past, so nothing
     /// is scheduled for a day that is over.
+    @MainActor
     static func fitnessFireDate(on date: Date,
                                 endHour: Int? = nil,
                                 calendar: Calendar = .current) -> Date {
@@ -191,6 +192,7 @@ enum NotificationManager {
 
     /// Identifier for today's fitness nudge; one per day, replaced on
     /// every reschedule so it fires at most once.
+    @MainActor
     static func fitnessIdentifier(on date: Date,
                                   endHour: Int? = nil,
                                   calendar: Calendar = .current) -> String {
@@ -211,7 +213,9 @@ enum NotificationManager {
         let center = UNUserNotificationCenter.current()
         let briefing = UNMutableNotificationContent()
         briefing.title = "HUD 晨间简报"
-        briefing.body = briefingLines(store: store, on: date).joined(separator: "\n")
+        // Same single brief as Today and the inbox, so the notification
+        // never shows a different brief from the app.
+        briefing.body = MorningBrief.lines(store: store, on: date).lines.joined(separator: "\n")
         briefing.sound = .default
         let briefingTrigger = UNCalendarNotificationTrigger(
             dateMatching: Calendar.current.dateComponents(
@@ -222,6 +226,7 @@ enum NotificationManager {
         // Fitness nudge inputs, decided now so the pending-request
         // closure below only schedules or removes.
         let fitnessDate = fitnessFireDate(on: date)
+        let fitnessID = fitnessIdentifier(on: date)
         let trainingCounts = store.data.days[HUDStore.dayKey(date)]?.exerciseCounts ?? [:]
         let training = TrainingSession(counts: trainingCounts)
         let fitnessDone = training.phase == .finished
@@ -263,7 +268,7 @@ enum NotificationManager {
                 let components = Calendar.current.dateComponents(
                     [.year, .month, .day, .hour, .minute], from: fitnessDate)
                 center.add(UNNotificationRequest(
-                    identifier: fitnessIdentifier(on: date),
+                    identifier: fitnessID,
                     content: content,
                     trigger: UNCalendarNotificationTrigger(
                         dateMatching: components, repeats: false)))
