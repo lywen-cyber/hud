@@ -25,7 +25,23 @@ jobs:
       - name: Show Xcode and simulators
         run: |
           xcodebuild -version
+          echo "--- device types ---"
           xcrun simctl list devicetypes | grep -i "iPhone 18" || true
+          echo "--- devices ---"
+          xcrun simctl list devices | grep -i "iPhone 18" || true
+
+      - name: Ensure simulator exists
+        # GitHub runner images do not always include every simulator.
+        # Create the named device from its device type if it is missing.
+        run: |
+          DEVICE="${{ matrix.device }}"
+          if xcrun simctl list devices | grep -F -q "$DEVICE ("; then
+            echo "Simulator already exists: $DEVICE"
+          else
+            TYPE="com.apple.CoreSimulator.SimDeviceType.$(echo "$DEVICE" | tr ' ' '-')"
+            echo "Creating simulator: $DEVICE ($TYPE)"
+            xcrun simctl create "$DEVICE" "$TYPE"
+          fi
 
       - name: Create CI stubs for gitignored defaults
         # ChatWorkerDefault.swift is generated on the build machine and
