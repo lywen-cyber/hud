@@ -750,8 +750,16 @@ private struct CheckEditor: View {
                             counts[exercise.name] = count
                             draft.exerciseCounts = counts
                         })
-                        HStack {
-                            Text("\(exercise.name) \(binding.wrappedValue) 组")
+                        HStack(spacing: 12) {
+                            // Progress toward this exercise's target
+                            // sets is a small ring (center "n/sets");
+                            // the stepper still edits the count.
+                            ExpeditionProgressRing(fraction: Double(binding.wrappedValue) / Double(exercise.sets),
+                                                   center: "\(binding.wrappedValue)/\(exercise.sets)",
+                                                   label: nil,
+                                                   size: 52, lineWidth: 6,
+                                                   accessibilityText: "\(exercise.name) \(binding.wrappedValue) 组，共 \(exercise.sets) 组")
+                            Text(exercise.name)
                             Spacer()
                             ExpeditionStepper(value: binding, range: 0...exercise.sets,
                                               label: "\(exercise.name)组数")

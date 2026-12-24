@@ -40,10 +40,15 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
 
         let start = app.buttons["start-training"]
         XCTAssertTrue(start.waitForExistence(timeout: 20), "Training button did not appear")
-        for _ in 0..<10 where !start.isHittable {
+        // isHittable misreports when the floating tab bar covers the
+        // button centre (same trap as the book test): scroll by frame
+        // position until the whole button sits above the tab bar.
+        let todayTab = app.buttons["今日"]
+        for _ in 0..<10 where start.frame.maxY > todayTab.frame.minY {
             app.swipeUp()
         }
-        XCTAssertTrue(start.isHittable, "Training button was not reachable after ten swipes")
+        XCTAssertLessThanOrEqual(start.frame.maxY, todayTab.frame.minY,
+                                 "Training button was not reachable after ten swipes")
         start.tap()
 
         let completeSet = app.buttons["完成这组"]
@@ -226,8 +231,15 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
         let start = app.buttons["start-training"]
         XCTAssertTrue(start.waitForExistence(timeout: 20), "Training button did not appear")
-        for _ in 0..<10 where !start.isHittable { app.swipeUp() }
-        XCTAssertTrue(start.isHittable, "Training button was not reachable after ten swipes")
+        // isHittable misreports when the floating tab bar covers the
+        // button centre (same trap as the book test): scroll by frame
+        // position until the whole button sits above the tab bar.
+        let todayTab = app.buttons["今日"]
+        for _ in 0..<10 where start.frame.maxY > todayTab.frame.minY {
+            app.swipeUp()
+        }
+        XCTAssertLessThanOrEqual(start.frame.maxY, todayTab.frame.minY,
+                                 "Training button was not reachable after ten swipes")
         start.tap()
         XCTAssertTrue(app.navigationBars["训练带练"].waitForExistence(timeout: 30), "Training session did not appear")
         // Already complete: no picker, nothing to undo here.
@@ -284,7 +296,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
 
     /// P1-6: at accessibility text sizes the fitness header must fall
     /// back to its vertical layout and the grid to one column — the
-    /// 打卡 button, the count badge, and the grid cells stay reachable
+    /// 打卡 button, the progress ring, and the grid cells stay reachable
     /// instead of being squeezed out of the card.
     func testFitnessHeaderFitsAtAccessibilityTextSize() {
         continueAfterFailure = false
@@ -296,8 +308,8 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         let checkin = app.buttons["今日训练打卡"]
         for _ in 0..<10 where !checkin.isHittable { app.swipeUp() }
         XCTAssertTrue(checkin.isHittable, "Check-in button was not reachable at accessibility text size")
-        let badge = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '今日 ' AND label CONTAINS '/16'")).firstMatch
-        XCTAssertTrue(badge.waitForExistence(timeout: 10), "Count badge is missing at accessibility text size")
+        let ring = app.descendants(matching: .any)["fitness-progress-ring"]
+        XCTAssertTrue(ring.waitForExistence(timeout: 10), "Progress ring is missing at accessibility text size")
         let cell = app.buttons["fitness-cell-深蹲-0"]
         for _ in 0..<10 where !cell.isHittable { app.swipeUp() }
         XCTAssertTrue(cell.isHittable, "Fitness grid cell was not reachable at accessibility text size")
@@ -338,12 +350,12 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         app.buttons["取消"].tap()
     }
 
-    /// Reads the "今日 X/16" count from the fitness card header badge
-    /// (the start button shows the same number).
+    /// Reads the "今日 X/16" count from the fitness card progress
+    /// ring (accessibility label "今日训练 X/16").
     private func todayTotal(_ app: XCUIApplication) -> Int {
-        let badge = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '今日 ' AND label CONTAINS '/16'")).firstMatch
-        guard badge.waitForExistence(timeout: 10) else { return -1 }
-        let parts = badge.label.split(separator: " ")
+        let ring = app.descendants(matching: .any)["fitness-progress-ring"]
+        guard ring.waitForExistence(timeout: 10) else { return -1 }
+        let parts = ring.label.split(separator: " ")
         guard parts.count == 2 else { return -1 }
         let numbers = parts[1].split(separator: "/")
         return Int(numbers.first ?? "") ?? -1
@@ -356,3 +368,5 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         add(attachment)
     }
 }
+
+

@@ -38,6 +38,65 @@ enum ExpeditionStyle {
     static let sceneMuted = adaptive("7C7266", "CFC3B0")
 }
 
+
+/// Progress ring (warm step 3): a thick terracotta arc over a warm
+/// line base ring, big center number + small label underneath
+/// (reference: "5/6" over "打包"). The arc is ExpeditionStyle.mint
+/// (terracotta since the warm-token pass, never green) and the base
+/// ring is ExpeditionStyle.line (warm rice). Pure display: no logic,
+/// no game numbers change — callers pass already-computed values.
+struct ExpeditionProgressRing: View {
+    /// Completed fraction, 0...1 (clamped).
+    let fraction: Double
+    /// Big center text, e.g. "5/16".
+    let center: String
+    /// Small label under the ring, e.g. "今日训练" or an exercise
+    /// name. nil hides the label.
+    let label: String?
+    var size: CGFloat = 96
+    var lineWidth: CGFloat = 10
+    /// VoiceOver reads the ring as one element; defaults to
+    /// "<label> <center>" (or just the center with no label).
+    var accessibilityText: String? = nil
+
+    private var clampedFraction: Double { min(max(fraction, 0), 1) }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .stroke(ExpeditionStyle.line, lineWidth: lineWidth)
+                Circle()
+                    .trim(from: 0, to: clampedFraction)
+                    .stroke(ExpeditionStyle.mint,
+                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text(center)
+                    .font(.system(size: size * 0.26, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(ExpeditionStyle.ink)
+                    .minimumScaleFactor(0.55)
+                    .lineLimit(1)
+            }
+            .frame(width: size, height: size)
+            if let label {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(ExpeditionStyle.muted)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText ?? defaultAccessibilityText)
+    }
+
+    private var defaultAccessibilityText: String {
+        if let label { return "\(label) \(center)" }
+        return center
+    }
+}
+
 struct ExpeditionArt: View {
     var tint: Color = ExpeditionStyle.mint
 

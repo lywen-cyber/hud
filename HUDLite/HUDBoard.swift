@@ -189,8 +189,19 @@ private struct TrainingSessionView: View {
                 if let session {
                     if session.phase == .finished {
                         Text("今日训练已记上").font(.title.bold())
-                        ForEach(TrainingSession.exercises, id: \.name) { exercise in
-                            Text("\(exercise.name)  \(min(session.counts[exercise.name] ?? 0, exercise.sets))/\(exercise.sets)")
+                        // Per-exercise progress as rings (same form as
+                        // the board hero ring): center "n/sets", label
+                        // is the exercise name. Adaptive grid so the
+                        // four rings wrap on narrow screens instead of
+                        // squeezing.
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 16)], spacing: 16) {
+                            ForEach(TrainingSession.exercises, id: \.name) { exercise in
+                                let done = min(session.counts[exercise.name] ?? 0, exercise.sets)
+                                ExpeditionProgressRing(fraction: Double(done) / Double(exercise.sets),
+                                                       center: "\(done)/\(exercise.sets)",
+                                                       label: exercise.name,
+                                                       size: 64, lineWidth: 7)
+                            }
                         }
                     } else if session.phase == .resting {
                         Text("休息").font(.largeTitle.bold())
@@ -578,7 +589,18 @@ struct HUDBoardSection: View {
         let done = exercises.reduce(0) { $0 + min(max(counts?[$1.name] ?? 0, 0), $1.sets) }
         let total = TrainingSession.totalSets
         return VStack(alignment: .leading, spacing: 12) {
-            fitnessHeader(done: done, total: total)
+            fitnessHeader()
+            // Overall progress is the ring, not the old "今日 n/16"
+            // badge / button count: terracotta arc, warm line base,
+            // big center number, small label underneath.
+            HStack {
+                Spacer()
+                ExpeditionProgressRing(fraction: total > 0 ? Double(done) / Double(total) : 0,
+                                       center: "\(done)/\(total)",
+                                       label: "今日训练")
+                    .accessibilityIdentifier("fitness-progress-ring")
+                Spacer()
+            }
             Text("舌顶上颚、气沉丹田、背部撑住")
                 .font(.caption)
                 .foregroundColor(ExpeditionStyle.muted)
@@ -587,7 +609,6 @@ struct HUDBoardSection: View {
                 HStack {
                     Label(done == total ? "查看今日训练" : "开始训练", systemImage: "figure.strengthtraining.traditional")
                     Spacer()
-                    Text("今日 \(done)/\(total)").monospacedDigit()
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
@@ -606,18 +627,18 @@ struct HUDBoardSection: View {
         .expeditionPanel()
     }
 
-    /// Fitness header: icon + title + count badge + 打卡 button in one
-    /// row while it fits; at narrow widths or accessibility text sizes
-    /// the button drops to its own full-width row instead of squeezing
-    /// the badge and title out of the card.
-    private func fitnessHeader(done: Int, total: Int) -> some View {
+    /// Fitness header: icon + title + 打卡 button in one row while
+    /// it fits; at narrow widths or accessibility text sizes the
+    /// button drops to its own full-width row instead of squeezing
+    /// the title out of the card. Progress lives in the ring below
+    /// the header now, not in a count badge here.
+    private func fitnessHeader() -> some View {
         ViewThatFits(in: .horizontal) {
             HStack {
                 cardTitleIcon("figure.strengthtraining.traditional", tint: ExpeditionStyle.sky)
                 Text("生存")
                     .font(.headline)
                 Spacer()
-                countBadge("今日 \(done)/\(total)")
                 checkinButton()
             }
             .foregroundColor(ExpeditionStyle.ink)
@@ -626,8 +647,6 @@ struct HUDBoardSection: View {
                     cardTitleIcon("figure.strengthtraining.traditional", tint: ExpeditionStyle.sky)
                     Text("生存")
                         .font(.headline)
-                    Spacer()
-                    countBadge("今日 \(done)/\(total)")
                 }
                 checkinButton(fullWidth: true)
             }
