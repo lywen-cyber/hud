@@ -392,6 +392,8 @@ struct HUDBoardSection: View {
     @EnvironmentObject private var store: HUDStore
     @Binding var sheet: TodayView.Panel?
     let now: Date
+    var compactTraining = false
+    var secondaryOnly = false
     @Environment(\.colorScheme) private var scheme
     @State private var editingBook: CognitionBook?
     @State private var deletingBook: CognitionBook?
@@ -399,9 +401,9 @@ struct HUDBoardSection: View {
 
     var body: some View {
         Group {
-            willBanner
-            fitnessCard
-            cognitionCard
+            if !compactTraining { willBanner }
+            if !secondaryOnly { fitnessCard }
+            if !compactTraining { cognitionCard }
         }
         .sheet(item: $editingBook) { book in
             NavigationStack { CognitionEditor(book: book) }
@@ -470,20 +472,24 @@ struct HUDBoardSection: View {
                         .font(.headline)
                     Spacer()
                     PillBadge(text: "今日 \(done)/\(total)", color: HUDTheme.survivalText)
-                    Button("打卡") { sheet = .fitness }
-                        .font(.footnote.bold())
-                        .foregroundColor(HUDTheme.survivalText)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .background(Color.white.opacity(0.75))
-                        .clipShape(Capsule())
-                        .contentShape(Capsule())
-                        .accessibilityLabel("今日训练打卡")
+                    if !compactTraining {
+                        Button("打卡") { sheet = .fitness }
+                            .font(.footnote.bold())
+                            .foregroundColor(HUDTheme.survivalText)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 44)
+                            .background(Color.white.opacity(0.75))
+                            .clipShape(Capsule())
+                            .contentShape(Capsule())
+                            .accessibilityLabel("今日训练打卡")
+                    }
                 }
                 .foregroundColor(HUDTheme.survivalText)
-                Text("舌顶上颚、气沉丹田、背部撑住")
-                    .font(.caption)
-                    .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
+                if !compactTraining {
+                    Text("舌顶上颚、气沉丹田、背部撑住")
+                        .font(.caption)
+                        .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
+                }
 
                 Button { showingTrainingSession = true } label: {
                     HStack {
@@ -497,10 +503,12 @@ struct HUDBoardSection: View {
                 .accessibilityIdentifier("start-training")
                 .accessibilityHint("今日已完成 \(done) 组，共 \(total) 组")
 
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    ForEach(exercises, id: \.name) { ex in
-                        exerciseRow(name: ex.name, unit: "每组 \(ex.repetitions)",
-                                    done: min(max(counts?[ex.name] ?? 0, 0), ex.sets), sets: ex.sets)
+                if !compactTraining {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        ForEach(exercises, id: \.name) { ex in
+                            exerciseRow(name: ex.name, unit: "每组 \(ex.repetitions)",
+                                        done: min(max(counts?[ex.name] ?? 0, 0), ex.sets), sets: ex.sets)
+                        }
                     }
                 }
             }
