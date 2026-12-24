@@ -117,6 +117,15 @@ struct HUDData: Codable, Sendable {
     var gold = 0
     var diamonds = 0
     var willFilled = 0
+    /// Game-rule bookkeeping (see GameRules). Additive fields with
+    /// defaults, so files written before them decode fine.
+    /// `lastSettledDay` = the last window-day the idle decay was
+    /// settled for; `rewardedRoutineDays` / `rewardedMissionIDs` make
+    /// the routine / mission bonuses exactly-once even if counts or
+    /// status are edited back and forth afterwards.
+    var lastSettledDay: String?
+    var rewardedRoutineDays: Set<String> = []
+    var rewardedMissionIDs: Set<UUID> = []
     var cognition: [CognitionBook] = []
     var feed: [FeedItem] = []
     var market: MarketSnapshot?
@@ -240,6 +249,7 @@ extension HUDData {
         case schemaVersion, missions, selectedMissionID, days, ideas, crew
         case reserve, monthlyCost, readIDs, backendRequest, museRequest
         case museAppliedIDs, gold, diamonds, willFilled, cognition, feed, market
+        case lastSettledDay, rewardedRoutineDays, rewardedMissionIDs
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -281,6 +291,9 @@ extension HUDData {
         gold = try c.decodeIfPresent(Int.self, forKey: .gold) ?? 0
         diamonds = try c.decodeIfPresent(Int.self, forKey: .diamonds) ?? 0
         willFilled = try c.decodeIfPresent(Int.self, forKey: .willFilled) ?? 0
+        lastSettledDay = try c.decodeIfPresent(String.self, forKey: .lastSettledDay)
+        rewardedRoutineDays = try c.decodeIfPresent(Set<String>.self, forKey: .rewardedRoutineDays) ?? []
+        rewardedMissionIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .rewardedMissionIDs) ?? []
         cognition = try c.decodeIfPresent([CognitionBook].self, forKey: .cognition) ?? []
         feed = try c.decodeIfPresent([FeedItem].self, forKey: .feed) ?? []
         market = try c.decodeIfPresent(MarketSnapshot.self, forKey: .market)
@@ -294,6 +307,112 @@ extension HUDData {
 struct ChatOpeningRequest: Equatable {
     let id = UUID()
     let text: String?
+}
+
+// MARK: - Game rules: numbers follow real actions
+//
+// The character panel (生命/体力/精神), will (意志充能) and wallet
+// (金币/钻石) used to be numbers the user typed in by hand — a skin:
+// they never moved unless the user moved them. These rules tie them to
+// real actions, so the board reflects what actually happened.
+//
+// The rules, all in one place so they can be read and argued with:
+//  - 健身每完成一组：金币 +2。
+//  - 当天第一次留下记录（第一组，或第一次保存自评）：金币 +5。
+//    这就是“每日打卡”——露个面、记一下，就算完成一天的任务。
+//  - 当天 16 组练满（routine 完成）：体力 +1、精神 +1（上限 5），
+//    金币 +10，意志 +1（上限 5）。每天只发一次，之后再改组数
+//    也不会重复发。
+//  - 主线任务完成（状态第一次变成已验收/已收尾）：金币 +50，
+//    意志 +1（上限 5）。每个任务只发一次，改回进行中再完成
+//    也不会再发。
+//  - 一整天什么都没做（前一个窗口日没有任何记录）：意志 -1，
+//    最低 0。只动意志，不动金币——钱是用户自己的，不惩罚。
+//    连续几天没动也只扣 1：这是诚实反映，不是惩罚。
+//
+// Honesty guards:
+//  - 奖励只加不扣：事后手动改组数、改状态，不会把已发的奖励收回。
+//  - 奖励只碰金币，而且只做加法，从不覆盖钱包编辑器里用户自己
+//    填的余额；金币同样受钱包 99999 上限约束。
+//  - 每个奖励都在同一个 store.update 闭包里、由动作前后的差值
+//    算出来，所以恰好发一次，不靠调用方记得调。
+enum GameRules {
+    static let goldPerSet = 2
+    static let firstActionGold = 5
+    static let routineGoldBonus = 10
+    static let routineWillBonus = 1
+    static let missionGold = 50
+    static let missionWillBonus = 1
+    static let idleWillDecay = 1
+    static let maxGold = 99999
+    static let maxStat = 5
+
+    /// Total completed sets for a day, capped per exercise (old
+    /// "空击" entries and over-cap counts do not count).
+    static func completedSets(_ check: DailyCheck?) -> Int {
+        guard let counts = check?.exerciseCounts else { return 0 }
+        return TrainingSession.exercises.reduce(0) { total, exercise in
+            total + min(max(counts[exercise.name] ?? 0, 0), exercise.sets)
+        }
+    }
+
+    /// Applies the rewards for an exercise-count change on one day.
+    /// `oldCheck` is the day's record before the change (nil = the day
+    /// had no record at all); `newCheck` is the record after. Callers
+    /// must call this AFTER the new check is in `data.days[dayKey]`.
+    static func applyExerciseChange(to data: inout HUDData, dayKey: String,
+                                    oldCheck: DailyCheck?, newCheck: DailyCheck) {
+        let oldTotal = completedSets(oldCheck)
+        let newTotal = completedSets(newCheck)
+        // First record of the day = showing up: the daily check-in.
+        if oldCheck == nil {
+            data.gold = min(data.gold + firstActionGold, maxGold)
+        }
+        // One reward per newly completed set; shrinking the counts
+        // (a manual correction) earns nothing and claws nothing back.
+        let added = max(0, newTotal - oldTotal)
+        if added > 0 {
+            data.gold = min(data.gold + added * goldPerSet, maxGold)
+        }
+        // Routine completed: crossing to the full 16 sets. Exactly once
+        // per day even if the counts are edited down and back up.
+        if oldTotal < TrainingSession.totalSets && newTotal == TrainingSession.totalSets
+            && !data.rewardedRoutineDays.contains(dayKey) {
+            data.rewardedRoutineDays.insert(dayKey)
+            data.gold = min(data.gold + routineGoldBonus, maxGold)
+            data.willFilled = min(data.willFilled + routineWillBonus, maxStat)
+            var check = data.days[dayKey] ?? newCheck
+            check.energy = min(check.energy + 1, maxStat)
+            check.focus = min(check.focus + 1, maxStat)
+            data.days[dayKey] = check
+        }
+    }
+
+    /// Applies the mission-completion reward. Call only on the
+    /// nil -> finished transition; `rewardedMissionIDs` keeps it
+    /// exactly-once per mission.
+    static func applyMissionCompletion(to data: inout HUDData, missionID: UUID) {
+        guard !data.rewardedMissionIDs.contains(missionID) else { return }
+        data.rewardedMissionIDs.insert(missionID)
+        data.gold = min(data.gold + missionGold, maxGold)
+        data.willFilled = min(data.willFilled + missionWillBonus, maxStat)
+    }
+
+    /// Settles the day boundary: if the previous window-day has no
+    /// record at all (no check-in, no set, nothing), will drops by 1
+    /// (floor 0). First launch (never settled) only marks the day —
+    /// there is no history to judge. Settles at most once per day.
+    static func settleIdleDay(_ data: inout HUDData, todayKey: String, yesterdayKey: String) {
+        guard let last = data.lastSettledDay else {
+            data.lastSettledDay = todayKey
+            return
+        }
+        guard last != todayKey else { return }
+        if data.days[yesterdayKey] == nil {
+            data.willFilled = max(0, data.willFilled - idleWillDecay)
+        }
+        data.lastSettledDay = todayKey
+    }
 }
 
 @MainActor
@@ -405,6 +524,17 @@ final class HUDStore: ObservableObject {
         writeQueue.sync {}
     }
 
+    /// Settles yesterday's idle decay once per window-day. Cheap no-op
+    /// when already settled; safe to call on every launch and
+    /// foregrounding (see GameRules.settleIdleDay).
+    func settleDayIfNeeded(now: Date = Date()) {
+        let todayKey = Self.dayKey(now)
+        guard data.lastSettledDay != todayKey else { return }
+        let yesterdayKey = Self.dayKey(
+            Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
+        update { GameRules.settleIdleDay(&$0, todayKey: todayKey, yesterdayKey: yesterdayKey) }
+    }
+
     /// Recovery from an undecodable state.json: move the original aside
     /// (never delete it), then start from an empty current-schema file.
     @discardableResult
@@ -460,10 +590,17 @@ final class HUDStore: ObservableObject {
     /// the current slot — "置为主线" in the history list does that.
     func save(_ mission: Mission, select: Bool) -> Bool {
         let saved = update { data in
+            // The reward fires on the nil -> finished transition only
+            // (see GameRules); editing an already-finished mission or
+            // saving a new unfinished one earns nothing.
+            let wasFinished = data.missions.first(where: { $0.id == mission.id })?.finishedAt != nil
             if let index = data.missions.firstIndex(where: { $0.id == mission.id }) {
                 data.missions[index] = mission
             } else {
                 data.missions.insert(mission, at: 0)
+            }
+            if !wasFinished, mission.finishedAt != nil {
+                GameRules.applyMissionCompletion(to: &data, missionID: mission.id)
             }
             if select { data.selectedMissionID = mission.id }
             if mission.status != .blocked {

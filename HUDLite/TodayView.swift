@@ -710,7 +710,16 @@ private struct CheckEditor: View {
                     // Day at save time, not open time: an editor left
                     // open across midnight records the window day at
                     // save time (00:00-03:59 still counts as yesterday).
-                    if store.update({ $0.days[HUDStore.dayKey(Date())] = draft }) { dismiss() }
+                    // Rewards are computed from the old-vs-new counts in
+                    // the same update, so sets added here earn exactly
+                    // like sets tapped on the board (see GameRules).
+                    let key = HUDStore.dayKey(Date())
+                    let oldCheck = store.data.days[key]
+                    if store.update({ data in
+                        data.days[key] = draft
+                        GameRules.applyExerciseChange(to: &data, dayKey: key,
+                                                      oldCheck: oldCheck, newCheck: draft)
+                    }) { dismiss() }
                 }
             }
         }
