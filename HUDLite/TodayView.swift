@@ -7,6 +7,7 @@ struct TodayView: View {
     @State private var today = Date()
     @State private var sheet: Panel?
     @State private var showingGuide = false
+    @State private var showAllSignals = false
     @AppStorage("starter.complete") private var starterComplete = false
     private let timer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
@@ -60,6 +61,9 @@ struct TodayView: View {
             GuideView(showsCloseButton: true)
                 // A sheet has no floating tab bar, so no clearance.
                 .environment(\.hudTabBarClearance, 0)
+        }
+        .sheet(isPresented: $showAllSignals) {
+            NavigationStack { AllSignalsView() }
         }
     }
 
@@ -226,6 +230,28 @@ struct TodayView: View {
                     .padding(12)
                     .expeditionPanel()
                 }
+            }
+
+            // Today shows at most three signals inline; read feed items
+            // have no route at all without this entry point.
+            if !store.alerts(on: today).isEmpty || !store.data.feed.isEmpty {
+                Button {
+                    showAllSignals = true
+                } label: {
+                    HStack {
+                        Label("查看全部信号与资讯", systemImage: "tray.full.fill")
+                            .font(.subheadline.bold())
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.bold())
+                    }
+                    .foregroundStyle(ExpeditionStyle.mint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .expeditionPanel()
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("today-view-all-signals")
             }
 
             HUDBoardSection(sheet: $sheet, now: today)

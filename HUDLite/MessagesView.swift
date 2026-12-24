@@ -8,6 +8,8 @@ struct MessagesView: View {
     @State private var showNewMission = false
     @StateObject private var router = NotificationManager.router
     @State private var selectedSignal: RemoteSignal?
+    @State private var selectedFeed: FeedItem?
+    @State private var showAllSignals = false
 
     var body: some View {
         NavigationStack {
@@ -32,6 +34,12 @@ struct MessagesView: View {
         }
         .sheet(item: $selectedSignal) { signal in
             NavigationStack { RemoteSignalDetailView(signal: signal) }
+        }
+        .sheet(item: $selectedFeed) { item in
+            NavigationStack { FeedDetailView(item: item) }
+        }
+        .sheet(isPresented: $showAllSignals) {
+            NavigationStack { AllSignalsView() }
         }
         .onChange(of: router.pendingSignalID) { _, signalID in
             // Remote-signal notification tap: open the inbox on that signal.
@@ -138,6 +146,36 @@ struct MessagesView: View {
                                 .buttonStyle(.plain)
                             }
                         }
+                    }
+                }
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle("资讯")
+                    if store.data.feed.isEmpty {
+                        Text("暂无资讯").foregroundStyle(.secondary)
+                    } else {
+                        ExpeditionRowGroup {
+                            ForEach(Array(store.data.feed.prefix(3))) { item in
+                                Button { selectedFeed = item } label: {
+                                    ExpeditionRow {
+                                        ExpeditionRowContent {
+                                            ExpeditionRowTitle(item.title)
+                                            ExpeditionRowDescription(
+                                                [item.source.rawValue, item.time]
+                                                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                                        }
+                                        if item.unread {
+                                            Circle().fill(ExpeditionStyle.mint)
+                                                .frame(width: 8, height: 8)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        Button("查看全部信号与资讯") { showAllSignals = true }
+                            .font(.subheadline.bold())
+                            .foregroundStyle(ExpeditionStyle.mint)
+                            .frame(minHeight: 44)
                     }
                 }
             }

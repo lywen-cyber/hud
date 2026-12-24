@@ -114,4 +114,30 @@ final class TodaySignalsTests: XCTestCase {
         XCTAssertEqual(roundTripped.readSignalIDs, ["s1"])
         XCTAssertEqual(roundTripped.dismissedSignalIDs, ["s2"])
     }
+
+    // MARK: - P1-15: feed body/link
+
+    func testFeedHttpsLinkAcceptsOnlyHttpsWithHost() {
+        XCTAssertNotNil(FeedDetailView.httpsLink("https://example.com/x"))
+        XCTAssertNil(FeedDetailView.httpsLink("http://example.com/x"))
+        XCTAssertNil(FeedDetailView.httpsLink("https://"))
+        XCTAssertNil(FeedDetailView.httpsLink("not a url"))
+        XCTAssertNil(FeedDetailView.httpsLink(nil))
+        XCTAssertNil(FeedDetailView.httpsLink("   "))
+        XCTAssertEqual(FeedDetailView.httpsLink("  https://example.com/x  ")?.absoluteString,
+                       "https://example.com/x")
+    }
+
+    func testFeedItemBodyAndLinkRoundTrip() throws {
+        let json = #"{"source":"财经快讯","title":"快讯标题","time":"12:00","unread":true,"body":"正文内容","link":"https://example.com/x"}"#
+        let item = try JSONDecoder().decode(FeedItem.self, from: Data(json.utf8))
+        XCTAssertEqual(item.body, "正文内容")
+        XCTAssertEqual(item.link, "https://example.com/x")
+        XCTAssertEqual(item.source, .flash)
+        // Old title-only items still decode with nil body/link.
+        let old = #"{"title":"旧标题"}"#
+        let oldItem = try JSONDecoder().decode(FeedItem.self, from: Data(old.utf8))
+        XCTAssertNil(oldItem.body)
+        XCTAssertNil(oldItem.link)
+    }
 }

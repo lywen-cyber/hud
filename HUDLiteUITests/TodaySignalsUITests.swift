@@ -62,4 +62,31 @@ final class TodaySignalsUITests: XCTestCase {
                       "Saved state note did not survive reopen: \(value)")
         app.buttons["取消"].tap()
     }
+
+    // MARK: - P1-15: view-all sheet from the inbox
+
+    func testViewAllSignalsFromInbox() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let dialogue = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH '对话'")).firstMatch
+        XCTAssertTrue(dialogue.waitForExistence(timeout: 20))
+        dialogue.tap()
+        let tray = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH '信号'")).firstMatch
+        XCTAssertTrue(tray.waitForExistence(timeout: 10),
+                      "Inbox tray button is missing from chat")
+        tray.tap()
+        XCTAssertTrue(app.navigationBars["信号"].waitForExistence(timeout: 10))
+        let viewAll = app.buttons["查看全部信号与资讯"]
+        XCTAssertTrue(viewAll.waitForExistence(timeout: 10),
+                      "View-all entry is missing from the inbox")
+        viewAll.tap()
+        XCTAssertTrue(app.navigationBars["全部信号与资讯"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["暂无资讯"].waitForExistence(timeout: 10),
+                      "Feed section is missing from the view-all list")
+        app.navigationBars["全部信号与资讯"].buttons["关闭"].tap()
+        XCTAssertTrue(app.navigationBars["信号"].waitForExistence(timeout: 10))
+    }
 }
