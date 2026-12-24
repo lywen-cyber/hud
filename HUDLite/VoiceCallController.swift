@@ -319,7 +319,7 @@ final class VoiceCallController: ObservableObject {
         if let voice = endpoint.voice_id, !voice.isEmpty {
             items.append(URLQueryItem(name: "voice_id", value: voice))
         }
-        items.append(URLQueryItem(name: "language", value: "zh"))
+        items.append(URLQueryItem(name: "language", value: "chinese"))
         items.append(URLQueryItem(name: "token", value: endpoint.token))
         components.queryItems = items
         guard let url = components.url else { throw VoiceSessionError.failed }
