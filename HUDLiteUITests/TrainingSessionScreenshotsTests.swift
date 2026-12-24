@@ -310,8 +310,17 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         app.launch()
         app.buttons["工具"].tap()
         let addBook = app.buttons["添加书目"]
-        for _ in 0..<10 where !addBook.isHittable { app.swipeUp() }
         XCTAssertTrue(addBook.waitForExistence(timeout: 10), "Add-book button did not appear")
+        // isHittable misreports here: the floating tab bar covers the
+        // button centre, yet XCTest still calls it hittable, so the tap
+        // lands on the tab bar and the editor never opens. Scroll by
+        // frame position until the whole button sits above the tab bar.
+        let toolsTab = app.buttons["工具"]
+        for _ in 0..<10 where addBook.frame.maxY > toolsTab.frame.minY {
+            app.swipeUp()
+        }
+        XCTAssertLessThanOrEqual(addBook.frame.maxY, toolsTab.frame.minY,
+                                 "Add-book button is still under the floating tab bar after scrolling")
         addBook.tap()
         XCTAssertTrue(app.navigationBars["添加书目"].waitForExistence(timeout: 10), "Book editor did not open")
         // The menu-style picker shows the current status as its label.

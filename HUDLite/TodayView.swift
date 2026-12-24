@@ -4,6 +4,7 @@ import SwiftUI
 struct TodayView: View {
     var toolsMode = false
     @EnvironmentObject private var store: HUDStore
+    @Environment(\.hudTabBarClearance) private var tabBarClearance
     @State private var today = Date()
     @State private var sheet: Panel?
     @State private var showingGuide = false
@@ -26,6 +27,10 @@ struct TodayView: View {
                 }
             }
             .padding(18)
+            // P1-4: the floating tab bar covers the last card; give the
+            // Tools scroll content the same bottom clearance the chat
+            // and chapter pages use, so 添加书目 can scroll above it.
+            .padding(.bottom, toolsMode ? tabBarClearance : 0)
         }
         .safeAreaPadding(.top, 3)
         .onReceive(timer) { today = $0 }
