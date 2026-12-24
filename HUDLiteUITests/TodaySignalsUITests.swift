@@ -14,18 +14,14 @@ final class TodaySignalsUITests: XCTestCase {
         XCTAssertTrue(tools.waitForExistence(timeout: 20))
         tools.tap()
         for label in ["生存指南", "今日锦囊", "训练打卡"] {
-            let button = app.buttons.matching(
-                NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+            let button = app.buttons[label]
             XCTAssertTrue(button.waitForExistence(timeout: 10),
                           "\(label) panel is missing from Tools")
             for _ in 0..<10 where !button.isHittable { app.swipeUp() }
             XCTAssertTrue(button.isHittable, "\(label) panel is not reachable")
         }
         // 新手任务：未完成时显示“新手任务”，完成后显示“查看新手规划”。
-        let starter = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS '新手任务' OR label CONTAINS '查看新手规划'"))
-            .firstMatch
-        XCTAssertTrue(starter.waitForExistence(timeout: 10),
+        XCTAssertTrue(app.buttons["新手任务"].exists || app.buttons["查看新手规划"].exists,
                       "Starter panel is missing from Tools")
     }
 
@@ -73,14 +69,16 @@ final class TodaySignalsUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
-        let dialogue = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH '对话'")).firstMatch
+        // Exact labels only: predicate snapshots crash this simulator's
+        // runner (duplicate UIAccessibilityLoaderWebShared class).
+        let dialogue = app.buttons["对话"].exists
+            ? app.buttons["对话"] : app.buttons["对话，有未读信号"]
         XCTAssertTrue(dialogue.waitForExistence(timeout: 20))
         dialogue.tap()
         // Wait for the chat to settle before querying the tray button.
         XCTAssertTrue(app.textFields["按住说话，点按打字"].waitForExistence(timeout: 10))
-        let tray = app.buttons.matching(
-            NSPredicate(format: "label BEGINSWITH '信号'")).firstMatch
+        let tray = app.buttons["信号"].exists
+            ? app.buttons["信号"] : app.buttons["信号，有未读"]
         XCTAssertTrue(tray.waitForExistence(timeout: 10),
                       "Inbox tray button is missing from chat")
         tray.tap()

@@ -374,6 +374,7 @@ struct TodayView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(16).expeditionPanel()
         }.buttonStyle(.plain)
+        .accessibilityIdentifier(title)
     }
 
     private var wealthLabel: String {
