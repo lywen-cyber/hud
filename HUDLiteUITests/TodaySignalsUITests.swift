@@ -92,7 +92,9 @@ final class TodaySignalsUITests: XCTestCase {
         XCTAssertTrue(viewAll.isHittable, "View-all entry is not reachable")
         viewAll.tap()
         XCTAssertTrue(app.navigationBars["全部信号与资讯"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["暂无资讯"].waitForExistence(timeout: 10),
+        // Feed section renders with or without items; the empty state
+        // ("暂无资讯") only appears when the simulator has no feed.
+        XCTAssertTrue(app.staticTexts["资讯"].firstMatch.waitForExistence(timeout: 10),
                       "Feed section is missing from the view-all list")
         app.navigationBars["全部信号与资讯"].buttons["关闭"].tap()
         XCTAssertTrue(app.navigationBars["信号"].waitForExistence(timeout: 10))
