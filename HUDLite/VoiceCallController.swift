@@ -58,6 +58,11 @@ final class VoiceCallController: ObservableObject {
     private var micOutputFormat: AVAudioFormat?
     private var sttSampleRate: Double = 16_000
     private var ttsSampleRate: Double = 24_000
+    /// Bumps on every start so a stale connect watchdog cannot kill a
+    /// later call.
+    private var callGeneration = 0
+    /// Seconds a call may sit at "connecting" before it fails visibly.
+    private let connectionTimeoutSeconds: UInt64 = 15
 
     func selectChannel(_ id: VoiceChannelId) {
         channel = id
@@ -77,7 +82,35 @@ final class VoiceCallController: ObservableObject {
         sessionReadyNote = ""
         phase = .connecting
         callActive = true
+        callGeneration += 1
+        let generation = callGeneration
         Task { await runCall() }
+        Task { await watchConnection(generation: generation) }
+    }
+
+    /// If the call is still stuck at "connecting" after the timeout, fail
+    /// visibly instead of hanging forever with a ticking timer.
+    private func watchConnection(generation: Int) async {
+        try? await Task.sleep(nanoseconds: connectionTimeoutSeconds * 1_000_000_000)
+        guard callActive, phase == .connecting, generation == callGeneration else { return }
+        failConnection("语音连不上，检查一下网络再试。")
+    }
+
+    /// Shared failure path: tear everything down, stop the timer, and show
+    /// the reason. Used by the run-call catch and the connect watchdog.
+    private func failConnection(_ message: String) {
+        callActive = false
+        tearDownAudio()
+        sttTask?.cancel(with: .goingAway, reason: nil)
+        ttsTask?.cancel(with: .goingAway, reason: nil)
+        sttTask = nil
+        ttsTask = nil
+        sttSession?.invalidateAndCancel()
+        ttsSession?.invalidateAndCancel()
+        sttSession = nil
+        ttsSession = nil
+        startedAt = nil
+        phase = .failed(message)
     }
 
     func stop() {
@@ -136,9 +169,9 @@ final class VoiceCallController: ObservableObject {
                 try await startAssemblyAICall()
             }
         } catch {
-            callActive = false
-            tearDownAudio()
-            phase = .failed(error.localizedDescription)
+            // The watchdog may already have failed this call; do not
+            // overwrite its message with a cancellation error.
+            if callActive { failConnection(error.localizedDescription) }
         }
     }
 
@@ -395,6 +428,9 @@ final class VoiceCallController: ObservableObject {
             if type == "Begin" { return }
             if type == "Error" { throw VoiceSessionError.failed }
         }
+        // Twenty frames and no Begin means the TTS socket is dead;
+        // fail instead of drifting into "listening" with no voice.
+        throw VoiceSessionError.failed
     }
 
     private func startMicCapture() throws {

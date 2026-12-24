@@ -132,6 +132,44 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
                        "Raw backticks are still visible in the chat bubble")
         attachScreenshot(app, named: "chat-markdown")
     }
+
+    /// Phone button starts a real call: the card, timer, waveform and
+    /// hangup appear, and the call reaches "listening" on the live
+    /// Worker + AssemblyAI session.
+    func testVoiceCallStartsFromPhoneButton() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["对话"].tap()
+        XCTAssertTrue(app.textFields["按住说话，点按打字"].waitForExistence(timeout: 10))
+        app.buttons["voice-open-button"].tap()
+        XCTAssertTrue(app.staticTexts["voice-call-card"].waitForExistence(timeout: 10), "Voice call card did not appear")
+        XCTAssertTrue(app.buttons["voice-hangup"].waitForExistence(timeout: 10), "Hangup button did not appear")
+        let status = app.descendants(matching: .any)["voice-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "Voice status is missing")
+        let listening = NSPredicate(format: "label == '在听…'")
+        expectation(for: listening, evaluatedWith: status, handler: nil)
+        waitForExpectations(timeout: 30)
+        app.buttons["voice-hangup"].tap()
+    }
+
+    /// With the Worker unreachable the call must fail visibly in the
+    /// control bar (not silently), with a retry button.
+    func testVoiceCallFailureShowsMessage() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-hud.worker.address", "https://127.0.0.1:9"]
+        app.launch()
+        app.buttons["对话"].tap()
+        XCTAssertTrue(app.textFields["按住说话，点按打字"].waitForExistence(timeout: 10))
+        app.buttons["voice-open-button"].tap()
+        let error = app.descendants(matching: .any)["voice-error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 30), "No visible error after the voice call failed")
+        XCTAssertTrue(app.buttons["voice-retry"].exists, "Retry button is missing after failure")
+        XCTAssertFalse(app.descendants(matching: .any)["voice-control-status"].exists, "Status line should be replaced by the error")
+    }
+
+
     private func attachScreenshot(_ app: XCUIApplication, named name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

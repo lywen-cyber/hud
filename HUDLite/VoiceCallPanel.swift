@@ -28,6 +28,7 @@ struct VoiceCallCard: View {
                     .foregroundStyle(ExpeditionStyle.muted)
                     .accessibilityIdentifier("voice-status")
             }
+            .accessibilityElement(children: .contain)
             if controller.turns.isEmpty && controller.liveTranscript.isEmpty {
                 Text("直接说话就行，转写会记在这里。")
                     .font(.caption)
@@ -51,6 +52,7 @@ struct VoiceCallCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(ExpeditionStyle.panel, in: RoundedRectangle(cornerRadius: 16))
         .accessibilityIdentifier("voice-call-card")
+            .accessibilityElement(children: .contain)
     }
 
     private func transcriptLine(role: ChatMessage.Role, text: String) -> some View {
@@ -69,38 +71,64 @@ struct VoiceCallCard: View {
 struct VoiceControlBar: View {
     @ObservedObject var controller: VoiceCallController
     var onHangUp: () -> Void
+    var onRetry: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 16) {
-            Image(systemName: "plus")
-                .font(.body.bold())
-                .foregroundStyle(ExpeditionStyle.muted)
-                .frame(width: 44, height: 44)
-            Spacer()
-            if let startedAt = controller.startedAt {
-                TimelineView(.periodic(from: startedAt, by: 1)) { context in
-                    Text(elapsedText(since: startedAt, now: context.date))
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(ExpeditionStyle.ink)
+        VStack(spacing: 4) {
+            // The bar is always on screen; the card is not. Status and
+            // errors live here so a failed call is never silent.
+            if case .failed(let message) = controller.phase {
+                HStack(spacing: 8) {
+                    Text(message)
+                        .font(.subheadline)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("voice-error")
+                    Spacer()
+                    if let onRetry {
+                        Button("重试", action: onRetry)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(ExpeditionStyle.mint)
+                            .accessibilityIdentifier("voice-retry")
+                    }
                 }
+                .padding(.horizontal, 16)
+            } else {
+                Text(controller.phase.label)
+                    .font(.caption)
+                    .foregroundStyle(ExpeditionStyle.muted)
+                    .accessibilityIdentifier("voice-control-status")
             }
-            waveform
-            Spacer()
-            Button {
-                controller.stop()
-                onHangUp()
-            } label: {
-                Image(systemName: "phone.down.fill")
+            HStack(spacing: 16) {
+                Image(systemName: "plus")
                     .font(.body.bold())
-                    .foregroundStyle(.white)
-                    .frame(width: 56, height: 44)
-                    .background(Color.red.opacity(0.9), in: Capsule())
+                    .foregroundStyle(ExpeditionStyle.muted)
+                    .frame(width: 44, height: 44)
+                Spacer()
+                if let startedAt = controller.startedAt {
+                    TimelineView(.periodic(from: startedAt, by: 1)) { context in
+                        Text(elapsedText(since: startedAt, now: context.date))
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(ExpeditionStyle.ink)
+                    }
+                }
+                waveform
+                Spacer()
+                Button {
+                    controller.stop()
+                    onHangUp()
+                } label: {
+                    Image(systemName: "phone.down.fill")
+                        .font(.body.bold())
+                        .foregroundStyle(.white)
+                        .frame(width: 56, height: 44)
+                        .background(Color.red.opacity(0.9), in: Capsule())
+                }
+                .accessibilityIdentifier("voice-hangup")
+                .accessibilityLabel("挂断")
             }
-            .accessibilityIdentifier("voice-hangup")
-            .accessibilityLabel("挂断")
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
         .background(ExpeditionStyle.background)
     }
 

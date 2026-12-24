@@ -103,13 +103,7 @@ struct ChatView: View {
                                     if let actions = proposed[message.id] {
                                         ForEach(actions) { action in
                                             Button { present(action, for: message.id) } label: {
-                                                Label("建议：\(label(for: action.kind)) · \(action.text)", systemImage: "checkmark.circle")
-                                                    .font(.footnote).lineLimit(2)
-                                                    .foregroundStyle(ExpeditionStyle.mint)
-                                                    .padding(.horizontal, 12)
-                                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                                    .background(ExpeditionStyle.panel, in: Capsule())
-                                                    .overlay(Capsule().stroke(ExpeditionStyle.mint, lineWidth: 1))
+                                                suggestionLabel(action)
                                             }
                                             .buttonStyle(.plain)
                                         }
@@ -152,83 +146,7 @@ struct ChatView: View {
                     if voiceActive { scrollToBottom(reader, id: "voice-card") }
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(pendingActions) { action in
-                        HStack(spacing: 10) {
-                            Text(action.summary)
-                                .font(.subheadline)
-                                .foregroundStyle(ExpeditionStyle.ink)
-                            Spacer(minLength: 0)
-                            Button("就这么办") {
-                                pendingActions.removeAll { $0.id == action.id }
-                                if action.type == "remember", let text = action.text {
-                                    Task {
-                                        do {
-                                            let entry = try await ChatWorkerClient.stored()
-                                                .appendMemory(content: text)
-                                            CloudMemoryStore.save(CloudMemoryStore.cached() + [entry])
-                                            actionNote = "已记住"
-                                        } catch {
-                                            actionNote = "记忆没写上：\(error.localizedDescription)"
-                                        }
-                                    }
-                                } else {
-                                    actionNote = action.apply(to: store) ?? "这条现在办不了"
-                                }
-                            }
-                            .font(.subheadline.bold())
-                            Button("不用") {
-                                pendingActions.removeAll { $0.id == action.id }
-                            }
-                            .font(.subheadline)
-                            .foregroundStyle(ExpeditionStyle.muted)
-                        }
-                        .padding(12)
-                        .background(ExpeditionStyle.panel,
-                                    in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    if let actionNote {
-                        Text(actionNote)
-                            .font(.footnote)
-                            .foregroundStyle(ExpeditionStyle.muted)
-                    }
-                    if let error {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
-                    if voiceActive {
-                        VoiceControlBar(controller: voice) { voiceActive = false }
-                    } else {
-                    HStack(spacing: 10) {
-                        TextField("按住说话，点按打字", text: $text)
-                            .submitLabel(.send)
-                            .onSubmit { send(text) }
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(ExpeditionStyle.panel,
-                                        in: RoundedRectangle(cornerRadius: 12))
-                            .onLongPressGesture(minimumDuration: 0.4) { startVoiceCall() }
-                        Button {
-                            startVoiceCall()
-                        } label: {
-                            Image(systemName: "phone.fill")
-                                .font(.body.bold())
-                                .foregroundStyle(ExpeditionStyle.background)
-                                .frame(width: 44, height: 44)
-                                .background(ExpeditionStyle.mint, in: Circle())
-                        }
-                        .accessibilityIdentifier("voice-open-button")
-                        .accessibilityLabel("实时语音")
-                        Button("发送") { send(text) }
-                            .font(.subheadline.bold())
-                            .foregroundStyle(ExpeditionStyle.background)
-                            .frame(minWidth: 56, minHeight: 44)
-                            .background(ExpeditionStyle.mint, in: Capsule())
-                            .disabled(isSending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                    }
-                }
+                bottomSection()
                 .padding(16)
                 .background(ExpeditionStyle.background)
             }
@@ -390,6 +308,102 @@ struct ChatView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .expeditionPanel()
         .accessibilityIdentifier("chat-action-result")
+    }
+
+    /// Bottom section (pending actions, notes, voice bar / input row),
+    /// split out of body so the compiler can type-check it: the whole
+    /// chat body as one expression timed out the solver on clean builds.
+    private func bottomSection() -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(pendingActions) { action in
+                HStack(spacing: 10) {
+                    Text(action.summary)
+                        .font(.subheadline)
+                        .foregroundStyle(ExpeditionStyle.ink)
+                    Spacer(minLength: 0)
+                    Button("就这么办") {
+                        pendingActions.removeAll { $0.id == action.id }
+                        if action.type == "remember", let text = action.text {
+                            Task {
+                                do {
+                                    let entry = try await ChatWorkerClient.stored()
+                                        .appendMemory(content: text)
+                                    CloudMemoryStore.save(CloudMemoryStore.cached() + [entry])
+                                    actionNote = "已记住"
+                                } catch {
+                                    actionNote = "记忆没写上：\(error.localizedDescription)"
+                                }
+                            }
+                        } else {
+                            actionNote = action.apply(to: store) ?? "这条现在办不了"
+                        }
+                    }
+                    .font(.subheadline.bold())
+                    Button("不用") {
+                        pendingActions.removeAll { $0.id == action.id }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(ExpeditionStyle.muted)
+                }
+                .padding(12)
+                .background(ExpeditionStyle.panel,
+                            in: RoundedRectangle(cornerRadius: 12))
+            }
+            if let actionNote {
+                Text(actionNote)
+                    .font(.footnote)
+                    .foregroundStyle(ExpeditionStyle.muted)
+            }
+            if let error {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            if voiceActive {
+                VoiceControlBar(controller: voice, onHangUp: { voiceActive = false }, onRetry: { startVoiceCall() })
+            } else {
+            HStack(spacing: 10) {
+                TextField("按住说话，点按打字", text: $text)
+                    .submitLabel(.send)
+                    .onSubmit { send(text) }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(ExpeditionStyle.panel,
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .onLongPressGesture(minimumDuration: 0.4) { startVoiceCall() }
+                Button {
+                    startVoiceCall()
+                } label: {
+                    Image(systemName: "phone.fill")
+                        .font(.body.bold())
+                        .foregroundStyle(ExpeditionStyle.background)
+                        .frame(width: 44, height: 44)
+                        .background(ExpeditionStyle.mint, in: Circle())
+                }
+                .accessibilityIdentifier("voice-open-button")
+                .accessibilityLabel("实时语音")
+                Button("发送") { send(text) }
+                    .font(.subheadline.bold())
+                    .foregroundStyle(ExpeditionStyle.background)
+                    .frame(minWidth: 56, minHeight: 44)
+                    .background(ExpeditionStyle.mint, in: Capsule())
+                    .disabled(isSending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            }
+        }
+    }
+
+    /// Split out so the compiler can type-check the suggestion row:
+    /// the inline Label + modifier chain timed out the solver on a
+    /// clean build.
+    private func suggestionLabel(_ action: AssistantAction) -> some View {
+        Label("建议：\(label(for: action.kind)) · \(action.text)", systemImage: "checkmark.circle")
+            .font(.footnote).lineLimit(2)
+            .foregroundStyle(ExpeditionStyle.mint)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(ExpeditionStyle.panel, in: Capsule())
+            .overlay(Capsule().stroke(ExpeditionStyle.mint, lineWidth: 1))
     }
 
     private func label(for kind: AssistantAction.Kind) -> String {
