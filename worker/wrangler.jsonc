@@ -14,16 +14,16 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.01 }
   },
   "vars": {
-    "OPENROUTER_MODEL": "openai/gpt-4o-mini"
+    "OPENROUTER_MODEL": "deepseek/deepseek-v4.1-flash"
   },
   // Signal list storage. Create once with:
   //   npx wrangler kv namespace create SIGNALS_KV
   // then replace the id below with the printed namespace id.
   // Until then /v1/signals falls back to in-memory storage.
   "kv_namespaces": [
-    { "binding": "SIGNALS_KV", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }
+    { "binding": "SIGNALS_KV", "id": "3e832476e0e6458ebcbfa8da9b638098" }
   ],
   "secrets": {
-    "required": ["OPENROUTER_API_KEY", "HUD_ACCESS_TOKEN"]
+    "required": ["OPENROUTER_API_KEY", "HUD_ACCESS_TOKEN", "ASSEMBLYAI_API_KEY"]
   }
 }

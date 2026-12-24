@@ -10,7 +10,9 @@
 | --- | --- | --- |
 | `GET /health` | 无 | 存活检查，返回 `{"ok":true,"service":"hud-ai"}` |
 | `GET /v1/health` | Bearer `HUD_ACCESS_TOKEN` | App 测试地址和访问令牌 |
-| `POST /v1/chat` | Bearer `HUD_ACCESS_TOKEN` | 多轮对话，返回 `{"reply":"..."}` |
+| `GET /v1/voice/channels` | Bearer `HUD_ACCESS_TOKEN` | 语音通道列表 |
+| `POST /v1/voice/session` | Bearer `HUD_ACCESS_TOKEN` | 签发 AssemblyAI STT/TTS 临时令牌（voice_id aai-mengling） |
+| `POST /v1/chat` | Bearer `HUD_ACCESS_TOKEN` | 多轮对话，返回 `{"reply":"...","actions":[...]}` |
 | `POST /v1/organize` | Bearer `HUD_ACCESS_TOKEN` | 一句话整理任务，返回 `title` / `next` / `acceptance` / `assumption` |
 | `GET /v1/signals` | Bearer `HUD_ACCESS_TOKEN` | 读当前信号列表（过期自动过滤），返回 `{"signals":[...],"storage":"kv"}` |
 | `POST /v1/signals` | Bearer `HUD_ACCESS_TOKEN` | 写/替换整个信号列表，返回 `{"ok":true,"count":n}` |
@@ -60,8 +62,9 @@ Worker 使用两个 secret，都不要写进 `wrangler.jsonc` 或源码：
 
 | 名称 | 用途 |
 | --- | --- |
-| `OPENROUTER_API_KEY` | Worker 调用 OpenRouter，默认模型 `openai/gpt-4o-mini` |
+| `OPENROUTER_API_KEY` | Worker 调用 OpenRouter，默认模型 `deepseek/deepseek-v4.1-flash` |
 | `HUD_ACCESS_TOKEN` | 手机访问本 Worker 的共享令牌，不是 OpenRouter 密钥 |
+| `ASSEMBLYAI_API_KEY` | 语音会话签发 AssemblyAI 临时令牌 |
 
 生成访问令牌：
 
