@@ -135,7 +135,7 @@ private struct TrainingSessionView: View {
                             Text("接下来：\(exercise.name) · 第 \(session.setNumber) 组")
                         }
                         Button("跳过休息") { skipRest() }
-                            .buttonStyle(.borderedProminent)
+                            .expeditionPrimaryButton()
                     } else if let exercise = session.exercise {
                         Text(exercise.name).font(.largeTitle.bold())
                         Text("第 \(session.setNumber) 组 / 共 \(exercise.sets) 组")
@@ -152,7 +152,7 @@ private struct TrainingSessionView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(exercise.name)第\(session.setNumber)组，还剩\(session.repetitionsLeft)个，点按完成一个")
                         Button("完成这组") { completeSet() }
-                            .buttonStyle(.borderedProminent)
+                            .expeditionPrimaryButton()
                     }
                 }
                 Spacer(minLength: 0)
@@ -238,8 +238,9 @@ private struct TrainingSessionView: View {
 // MARK: - Restored HUD Lite board
 // Content restored from main (HUD Lite v1): wallet strip, day progress,
 // will banner, fitness grid, wealth card, cognition card, feed preview.
-// Styling reuses the HUDTheme pastel cards (light and dark variants;
-// appearance is user-selectable, including follow-system).
+// Styling uses the single ExpeditionStyle token set and the shared
+// .expeditionPanel() card (white card + 1pt line); the old HUDTheme
+// pastel cards are gone.
 // All data starts empty: the user enters their own numbers on-device.
 // Nothing real is baked in, and the market card stays empty until a server
 // snapshot exists. Main's mission card is not duplicated here — the branch's
@@ -250,7 +251,6 @@ struct HUDWalletStrip: View {
     @EnvironmentObject private var store: HUDStore
     @Binding var sheet: TodayView.Panel?
     let now: Date
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         // The whole strip is one button: the avatar and the
@@ -275,28 +275,28 @@ struct HUDWalletStrip: View {
                 HStack(spacing: 5) {
                     Circle()
                         .fill(RadialGradient(
-                            colors: [Color(hex: "FFEFA8"), HUDTheme.goldMid, Color(hex: "C77F00")],
+                            colors: [Color(hex: "FFEFA8"), ExpeditionStyle.gold, Color(hex: "C77F00")],
                             center: .center, startRadius: 2, endRadius: 10))
                         .frame(width: 18, height: 18)
                     Text("\(store.data.gold)")
                         .font(.footnote.weight(.semibold).monospacedDigit())
-                        .foregroundColor(HUDTheme.goldNumber(scheme))
+                        .foregroundColor(ExpeditionStyle.gold)
                 }
 
                 HStack(spacing: 5) {
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(LinearGradient(colors: [Color(hex: "BFE9FF"), HUDTheme.diamondText],
+                        .fill(LinearGradient(colors: [Color(hex: "BFE9FF"), ExpeditionStyle.sky],
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
                         .frame(width: 13, height: 13)
                         .rotationEffect(.degrees(45))
                     Text("\(store.data.diamonds)")
                         .font(.footnote.weight(.semibold).monospacedDigit())
-                        .foregroundColor(HUDTheme.diamondNumber(scheme))
+                        .foregroundColor(ExpeditionStyle.sky)
                 }
 
                 Text(clockText)
                     .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundColor(HUDTheme.dimColor(scheme))
+                    .foregroundColor(ExpeditionStyle.muted)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -314,7 +314,6 @@ struct HUDWalletStrip: View {
 
 struct HUDProgressBar: View {
     let now: Date
-    @Environment(\.colorScheme) private var scheme
     @AppStorage(DayWindow.startKey) private var startHour = DayWindow.defaultStart
     @AppStorage(DayWindow.endKey) private var endHour = DayWindow.defaultEnd
 
@@ -323,26 +322,24 @@ struct HUDProgressBar: View {
             HStack {
                 Text(windowLabel)
                     .font(.footnote.weight(.semibold))
-                    .foregroundColor(scheme == .dark ? HUDTheme.daybarMetaDark : HUDTheme.daybarMetaLight)
+                    .foregroundColor(ExpeditionStyle.muted)
                 Spacer()
                 Text(statusText)
                     .font(.footnote.weight(.semibold))
-                    .foregroundColor(HUDTheme.daybarRemaining(scheme))
+                    .foregroundColor(ExpeditionStyle.mint)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(HUDTheme.daybarTrack(scheme))
+                    Capsule().fill(ExpeditionStyle.line)
                     Capsule()
-                        .fill(LinearGradient(colors: HUDTheme.progressFill(scheme),
-                                             startPoint: .leading, endPoint: .trailing))
+                        .fill(ExpeditionStyle.mint)
                         .frame(width: geo.size.width * progressFraction)
                 }
             }
             .frame(height: 8)
         }
         .padding(16)
-        .background(Color.primary.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .expeditionPanel()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("今日窗口 \(windowLabel)")
         .accessibilityValue(accessibilityStatus)
@@ -392,18 +389,15 @@ struct HUDBoardSection: View {
     @EnvironmentObject private var store: HUDStore
     @Binding var sheet: TodayView.Panel?
     let now: Date
-    var compactTraining = false
-    var secondaryOnly = false
-    @Environment(\.colorScheme) private var scheme
     @State private var editingBook: CognitionBook?
     @State private var deletingBook: CognitionBook?
     @State private var showingTrainingSession = false
 
     var body: some View {
         Group {
-            if !compactTraining { willBanner }
-            if !secondaryOnly { fitnessCard }
-            if !compactTraining { cognitionCard }
+            willBanner
+            fitnessCard
+            cognitionCard
         }
         .sheet(item: $editingBook) { book in
             NavigationStack { CognitionEditor(book: book) }
@@ -428,15 +422,14 @@ struct HUDBoardSection: View {
     private var willBanner: some View {
         Button { sheet = .wallet } label: {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Oucef cool proud")
+                Text("意志充能")
                     .font(.headline)
-                    .foregroundColor(HUDTheme.textColor(scheme))
+                    .foregroundColor(ExpeditionStyle.ink)
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(HUDTheme.willTrack(scheme))
+                        Capsule().fill(ExpeditionStyle.line)
                         Capsule()
-                            .fill(LinearGradient(colors: HUDTheme.willFill(scheme),
-                                                 startPoint: .leading, endPoint: .trailing))
+                            .fill(ExpeditionStyle.mint)
                             .frame(width: geo.size.width * Double(store.data.willFilled) / 5.0)
                     }
                 }
@@ -447,12 +440,11 @@ struct HUDBoardSection: View {
                     Text("\(store.data.willFilled)/5")
                         .font(.caption2.bold().monospacedDigit())
                 }
-                .foregroundColor(HUDTheme.willLabel(scheme))
+                .foregroundColor(ExpeditionStyle.muted)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .expeditionPanel()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("意志充能，点按调整")
@@ -465,54 +457,74 @@ struct HUDBoardSection: View {
         let exercises = TrainingSession.exercises
         let done = exercises.reduce(0) { $0 + min(max(counts?[$1.name] ?? 0, 0), $1.sets) }
         let total = TrainingSession.totalSets
-        return HUDCard(.survival, scheme: scheme) {
-            VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                cardTitleIcon("figure.strengthtraining.traditional", tint: ExpeditionStyle.sky)
+                Text("生存")
+                    .font(.headline)
+                Spacer()
+                countBadge("今日 \(done)/\(total)")
+                Button("打卡") { sheet = .fitness }
+                    .font(.footnote.bold())
+                    .foregroundColor(ExpeditionStyle.ink)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(ExpeditionStyle.line.opacity(0.35))
+                    .clipShape(Capsule())
+                    .contentShape(Capsule())
+                    .accessibilityLabel("今日训练打卡")
+            }
+            .foregroundColor(ExpeditionStyle.ink)
+            Text("舌顶上颚、气沉丹田、背部撑住")
+                .font(.caption)
+                .foregroundColor(ExpeditionStyle.muted)
+
+            Button { showingTrainingSession = true } label: {
                 HStack {
-                    Text("生存")
-                        .font(.headline)
+                    Label(done == total ? "查看今日训练" : "开始训练", systemImage: "figure.strengthtraining.traditional")
                     Spacer()
-                    PillBadge(text: "今日 \(done)/\(total)", color: HUDTheme.survivalText)
-                    if !compactTraining {
-                        Button("打卡") { sheet = .fitness }
-                            .font(.footnote.bold())
-                            .foregroundColor(HUDTheme.survivalText)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 44)
-                            .background(Color.white.opacity(0.75))
-                            .clipShape(Capsule())
-                            .contentShape(Capsule())
-                            .accessibilityLabel("今日训练打卡")
-                    }
+                    Text("今日 \(done)/\(total)").monospacedDigit()
                 }
-                .foregroundColor(HUDTheme.survivalText)
-                if !compactTraining {
-                    Text("舌顶上颚、气沉丹田、背部撑住")
-                        .font(.caption)
-                        .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
-                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .expeditionPrimaryButton()
+            .accessibilityIdentifier("start-training")
+            .accessibilityHint("今日已完成 \(done) 组，共 \(total) 组")
 
-                Button { showingTrainingSession = true } label: {
-                    HStack {
-                        Label(done == total ? "查看今日训练" : "开始训练", systemImage: "figure.strengthtraining.traditional")
-                        Spacer()
-                        Text("今日 \(done)/\(total)").monospacedDigit()
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("start-training")
-                .accessibilityHint("今日已完成 \(done) 组，共 \(total) 组")
-
-                if !compactTraining {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                        ForEach(exercises, id: \.name) { ex in
-                            exerciseRow(name: ex.name, unit: "每组 \(ex.repetitions)",
-                                        done: min(max(counts?[ex.name] ?? 0, 0), ex.sets), sets: ex.sets)
-                        }
-                    }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                ForEach(exercises, id: \.name) { ex in
+                    exerciseRow(name: ex.name, unit: "每组 \(ex.repetitions)",
+                                done: min(max(counts?[ex.name] ?? 0, 0), ex.sets), sets: ex.sets)
                 }
             }
         }
+        .padding(16)
+        .expeditionPanel()
+    }
+
+    /// Title-row accent only: a small 40pt badged icon in the card's
+    /// accent color (sky for fitness, mint for cognition). Pastel
+    /// survives nowhere else on the board.
+    private func cardTitleIcon(_ systemName: String, tint: Color) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 18))
+            .foregroundStyle(tint)
+            .frame(width: 40, height: 40)
+            .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(tint.opacity(0.35), lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+
+    /// Small inline count capsule (replaces PillBadge): caption2 bold,
+    /// ink text, line background.
+    private func countBadge(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2.bold())
+            .foregroundColor(ExpeditionStyle.ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(ExpeditionStyle.line.opacity(0.35))
+            .clipShape(Capsule())
     }
 
     /// Tapping a grid cell records one more set for today (capped at
@@ -540,7 +552,7 @@ struct HUDBoardSection: View {
                         .font(.subheadline.weight(.semibold))
                     Text(unit)
                         .font(.caption)
-                        .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
+                        .foregroundColor(ExpeditionStyle.muted)
                 }
                 Spacer(minLength: 4)
                 if done == sets {
@@ -548,7 +560,7 @@ struct HUDBoardSection: View {
                         .font(.caption2.bold())
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.white.opacity(0.75))
+                        .background(ExpeditionStyle.line.opacity(0.35))
                         .clipShape(Capsule())
                 }
             }
@@ -567,11 +579,11 @@ struct HUDBoardSection: View {
                 }
             }
         }
-        .foregroundColor(HUDTheme.survivalText)
+        .foregroundColor(ExpeditionStyle.ink)
         .background(
             LinearGradient(
-                colors: [Color(hex: "8ECBF8").opacity(done == sets ? 0.20 : 0),
-                         Color(hex: "63C7DE").opacity(done == sets ? 0.10 : 0)],
+                colors: [ExpeditionStyle.mint.opacity(done == sets ? 0.15 : 0),
+                         ExpeditionStyle.mint.opacity(done == sets ? 0.08 : 0)],
                 startPoint: .topLeading, endPoint: .bottomTrailing)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -581,81 +593,81 @@ struct HUDBoardSection: View {
         ZStack {
             RoundedRectangle(cornerRadius: 6)
                 .fill(done
-                      ? LinearGradient(colors: [HUDTheme.fitDoneFrom, HUDTheme.fitDoneTo],
-                                       startPoint: .top, endPoint: .bottom)
-                      : LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.35)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing))
+                      ? AnyShapeStyle(ExpeditionStyle.mint)
+                      : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0.35)],
+                                                     startPoint: .topLeading, endPoint: .bottomTrailing)))
                 .frame(width: 20, height: 20)
                 .overlay(RoundedRectangle(cornerRadius: 6)
-                    .stroke(HUDTheme.survivalText.opacity(0.35), lineWidth: 1))
+                    .stroke(ExpeditionStyle.ink.opacity(0.35), lineWidth: 1))
             if done {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(HUDTheme.survivalText)
+                    .foregroundColor(ExpeditionStyle.onMint)
             }
         }
     }
 
     // MARK: - Cognition card (user adds their own books on-device)
     private var cognitionCard: some View {
-        HUDCard(.cognition, scheme: scheme) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("认知")
-                        .font(.headline)
-                    Spacer()
-                    PillBadge(text: "\(store.data.cognition.count) 本在列", color: HUDTheme.cognitionText)
-                    Button("添加") { sheet = .book }
-                        .font(.footnote.bold())
-                        .foregroundColor(HUDTheme.cognitionText)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .background(Color.white.opacity(0.75))
-                        .clipShape(Capsule())
-                        .contentShape(Capsule())
-                        .accessibilityLabel("添加书目")
-                }
-                .foregroundColor(HUDTheme.cognitionText)
-                if store.data.cognition.isEmpty {
-                    Text("还没有书目，点右上角添加。")
-                        .font(.subheadline)
-                        .foregroundColor(HUDTheme.cognitionText.opacity(HUDTheme.cardSubtitleOpacity))
-                } else {
-                    ForEach(store.data.cognition) { book in
-                        HStack(spacing: 4) {
-                            Button { editingBook = book } label: {
-                                HStack {
-                                    Text(book.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .multilineTextAlignment(.leading)
-                                    Spacer(minLength: 8)
-                                    Text(book.tag)
-                                        .font(.caption2.bold())
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(Color.white.opacity(0.85))
-                                        .clipShape(Capsule())
-                                        .fixedSize()
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                cardTitleIcon("book.fill", tint: ExpeditionStyle.mint)
+                Text("认知")
+                    .font(.headline)
+                Spacer()
+                countBadge("\(store.data.cognition.count) 本在列")
+                Button("添加") { sheet = .book }
+                    .font(.footnote.bold())
+                    .foregroundColor(ExpeditionStyle.ink)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(ExpeditionStyle.line.opacity(0.35))
+                    .clipShape(Capsule())
+                    .contentShape(Capsule())
+                    .accessibilityLabel("添加书目")
+            }
+            .foregroundColor(ExpeditionStyle.ink)
+            if store.data.cognition.isEmpty {
+                Text("还没有书目，点右上角添加。")
+                    .font(.subheadline)
+                    .foregroundColor(ExpeditionStyle.muted)
+            } else {
+                ForEach(store.data.cognition) { book in
+                    HStack(spacing: 4) {
+                        Button { editingBook = book } label: {
+                            HStack {
+                                Text(book.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 8)
+                                Text(book.tag)
+                                    .font(.caption2.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(ExpeditionStyle.line.opacity(0.35))
+                                    .clipShape(Capsule())
+                                    .fixedSize()
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("编辑《\(book.title)》，\(book.tag)")
-                            Button { deletingBook = book } label: {
-                                Image(systemName: "xmark")
-                                    .font(.caption.bold())
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("删除《\(book.title)》")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                        .foregroundColor(HUDTheme.cognitionText)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("编辑《\(book.title)》，\(book.tag)")
+                        Button { deletingBook = book } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption.bold())
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("删除《\(book.title)》")
                     }
+                    .foregroundColor(ExpeditionStyle.ink)
                 }
             }
         }
+        .padding(16)
+        .expeditionPanel()
     }
 
 }
@@ -664,7 +676,6 @@ struct HUDBoardSection: View {
 struct WalletEditor: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var scheme
     @State private var text: String
     @State var will: Int
 
