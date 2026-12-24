@@ -35,6 +35,7 @@ struct ChatView: View {
     @State private var showSettings = false
     @State private var voiceActive = false
     @State private var showMemory = false
+    @State private var confirmClear = false
     @State private var pendingAction: AssistantAction?
     @State private var pendingMessageID: UUID?
     @State private var reminderDate = Date().addingTimeInterval(3600)
@@ -243,6 +244,27 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("记忆") { showMemory = true }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    confirmClear = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                }
+                .accessibilityLabel("新会话")
+                .disabled(messages.isEmpty)
+            }
+        }
+        .confirmationDialog("开新会话？当前对话记录会清空。",
+                            isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("清空并开新会话", role: .destructive) {
+                messages = []
+                pendingActions = []
+                proposed = [:]
+                actionCards = [:]
+                actionStatus = [:]
+                error = nil
+            }
+            Button("取消", role: .cancel) {}
         }
         .sheet(isPresented: $showSettings) {
             NavigationStack { ChatWorkerSettings() }

@@ -38,8 +38,20 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
 }
 
 enum OpenRouterClient {
+    /// Worker caps: at most 40 messages, 4000 chars each. Display
+    /// history (chat.json) keeps everything; only the wire copy is
+    /// trimmed to the most recent turns, newest last.
+    static func wireHistory(_ messages: [ChatMessage]) -> [ChatMessage] {
+        messages.suffix(40).map { message in
+            message.content.count <= 4000 ? message
+                : ChatMessage(id: message.id, role: message.role,
+                              content: String(message.content.suffix(4000)),
+                              voiceCallSeconds: message.voiceCallSeconds)
+        }
+    }
+
     static func chat(messages: [ChatMessage], context: AssistantContext?) async throws -> AssistantReply {
-        let turns = messages.compactMap { message -> ChatTurn? in
+        let turns = wireHistory(messages).compactMap { message -> ChatTurn? in
             switch message.role {
             case .user: return ChatTurn(id: message.id, role: .user, content: message.content)
             case .assistant: return ChatTurn(id: message.id, role: .assistant, content: message.content)
