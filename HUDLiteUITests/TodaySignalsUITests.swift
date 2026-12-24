@@ -37,7 +37,11 @@ final class TodaySignalsUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30))
         let openEditor = {
+            // The state editor lives in Tools ("角色" section):
             // "开始自评" on a fresh day, "更新" once a check exists.
+            let tools = app.buttons["工具"]
+            XCTAssertTrue(tools.waitForExistence(timeout: 20))
+            tools.tap()
             let button = app.buttons["开始自评"].exists
                 ? app.buttons["开始自评"] : app.buttons["更新"]
             for _ in 0..<10 where !button.isHittable { app.swipeUp() }
@@ -73,6 +77,8 @@ final class TodaySignalsUITests: XCTestCase {
             NSPredicate(format: "label BEGINSWITH '对话'")).firstMatch
         XCTAssertTrue(dialogue.waitForExistence(timeout: 20))
         dialogue.tap()
+        // Wait for the chat to settle before querying the tray button.
+        XCTAssertTrue(app.textFields["按住说话，点按打字"].waitForExistence(timeout: 10))
         let tray = app.buttons.matching(
             NSPredicate(format: "label BEGINSWITH '信号'")).firstMatch
         XCTAssertTrue(tray.waitForExistence(timeout: 10),
