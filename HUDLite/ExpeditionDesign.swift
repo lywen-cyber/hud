@@ -749,6 +749,26 @@ struct ExpeditionRowDescription: View {
         Text(text).font(.subheadline).foregroundStyle(ExpeditionStyle.muted).lineLimit(2)
     }
 }
+/// Completed-state stamp (warm step 4): an outlined, slightly tilted
+/// (-8 deg) rounded stamp in terracotta, no green anywhere. Replaces the
+/// old checkmark / grey-text completed markers on finished missions,
+/// fully-checked fitness groups and read books. Completed states only:
+/// never use it for selection, progress or anything unfinished.
+struct CompletedStamp: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text)
+            .font(.caption2.bold())
+            .foregroundColor(ExpeditionStyle.mint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .overlay(RoundedRectangle(cornerRadius: 4)
+                .stroke(ExpeditionStyle.mint, lineWidth: 1))
+            .rotationEffect(.degrees(-8))
+            .fixedSize()
+    }
+}
 
 /// Row trailing actions (flx ItemActions): buttons / chevron, 8pt apart.
 struct ExpeditionRowActions<Content: View>: View {

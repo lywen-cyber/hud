@@ -699,12 +699,7 @@ struct HUDBoardSection: View {
                 }
                 Spacer(minLength: 4)
                 if done == sets {
-                    Text("✓完成")
-                        .font(.caption2.bold())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(ExpeditionStyle.line.opacity(0.35))
-                        .clipShape(Capsule())
+                    CompletedStamp("已完成")
                 }
             }
             HStack(spacing: 3) {
@@ -803,13 +798,20 @@ struct CognitionBoardCard: View {
                 // the tag as inline gray meta, hairline between rows.
                 // A book has no description field, so there is no
                 // gray description line to show — nothing is invented.
+                // A read book shows the completed stamp in place of
+                // the gray 已读 meta.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(store.data.cognition) { book in
                         ExpeditionListRow {
                             ExpeditionRowIcon("book.fill")
                             Button { editingBook = book } label: {
-                                ExpeditionListRowTitle(book.title, meta: book.tag)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                HStack {
+                                    ExpeditionListRowTitle(book.title, meta: book.tag == "已读" ? nil : book.tag)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    if book.tag == "已读" {
+                                        CompletedStamp("已读")
+                                    }
+                                }
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("编辑《\(book.title)》，\(book.tag)")

@@ -207,6 +207,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 20), "Training button did not appear")
         for _ in 0..<10 where !start.isHittable { app.swipeUp() }
         XCTAssertTrue(start.isHittable, "Training button was not reachable after ten swipes")
+        scrollAboveTabBar(app, element: start)
         // Editor (打卡 sheet).
         let checkin = app.buttons["今日训练打卡"]
         XCTAssertTrue(checkin.waitForExistence(timeout: 10), "Check-in button did not appear")
@@ -275,8 +276,9 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 20), "Training button did not appear")
         for _ in 0..<10 where !start.isHittable { app.swipeUp() }
         let cell = app.buttons["fitness-cell-深蹲-0"]
-        for _ in 0..<10 where !cell.isHittable { app.swipeUp() }
-        XCTAssertTrue(cell.isHittable, "Fitness grid cell was not reachable after ten swipes")
+        revealAboveTabBar(app, element: cell)
+        XCTAssertTrue(cell.exists, "Fitness grid cell did not appear")
+        XCTAssertTrue(cell.isHittable, "Fitness grid cell was not reachable above the tab bar")
         // Start from a known-empty state: the simulator keeps
         // yesterday's sets, so 深蹲 may already have some. A filled
         // cell cancels one set per tap; at most four can be there.
@@ -350,6 +352,118 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         app.buttons["取消"].tap()
     }
 
+
+    /// Warm step 4: a fully-checked exercise group shows the tilted
+    /// outline stamp ("已完成") instead of the old checkmark capsule.
+    func testCompletedStampOnFinishedExerciseGroup() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
+        app.buttons["今日"].tap()
+        // Fill all four 深蹲 sets: tap cells 0-3 in order (each tap
+        // adds one set; a filled cell would cancel instead). Scroll
+        // each cell fully above the tab bar first (see helper). A tap
+        // can be dropped while the simulator is busy (2026-12-24:
+        // the 4th tap vanished in a full run, 3 sets only), so keep
+        // tapping until the cell reports done; a cell that is already
+        // filled from an earlier run is left alone.
+        for i in 0..<4 {
+            let c = app.buttons["fitness-cell-深蹲-\(i)"]
+            revealAboveTabBar(app, element: c)
+            XCTAssertTrue(c.exists, "深蹲 cell \(i) is missing")
+            XCTAssertTrue(c.isHittable, "深蹲 cell \(i) was not reachable above the tab bar")
+            for _ in 0..<3 where !c.label.contains("已完成") {
+                c.tap()
+            }
+            XCTAssertTrue(c.label.contains("已完成"), "深蹲 cell \(i) did not fill after 3 taps")
+        }
+        let stamp = app.staticTexts.matching(NSPredicate(format: "label == '已完成'")).firstMatch
+        XCTAssertTrue(stamp.waitForExistence(timeout: 10), "Completed stamp did not appear on the finished exercise group")
+        scrollAboveTabBar(app, element: stamp)
+        attachScreenshot(app, named: "stamp-fitness")
+        // Leave the simulator clean: cancel the four sets again.
+        for i in (0..<4).reversed() {
+            app.buttons["fitness-cell-深蹲-\(i)"].tap()
+        }
+    }
+
+    /// Warm step 4: a book tagged 已读 shows the stamp instead of the
+    /// grey tag capsule; other tags keep the capsule.
+    func testCompletedStampOnReadBook() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["工具"].tap()
+        let addBook = app.buttons["添加书目"]
+        XCTAssertTrue(addBook.waitForExistence(timeout: 10), "Add-book button did not appear")
+        let toolsTab = app.buttons["工具"]
+        for _ in 0..<10 where addBook.frame.maxY > toolsTab.frame.minY {
+            app.swipeUp()
+        }
+        addBook.tap()
+        XCTAssertTrue(app.navigationBars["添加书目"].waitForExistence(timeout: 10), "Book editor did not open")
+        let title = app.textFields["书名"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "Book title field did not appear")
+        title.tap()
+        let bookTitle = "小章验核书" + String(UUID().uuidString.prefix(6))
+        title.typeText(bookTitle)
+        let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS '待读'")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), "Book status picker did not appear")
+        picker.tap()
+        let readOption = app.buttons["已读"]
+        XCTAssertTrue(readOption.waitForExistence(timeout: 10), "Status options did not open")
+        readOption.tap()
+        app.buttons["保存"].tap()
+        // Back on Tools: the new book row carries the stamp.
+        let row = app.staticTexts[bookTitle]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Saved book did not appear on Tools")
+        scrollAboveTabBar(app, element: row)
+        let stamp = app.staticTexts.matching(NSPredicate(format: "label == '已读'")).firstMatch
+        XCTAssertTrue(stamp.waitForExistence(timeout: 10), "Completed stamp did not appear on the read book")
+        scrollAboveTabBar(app, element: stamp)
+        attachScreenshot(app, named: "stamp-book")
+    }
+
+    /// Warm step 4: a finished mission shows the stamp with its status
+    /// (验收通过) instead of the grey status line in 任务日志.
+    func testCompletedStampOnFinishedMission() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["工具"].tap()
+        let history = app.buttons["任务日志"]
+        XCTAssertTrue(history.waitForExistence(timeout: 10), "Task log entry is missing from Tools")
+        for _ in 0..<10 where !history.isHittable { app.swipeUp() }
+        history.tap()
+        XCTAssertTrue(app.navigationBars["任务日志"].waitForExistence(timeout: 10), "Task log did not open")
+        let newMission = app.buttons["新建主线"]
+        XCTAssertTrue(newMission.waitForExistence(timeout: 10), "New-mission entry is missing")
+        newMission.tap()
+        XCTAssertTrue(app.navigationBars["新任务"].waitForExistence(timeout: 10), "Mission editor did not open")
+        let editor = app.textViews.matching(NSPredicate(format: "label CONTAINS '任务内容'")).firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 10), "Mission text editor did not appear")
+        editor.tap()
+        editor.typeText("小章验核任务" + String(UUID().uuidString.prefix(6)) + "\n验收：小章看得清")
+        // Status picker: a menu button showing the current status, or a
+        // segmented control. Tap the option either way.
+        let passed = app.buttons["验收通过"]
+        if !passed.exists {
+            let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS '进行中'")).firstMatch
+            XCTAssertTrue(picker.waitForExistence(timeout: 10), "Mission status picker did not appear")
+            picker.tap()
+        }
+        XCTAssertTrue(passed.waitForExistence(timeout: 10), "验收通过 option did not appear")
+        passed.tap()
+        app.buttons["保存"].tap()
+        XCTAssertTrue(app.navigationBars["任务日志"].waitForExistence(timeout: 10), "Did not return to the task log after saving")
+        let stamp = app.staticTexts.matching(NSPredicate(format: "label == '验收通过'")).firstMatch
+        XCTAssertTrue(stamp.waitForExistence(timeout: 10), "Completed stamp did not appear on the finished mission")
+        attachScreenshot(app, named: "stamp-mission")
+    }
+
+    /// Reads the "今日 X/16" count from the fitness card header badge
+    /// (the start button shows the same number).
     /// Reads the "今日 X/16" count from the fitness card progress
     /// ring (accessibility label "今日训练 X/16").
     private func todayTotal(_ app: XCUIApplication) -> Int {
@@ -359,6 +473,33 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         guard parts.count == 2 else { return -1 }
         let numbers = parts[1].split(separator: "/")
         return Int(numbers.first ?? "") ?? -1
+    }
+
+    /// Scroll until `element` sits fully above the floating tab bar.
+    /// "Hittable" alone is not enough: a grid cell peeking out just
+    /// above the bar reports hittable, but a tap at its centre lands on
+    /// the bar's background (below the tab buttons) and never reaches
+    /// the cell — both fitness-cell tests failed exactly this way in
+    /// full runs while passing in isolation (2026-12-24).
+    /// Bring a lazy grid cell into existence and fully above the tab
+    /// bar. LazyVGrid does not materialize off-screen rows, so a bare
+    /// waitForExistence can never succeed (Pro full run, 2026-12-24:
+    /// the cell never appeared while the app sat on Today with the
+    /// grid below the fold) — swipe first until the element exists,
+    /// then keep swiping until its frame clears the bar.
+    private func revealAboveTabBar(_ app: XCUIApplication, element: XCUIElement, timeout: TimeInterval = 20) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !element.exists && Date() < deadline {
+            app.swipeUp()
+        }
+        scrollAboveTabBar(app, element: element)
+    }
+
+    private func scrollAboveTabBar(_ app: XCUIApplication, element: XCUIElement) {
+        let tabBarTop = app.buttons["今日"].frame.minY
+        for _ in 0..<15 where element.frame.maxY > tabBarTop {
+            app.swipeUp()
+        }
     }
 
     private func attachScreenshot(_ app: XCUIApplication, named name: String) {

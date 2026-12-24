@@ -682,6 +682,8 @@ struct MissionHistory: View {
             // status as inline gray meta + up to two gray description
             // lines, hairline between rows. The "三种经验" card above
             // is untouched — only the task list drops its frame.
+            // A finished mission shows the completed stamp in place of
+            // the gray status meta.
             ExpeditionFormCardTitle("任务")
             if store.data.missions.isEmpty {
                 Text("还没有任务记录，设定第一条主线后会出现在这里。")
@@ -695,7 +697,13 @@ struct MissionHistory: View {
                             MissionEditor(draft: mission, isNew: false, showBackButton: true)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                ExpeditionListRowTitle(mission.title, meta: mission.status.rawValue)
+                                HStack {
+                                    ExpeditionListRowTitle(mission.title, meta: mission.finishedAt == nil ? mission.status.rawValue : nil)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    if mission.finishedAt != nil {
+                                        CompletedStamp(mission.status.rawValue)
+                                    }
+                                }
                                 if !mission.next.isEmpty {
                                     ExpeditionListRowDescription("下一步：\(mission.next)")
                                 }
