@@ -32,6 +32,9 @@ struct ChatView: View {
     @State private var text = ""
     @State private var isSending = false
     @State private var error: String?
+    /// A failed chat-history write (P2-5): the chat still works, but
+    /// the history may not survive a relaunch until a save lands.
+    @State private var historySaveFailed = false
     @State private var showSettings = false
     @State private var voiceActive = false
     @State private var showMemory = false
@@ -44,6 +47,10 @@ struct ChatView: View {
     @State private var actionCards: [UUID: ActionCard] = [:]
     @StateObject private var memories = MemoryStore()
     @State private var pendingActions: [ProposedAction] = []
+    /// The idea this chat was opened from, if any. The next mission
+    /// created in this chat links back to it (see P1-9); cleared once
+    /// a mission has been created from this opening.
+    @State private var openingIdeaID: UUID?
     @State private var actionNote: String?
     @StateObject private var voice = VoiceCallController()
 
@@ -89,7 +96,7 @@ struct ChatView: View {
                                     if message.role == .user { Spacer(minLength: 48) }
                                     MarkdownText(text: message.content, font: .body)
                                         .foregroundStyle(message.role == .user
-                                                         ? ExpeditionStyle.background : ExpeditionStyle.ink)
+                                                         ? ExpeditionStyle.onMint : ExpeditionStyle.ink)
                                         .padding(12)
                                         .background(message.role == .user
                                                     ? ExpeditionStyle.mint : ExpeditionStyle.panel,
@@ -224,10 +231,11 @@ struct ChatView: View {
             }
         }
         .onChange(of: messages) { _, newValue in
-            ChatHistoryStore.save(newValue)
+            historySaveFailed = !ChatHistoryStore.save(newValue)
         }
         .onChange(of: store.chatOpeningRequest) { _, request in
             guard let request else { return }
+            openingIdeaID = request.ideaID
             if let text = request.text { send(text) }
             store.clearChatOpening()
         }
@@ -252,7 +260,7 @@ struct ChatView: View {
                 Image(systemName: "phone.fill")
                     .font(.caption.bold())
                     .foregroundStyle(ExpeditionStyle.mint)
-                Text("Voice call · \(durationText(seconds: seconds))")
+                Text("语音通话 · \(durationText(seconds: seconds))")
                     .font(.subheadline.bold())
                     .foregroundStyle(ExpeditionStyle.ink)
             }
@@ -334,8 +342,11 @@ struct ChatView: View {
                                     actionNote = "记忆没写上：\(error.localizedDescription)"
                                 }
                             }
+                        } else if let result = action.apply(to: store, linkIdeaID: openingIdeaID) {
+                            actionNote = result
+                            if action.type == "create_mission" { openingIdeaID = nil }
                         } else {
-                            actionNote = action.apply(to: store) ?? "这条现在办不了"
+                            actionNote = "这条现在办不了"
                         }
                     }
                     .font(.subheadline.bold())
@@ -359,6 +370,27 @@ struct ChatView: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
+            if historySaveFailed {
+                // Nonblocking: the chat still works, but the history
+                // may not survive a relaunch until a save lands.
+                HStack(spacing: 12) {
+                    Text("聊天记录没存上，重启后可能丢失。")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                    Spacer(minLength: 0)
+                    Button("重试") {
+                        historySaveFailed = !ChatHistoryStore.save(messages)
+                    }
+                    .font(.footnote.bold())
+                    .accessibilityIdentifier("chat-history-retry")
+                    ShareLink(item: chatExportText, preview: SharePreview("聊天记录")) {
+                        Text("导出")
+                            .font(.footnote.bold())
+                    }
+                    .accessibilityIdentifier("chat-history-export")
+                }
+                .accessibilityIdentifier("chat-history-save-error")
+            }
             if voiceActive {
                 VoiceControlBar(controller: voice, onHangUp: { voiceActive = false }, onRetry: { startVoiceCall() })
             } else {
@@ -376,7 +408,7 @@ struct ChatView: View {
                 } label: {
                     Image(systemName: "phone.fill")
                         .font(.body.bold())
-                        .foregroundStyle(ExpeditionStyle.background)
+                        .foregroundStyle(ExpeditionStyle.onMint)
                         .frame(width: 44, height: 44)
                         .background(ExpeditionStyle.mint, in: Circle())
                 }
@@ -384,7 +416,7 @@ struct ChatView: View {
                 .accessibilityLabel("实时语音")
                 Button("发送") { send(text) }
                     .font(.subheadline.bold())
-                    .foregroundStyle(ExpeditionStyle.background)
+                    .foregroundStyle(ExpeditionStyle.onMint)
                     .frame(minWidth: 56, minHeight: 44)
                     .background(ExpeditionStyle.mint, in: Capsule())
                     .disabled(isSending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -484,9 +516,14 @@ struct ChatView: View {
         switch action.kind {
         case .createMission:
             let mission = Mission(title: action.title ?? action.text, next: action.text)
-            if store.save(mission, select: true) {
+            if store.save(mission, select: true, linkIdeaID: openingIdeaID) {
                 log("建主线", mission.title)
-                actionCards[id] = ActionCard(title: "已建主线", lines: [mission.title, mission.next], icon: "checkmark.circle")
+                let linked = openingIdeaID != nil
+                    && store.data.ideas.contains { $0.id == openingIdeaID && $0.trialID == mission.id }
+                openingIdeaID = nil
+                var lines = [mission.title, mission.next]
+                if linked { lines.append("已关联到灵感，在灵感里可以查看。") }
+                actionCards[id] = ActionCard(title: "已建主线", lines: lines, icon: "checkmark.circle")
             } else { actionCards[id] = failure }
         case .setNext:
             guard var mission = store.current else {
@@ -509,14 +546,15 @@ struct ChatView: View {
                 })
             } else { actionCards[id] = failure }
         case .recordState:
-            let key = HUDStore.dayKey(Date())
-            let previous = store.data.days[key]
-            var check = previous ?? DailyCheck()
-            check.note = action.text
-            if store.update({ $0.days[key] = check }) {
+            let previous = store.data.days[HUDStore.dayKey(Date())]
+            if store.recordCheckin({ old in
+                var check = old ?? DailyCheck()
+                check.note = action.text
+                return check
+            }) {
                 log("记状态", action.text)
                 actionCards[id] = ActionCard(title: "已记今日状态", lines: [action.text], icon: "checkmark.circle", undo: {
-                    _ = store.update { $0.days[key] = previous }
+                    _ = store.recordCheckin { _ in previous }
                     log("撤销状态", action.text)
                     actionCards[id] = nil
                 })
@@ -554,6 +592,14 @@ struct ChatView: View {
     private func log(_ kind: String, _ summary: String) {
         MemoryStore().log(kind: kind, summary: summary)
         memories.reload()
+    }
+
+    /// Plain-text rendering of the conversation for the history-save
+    /// export fallback (P2-5): always available even when the history
+    /// file itself cannot be written.
+    private var chatExportText: String {
+        messages.map { ($0.role == .user ? "你：" : "AI：") + $0.content }
+            .joined(separator: "\n\n")
     }
 
     private func send(_ content: String) {
@@ -626,6 +672,7 @@ private struct AssistantMemoryView: View {
     @ObservedObject var memories: MemoryStore
     @State private var text = ""
     @State private var kind: AssistantMemory.Kind = .fact
+    @State private var deletingMemory: AssistantMemory?
 
     var body: some View {
         ExpeditionFormPage {
@@ -687,7 +734,7 @@ private struct AssistantMemoryView: View {
                                             .disabled(memories.value.paused)
                                         }
                                         Button(item.confirmed ? "删除" : "否掉", role: .destructive) {
-                                            _ = memories.update { $0.entries.removeAll { $0.id == item.id } }
+                                            deletingMemory = item
                                         }
                                     }
                                     .buttonStyle(.borderless)
@@ -720,5 +767,16 @@ private struct AssistantMemoryView: View {
         .navigationTitle("助理记忆")
         .toolbar { Button("完成") { dismiss() } }
         .onAppear { memories.reload() }
+        .confirmationDialog("删除这条记忆？", isPresented: Binding(
+            get: { deletingMemory != nil }, set: { if !$0 { deletingMemory = nil } }),
+            titleVisibility: .visible, presenting: deletingMemory) { item in
+            Button(item.confirmed ? "删除记忆" : "否掉这条记忆", role: .destructive) {
+                _ = memories.update { $0.entries.removeAll { $0.id == item.id } }
+                deletingMemory = nil
+            }
+            Button("取消", role: .cancel) { deletingMemory = nil }
+        } message: { item in
+            Text(item.content)
+        }
     }
 }

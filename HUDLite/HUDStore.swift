@@ -307,6 +307,16 @@ extension HUDData {
 struct ChatOpeningRequest: Equatable {
     let id = UUID()
     let text: String?
+    /// The idea this chat was opened from, if any. A mission created
+    /// from this chat links back to it (see `save(_:select:linkIdeaID:)`).
+    let ideaID: UUID?
+
+    /// Explicit init: the synthesized memberwise init drops
+    /// default-valued properties, so it would not accept `ideaID`.
+    init(text: String?, ideaID: UUID? = nil) {
+        self.text = text
+        self.ideaID = ideaID
+    }
 }
 
 // MARK: - Game rules: numbers follow real actions
@@ -429,8 +439,8 @@ final class HUDStore: ObservableObject {
 
     /// Ask the Messages tab to open the chat, optionally sending `text`
     /// as the first user message once the chat is visible.
-    func requestChatOpening(text: String?) {
-        chatOpeningRequest = ChatOpeningRequest(text: text)
+    func requestChatOpening(text: String?, ideaID: UUID? = nil) {
+        chatOpeningRequest = ChatOpeningRequest(text: text, ideaID: ideaID)
     }
 
     /// Consume the pending chat-opening request.
@@ -582,13 +592,36 @@ final class HUDStore: ObservableObject {
         return true
     }
 
+    /// The one write path for day records ("打卡"): applies `edit` to
+    /// the day's check and settles the game rewards from the
+    /// before/after diff in the same update, so chat, the board and
+    /// the editor can never disagree about the first-record bonus or
+    /// set gold (see GameRules). `edit` receives the current check
+    /// (nil when the day has no record yet) and returns the new check,
+    /// or nil to remove the day's record. Removing a record never
+    /// claws back rewards already paid.
+    @discardableResult
+    func recordCheckin(on date: Date = Date(), _ edit: (DailyCheck?) -> DailyCheck?) -> Bool {
+        let key = Self.dayKey(date)
+        let oldCheck = data.days[key]
+        return update { data in
+            guard let newCheck = edit(oldCheck) else {
+                data.days[key] = nil
+                return
+            }
+            data.days[key] = newCheck
+            GameRules.applyExerciseChange(to: &data, dayKey: key,
+                                          oldCheck: oldCheck, newCheck: newCheck)
+        }
+    }
+
     var current: Mission? { data.missions.first { $0.id == data.selectedMissionID } }
 
     /// `select` decides whether saving also makes this the current
     /// mission. Callers pass true only for a brand-new mission (or the
     /// already-current one); editing a history mission must not steal
     /// the current slot — "置为主线" in the history list does that.
-    func save(_ mission: Mission, select: Bool) -> Bool {
+    func save(_ mission: Mission, select: Bool, linkIdeaID: UUID? = nil) -> Bool {
         let saved = update { data in
             // The reward fires on the nil -> finished transition only
             // (see GameRules); editing an already-finished mission or
@@ -603,6 +636,16 @@ final class HUDStore: ObservableObject {
                 GameRules.applyMissionCompletion(to: &data, missionID: mission.id)
             }
             if select { data.selectedMissionID = mission.id }
+            // A chat opened from an idea links the new mission back
+            // to it, in the same update that saves the mission, so
+            // the "已转为任务 · 查看" state is reachable (see P1-9).
+            // Only an unlinked idea is claimed; an idea already
+            // linked to another mission keeps its first link.
+            if let linkIdeaID,
+               let ideaIndex = data.ideas.firstIndex(where: { $0.id == linkIdeaID }),
+               data.ideas[ideaIndex].trialID == nil {
+                data.ideas[ideaIndex].trialID = mission.id
+            }
             if mission.status != .blocked {
                 data.readIDs.remove("blocked-\(mission.id)")
             }

@@ -51,7 +51,7 @@ struct ProposedAction: Decodable, Identifiable, Sendable {
     /// Executes the confirmed action. Returns a short result line, or
     /// nil when the action cannot apply (e.g. no current mission).
     @MainActor
-    func apply(to store: HUDStore) -> String? {
+    func apply(to store: HUDStore, linkIdeaID: UUID? = nil) -> String? {
         switch type {
         case "create_mission":
             guard let title, !title.isEmpty else { return nil }
@@ -59,7 +59,7 @@ struct ProposedAction: Decodable, Identifiable, Sendable {
             mission.title = title
             mission.next = next ?? ""
             mission.acceptance = acceptance ?? ""
-            return store.save(mission, select: true) ? "已建主线：\(title)" : nil
+            return store.save(mission, select: true, linkIdeaID: linkIdeaID) ? "已建主线：\(title)" : nil
         case "update_next":
             guard var mission = store.current, let next, !next.isEmpty else { return nil }
             mission.next = next
@@ -75,14 +75,16 @@ struct ProposedAction: Decodable, Identifiable, Sendable {
             let ok = store.update { $0.ideas.append(Idea(text: text)) }
             return ok ? "灵感已记下" : nil
         case "record_checkin":
-            let key = HUDStore.dayKey(Date())
-            let ok = store.update { data in
-                var check = data.days[key] ?? DailyCheck()
+            // Same write path as every other check-in: the first-record
+            // bonus and any set-gold change settle in the same update
+            // (see HUDStore.recordCheckin).
+            let ok = store.recordCheckin { old in
+                var check = old ?? DailyCheck()
                 if let health { check.health = min(5, max(1, health)) }
                 if let energy { check.energy = min(5, max(1, energy)) }
                 if let focus { check.focus = min(5, max(1, focus)) }
                 if let training, !training.isEmpty { check.training = training }
-                data.days[key] = check
+                return check
             }
             return ok ? "今日状态已记" : nil
         case "add_crew":

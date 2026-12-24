@@ -331,14 +331,18 @@ enum ChatHistoryStore {
         return turns.filter { $0.role != .system }
     }
 
-    static func save(_ turns: [ChatMessage]) {
+    /// Returns false when the history could not be written, so the
+    /// chat can surface the failure instead of staying silent (P2-5).
+    /// A failed write never blocks sending the next message.
+    @discardableResult
+    static func save(_ turns: [ChatMessage]) -> Bool {
         do {
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
             try JSONEncoder().encode(turns.filter { $0.role != .system }).write(to: fileURL, options: .atomic)
+            return true
         } catch {
-            // Chat history is local convenience only; a failed write
-            // should not block sending the next message.
+            return false
         }
     }
 }

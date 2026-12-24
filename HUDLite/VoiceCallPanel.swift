@@ -12,7 +12,7 @@ struct VoiceCallCard: View {
                 Image(systemName: "phone.fill")
                     .font(.caption.bold())
                     .foregroundStyle(ExpeditionStyle.mint)
-                Text("Voice call")
+                Text("语音通话")
                     .font(.subheadline.bold())
                     .foregroundStyle(ExpeditionStyle.ink)
                 Spacer()
@@ -99,10 +99,6 @@ struct VoiceControlBar: View {
                     .accessibilityIdentifier("voice-control-status")
             }
             HStack(spacing: 16) {
-                Image(systemName: "plus")
-                    .font(.body.bold())
-                    .foregroundStyle(ExpeditionStyle.muted)
-                    .frame(width: 44, height: 44)
                 Spacer()
                 if let startedAt = controller.startedAt {
                     TimelineView(.periodic(from: startedAt, by: 1)) { context in

@@ -26,21 +26,11 @@ struct InspirationView: View {
                     TextField("记一个灵感", text: $text, axis: .vertical)
                         .lineLimit(1...6)
                         .padding(12).background(ExpeditionStyle.background, in: RoundedRectangle(cornerRadius: 12))
-                    Button {
+                    Button("保存灵感") {
                         let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
                         if store.update({ $0.ideas.insert(Idea(text: note), at: 0) }) { text = "" }
-                    } label: {
-                        // Custom label: borderedProminent puts white text
-                        // on mint, unreadable against dark-mode mint.
-                        Text("保存灵感")
-                            .font(.subheadline.bold())
-                            .foregroundStyle(ExpeditionStyle.background)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 44)
-                            .background(ExpeditionStyle.mint, in: Capsule())
-                            .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .expeditionPrimaryButton()
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
                 }.padding(16).expeditionPanel()
@@ -88,7 +78,7 @@ struct InspirationView: View {
                                     UIApplication.shared.sendAction(
                                         #selector(UIResponder.resignFirstResponder),
                                         to: nil, from: nil, for: nil)
-                                    store.requestChatOpening(text: idea.text)
+                                    store.requestChatOpening(text: idea.text, ideaID: idea.id)
                                 }
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(ExpeditionStyle.mint)
