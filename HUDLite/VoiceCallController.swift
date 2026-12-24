@@ -53,6 +53,9 @@ final class VoiceCallController: ObservableObject {
     private var bufferedFrames = 0
     private var playbackStarted = false
     private var playbackWaiter: CheckedContinuation<Void, Never>?
+    private var flushDone = false
+    private var micConverter: AVAudioConverter?
+    private var micOutputFormat: AVAudioFormat?
     private var sttSampleRate: Double = 16_000
     private var ttsSampleRate: Double = 24_000
 
@@ -188,6 +191,9 @@ final class VoiceCallController: ObservableObject {
         var items = components.queryItems ?? []
         items.append(URLQueryItem(name: "sample_rate", value: "\(endpoint.sample_rate ?? 16_000)"))
         items.append(URLQueryItem(name: "encoding", value: endpoint.encoding ?? "pcm_s16le"))
+        // Pin the language: without it the model guesses, and
+        // resampling distortion makes it guess English.
+        items.append(URLQueryItem(name: "language_codes", value: "[\"zh\"]"))
         items.append(URLQueryItem(name: "token", value: endpoint.token))
         components.queryItems = items
         guard let url = components.url else { throw VoiceSessionError.failed }
@@ -280,6 +286,7 @@ final class VoiceCallController: ObservableObject {
         if let voice = endpoint.voice_id, !voice.isEmpty {
             items.append(URLQueryItem(name: "voice_id", value: voice))
         }
+        items.append(URLQueryItem(name: "language", value: "zh"))
         items.append(URLQueryItem(name: "token", value: endpoint.token))
         components.queryItems = items
         guard let url = components.url else { throw VoiceSessionError.failed }
@@ -303,6 +310,10 @@ final class VoiceCallController: ObservableObject {
         finishedBuffers = 0
         bufferedFrames = 0
         playbackStarted = false
+        flushDone = false
+        // The node stays in playing state across turns; pause it so
+        // this turn re-buffers instead of blurting the first chunk.
+        player?.pause()
         for sentence in sentences(of: text) {
             let payload = try JSONSerialization.data(
                 withJSONObject: ["type": "Generate", "text": sentence])
@@ -354,6 +365,7 @@ final class VoiceCallController: ObservableObject {
            let pcm = Data(base64Encoded: b64) {
             enqueuePCM(pcm, sampleRate: ttsSampleRate)
         } else if type == "FlushDone" || type == "Termination" {
+            flushDone = true
             if !playbackStarted, scheduledBuffers > 0 {
                 playbackStarted = true
                 player?.play()
@@ -364,7 +376,7 @@ final class VoiceCallController: ObservableObject {
     }
 
     private func waitForPlaybackDone() async {
-        if scheduledBuffers == finishedBuffers, playbackStarted { return }
+        if scheduledBuffers == finishedBuffers, playbackStarted || scheduledBuffers == 0 { return }
         await withCheckedContinuation { playbackWaiter = $0 }
     }
 
@@ -392,17 +404,25 @@ final class VoiceCallController: ObservableObject {
         guard let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                        sampleRate: inputFormat.sampleRate,
                                        channels: 1,
-                                       interleaved: false) else {
+                                       interleaved: false),
+              let output = AVAudioFormat(commonFormat: .pcmFormatInt16,
+                                         sampleRate: sttSampleRate,
+                                         channels: 1,
+                                         interleaved: true),
+              let converter = AVAudioConverter(from: mono, to: output) else {
             throw VoiceSessionError.failed
         }
+        micConverter = converter
+        micOutputFormat = output
 
         input.installTap(onBus: 0, bufferSize: 2048, format: mono) { [weak self] buffer, _ in
             guard let self else { return }
+            // Convert on the tap thread: proper anti-aliased
+            // resampling, no main-actor hop per buffer.
+            guard let data = self.convertedPCM16(from: buffer) else { return }
             Task { @MainActor in
                 guard self.callActive, self.phase == .listening, !self.processingTurn else { return }
-                if let data = self.pcm16Data(from: buffer, targetRate: self.sttSampleRate) {
-                    self.sttTask?.send(.data(data)) { _ in }
-                }
+                self.sttTask?.send(.data(data)) { _ in }
             }
         }
         audioEngine.prepare()
@@ -410,25 +430,26 @@ final class VoiceCallController: ObservableObject {
         engine = audioEngine
     }
 
-    private func pcm16Data(from buffer: AVAudioPCMBuffer, targetRate: Double) -> Data? {
-        guard let channel = buffer.floatChannelData?[0] else { return nil }
-        let sourceRate = buffer.format.sampleRate
-        let frameCount = Int(buffer.frameLength)
-        if frameCount == 0 { return nil }
-
-        let ratio = sourceRate / targetRate
-        let outCount = max(1, Int(Double(frameCount) / ratio))
-        var out = Data(count: outCount * 2)
-        out.withUnsafeMutableBytes { raw in
-            let dst = raw.bindMemory(to: Int16.self)
-            for i in 0..<outCount {
-                let srcIndex = min(frameCount - 1, Int(Double(i) * ratio))
-                let sample = channel[srcIndex]
-                let clipped = max(-1.0, min(1.0, sample))
-                dst[i] = Int16(clipped * Float(Int16.max))
+    private func convertedPCM16(from buffer: AVAudioPCMBuffer) -> Data? {
+        guard let converter = micConverter, let output = micOutputFormat else { return nil }
+        let ratio = output.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 1024
+        guard let converted = AVAudioPCMBuffer(pcmFormat: output, frameCapacity: capacity)
+        else { return nil }
+        var supplied = false
+        var error: NSError?
+        let status = converter.convert(to: converted, error: &error) { _, outStatus in
+            if supplied {
+                outStatus.pointee = .noDataNow
+                return nil
             }
+            supplied = true
+            outStatus.pointee = .haveData
+            return buffer
         }
-        return out
+        guard status != .error, converted.frameLength > 0,
+              let channel = converted.int16ChannelData?[0] else { return nil }
+        return Data(bytes: channel, count: Int(converted.frameLength) * 2)
     }
 
     private func preparePlayback(sampleRate: Double) throws {
@@ -472,14 +493,22 @@ final class VoiceCallController: ObservableObject {
                 guard let self else { return }
                 self.finishedBuffers += 1
                 if self.finishedBuffers >= self.scheduledBuffers {
-                    self.playbackWaiter?.resume()
-                    self.playbackWaiter = nil
+                    if self.flushDone {
+                        self.playbackWaiter?.resume()
+                        self.playbackWaiter = nil
+                    } else if self.playbackStarted {
+                        // Queue drained mid-reply: pause and
+                        // re-buffer instead of chopping.
+                        self.player?.pause()
+                        self.playbackStarted = false
+                        self.bufferedFrames = 0
+                    }
                 }
             }
         }
         // Prebuffer ~0.5s before starting so network jitter
         // doesn't chop the first sentence.
-        if !playbackStarted, Double(bufferedFrames) >= ttsSampleRate * 0.5 {
+        if !playbackStarted, Double(bufferedFrames) >= ttsSampleRate * 0.75 {
             playbackStarted = true
             player.play()
         }
