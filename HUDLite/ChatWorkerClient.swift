@@ -275,6 +275,19 @@ struct ChatWorkerClient {
         return decoded.entry
     }
 
+    func fetchBrief(context: AssistantContext) async throws -> String {
+        struct Body: Encodable { let context: AssistantContext }
+        struct Reply: Decodable { let brief: String }
+        let (data, status) = try await send(method: "POST", path: ["v1", "brief"],
+                                            body: try JSONEncoder().encode(Body(context: context)))
+        if status == 401 || status == 403 { throw ChatWorkerError.unauthorized }
+        guard (200..<300).contains(status),
+              let decoded = try? JSONDecoder().decode(Reply.self, from: data) else {
+            throw ChatWorkerError.failed
+        }
+        return decoded.brief.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func organize(_ text: String) async throws -> RouterDraft {
         struct Body: Encodable { let text: String }
         let (data, status) = try await send(method: "POST", path: ["v1", "organize"],

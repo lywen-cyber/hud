@@ -19,6 +19,7 @@ struct HUDLiteApp: App {
                     NotificationManager.scheduleAllAlerts(store: store)
                     Task { await NotificationManager.refreshRemoteSignals(store: store) }
                     Task { await CloudMemoryStore.refresh() }
+                    Task { await MorningBrief.refreshIfNeeded(store: store) }
                 }
                 .onReceive(store.$data) { _ in
                     // Signals may have changed: re-deliver at the next
@@ -36,6 +37,7 @@ struct HUDLiteApp: App {
                         NotificationManager.scheduleAllAlerts(store: store)
                         Task { await NotificationManager.refreshRemoteSignals(store: store) }
                         Task { await CloudMemoryStore.refresh() }
+                        Task { await MorningBrief.refreshIfNeeded(store: store) }
                     }
                 }
         }

@@ -341,4 +341,27 @@ describe("hud-ai worker", () => {
     assert.deepEqual(body.signals.map((s) => s.id).sort(), ["m1", "mail1"]);
     assert.equal(body.signals.find((s) => s.id === "mail1")?.type, "mail");
   });
+
+  it("generates a morning brief from the context pack", async () => {
+    let systemPrompt = "";
+    const fetchFn = mockFetch(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages: { role: string; content: string }[];
+      };
+      systemPrompt = body.messages[0]?.content ?? "";
+      return Response.json({
+        choices: [{ message: { content: "下一步跑测试。余量 1 天。" } }],
+      });
+    });
+    const response = await handleRequest(
+      request("/v1/brief", {
+        method: "POST", headers: authHeaders(),
+        body: JSON.stringify({
+          context: { now: "主线时间余量：1 天。", mission: { title: "发版", next: "跑测试" } },
+        }),
+      }), ENV, fetchFn);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { brief: "下一步跑测试。余量 1 天。" });
+    assert.ok(systemPrompt.includes("晨间简报"));
+  });
 });

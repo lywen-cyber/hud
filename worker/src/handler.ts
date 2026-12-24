@@ -139,6 +139,12 @@ export async function handleRequest(
         : await handlePostSignals(request, env);
     }
 
+    if (path === "/v1/brief" && request.method === "POST") {
+      const auth = await authorize(request, env);
+      if (auth) return auth;
+      return await handleBrief(request, env, fetchFn);
+    }
+
     if (path === "/v1/signals/ingest" && request.method === "POST") {
       const auth = await authorize(request, env);
       if (auth) return auth;
@@ -461,6 +467,40 @@ export async function runMarketSignal(
   } catch {
     // Keep the previous market signal; next cron tick retries.
   }
+}
+
+/// Morning brief: one short briefing from the context pack — today's
+/// next step, what expires soon, what waits on his decision, one
+/// state note. Generated once per day-window by the app and cached.
+async function handleBrief(
+  request: Request,
+  env: WorkerEnv,
+  fetchFn: FetchLike,
+): Promise<Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  const context = parseContext(body.context);
+  const mission = parseMission(body.mission);
+  const model = env.OPENROUTER_MODEL?.trim() || DEFAULT_MODEL;
+  const payload = {
+    model,
+    max_tokens: 500,
+    messages: [
+      {
+        role: "system",
+        content: [
+          chatSystemPrompt(mission, context),
+          "现在写他的晨间简报：最多五行，每行一句。顺序：今天主线下一步、什么快到期、什么等他拍板、状态提醒一句。没有的项跳过，不要凑数，不要寒暄，不要编造上下文里没有的事。",
+        ].join("\n"),
+      },
+      { role: "user", content: "给我今天的简报。" },
+    ],
+  };
+  const completion = await callOpenRouter(env, fetchFn, payload);
+  if (completion instanceof Response) return completion;
+  const brief = completion.trim();
+  if (!brief) return json({ error: "provider_format" }, 502);
+  return json({ brief: brief.slice(0, 2_000) });
 }
 
 async function handleOrganize(
