@@ -96,6 +96,7 @@ struct MuseView: View {
     @State private var showNewMission = false
     @State private var calendarPermission = ""
     @State private var healthPermission = ""
+    @State private var signalNote = ""
     @State private var pasteError = ""
 
     private func refreshSignalPermissions() {
@@ -114,8 +115,11 @@ struct MuseView: View {
     }
 
     private func connectHealth() {
-        if HealthSignals.isDenied { openSystemSettings(); return }
-        HealthSignals.requestAccessIfNeeded { refreshSignalPermissions() }
+        if HealthSignals.hasDeniedTypes { openSystemSettings(); return }
+        HealthSignals.requestAccessIfNeeded { errorMessage in
+            refreshSignalPermissions()
+            signalNote = errorMessage.map { "健康授权失败：" + $0 } ?? ""
+        }
     }
 
     private func signalRow(title: String, status: String, action: @escaping () -> Void) -> some View {
@@ -127,7 +131,7 @@ struct MuseView: View {
             }
             Spacer()
             if status != "已连接" {
-                Button(status.contains("已拒绝") ? "去设置打开" : "连接", action: action)
+                Button(status.contains("已拒绝") || status.contains("未授权") ? "去设置打开" : "连接", action: action)
             } else {
                 Label("已连接", systemImage: "checkmark")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -208,6 +212,13 @@ struct MuseView: View {
                     signalRow(title: "健康", status: healthPermission) {
                         connectHealth()
                     }
+                }
+                if HealthSignals.hasDeniedTypes {
+                    Text("去系统设置 → 隐私与安全性 → 健康 → Ou，打开未授权的项目。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !signalNote.isEmpty {
+                    Text(signalNote).font(.footnote).foregroundStyle(.secondary)
                 }
                 ExpeditionFormCardDescription("接上后，助理做计划时会参考你的日程和身体状态；不接也不影响其他功能。")
             }
@@ -369,6 +380,10 @@ struct MuseView: View {
         }
         .task(id: phase) {
             guard phase == .active else { return }
+            // Returning from Settings (after enabling Health/Calendar)
+            // restarts this task: refresh the permission rows so they
+            // stop showing the old "denied" state.
+            refreshSignalPermissions()
             while !Task.isCancelled {
                 refresh(quiet: true)
                 do { try await Task.sleep(for: .seconds(20)) }

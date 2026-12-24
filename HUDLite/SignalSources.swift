@@ -124,50 +124,81 @@ enum HealthSignals {
 
     /// Only call from explicit user action (settings), never on launch:
     /// the HealthKit sheet covers the whole app until answered.
-    static func requestAccessIfNeeded(onComplete: (() -> Void)? = nil) {
+    /// The completion reports a request failure message (nil when the
+    /// request itself went through; denial is not an error — it shows
+    /// up in `authorizationDescription()` instead). iOS shows the
+    /// sheet only once per type: after the user has answered, a later
+    /// call returns immediately without a sheet, so denied types must
+    /// be fixed in Settings — see `hasDeniedTypes`.
+    static func requestAccessIfNeeded(onComplete: ((String?) -> Void)? = nil) {
         guard HKHealthStore.isHealthDataAvailable() else {
-            onComplete?()
+            onComplete?("这台设备不支持健康数据")
             return
         }
-        var types = Set<HKObjectType>()
-        if let sleep = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) {
-            types.insert(sleep)
-        }
-        if let steps = HKObjectType.quantityType(forIdentifier: .stepCount) {
-            types.insert(steps)
-        }
-        types.insert(HKObjectType.workoutType())
-        store.requestAuthorization(toShare: [], read: types) { _, _ in
+        let types = Set(readTypes.map(\.type))
+        store.requestAuthorization(toShare: [], read: types) { _, error in
             Task { @MainActor in
                 await refresh()
-                onComplete?()
+                onComplete?(error?.localizedDescription)
             }
         }
     }
 
-    private static var readTypes: [HKObjectType] {
-        var types: [HKObjectType] = []
+    /// The types the health summary reads, with the name shown to the
+    /// user for each. Keep the two in one place so the status text can
+    /// name exactly which types are still denied.
+    private static var readTypes: [(name: String, type: HKObjectType)] {
+        var types: [(name: String, type: HKObjectType)] = []
         if let sleep = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) {
-            types.append(sleep)
+            types.append(("睡眠", sleep))
         }
         if let steps = HKObjectType.quantityType(forIdentifier: .stepCount) {
-            types.append(steps)
+            types.append(("步数", steps))
         }
-        types.append(HKObjectType.workoutType())
+        types.append(("运动", HKObjectType.workoutType()))
         return types
     }
 
+    /// Current per-type states, in `readTypes` order.
+    private static var states: [HKAuthorizationStatus] {
+        readTypes.map { store.authorizationStatus(for: $0.type) }
+    }
+
+    /// True when every requested type was denied.
     static var isDenied: Bool {
-        let states = readTypes.map { store.authorizationStatus(for: $0) }
-        return !states.isEmpty
-            && states.allSatisfy { $0 == .sharingDenied }
+        let current = states
+        return !current.isEmpty
+            && current.allSatisfy { $0 == .sharingDenied }
+    }
+
+    /// True when any requested type was denied. Those types can only be
+    /// re-enabled in Settings (the system sheet does not come back),
+    /// so the UI must offer the Settings path for these too — not just
+    /// for the all-denied case.
+    static var hasDeniedTypes: Bool {
+        states.contains(.sharingDenied)
     }
 
     static func authorizationDescription() -> String {
-        let states = readTypes.map { store.authorizationStatus(for: $0) }
-        if states.allSatisfy({ $0 == .notDetermined }) { return "未连接" }
-        if states.contains(.sharingAuthorized) { return "已连接" }
-        return "已拒绝，去系统设置里打开"
+        let named = readTypes.map { item in
+            (name: item.name, state: store.authorizationStatus(for: item.type))
+        }
+        return describe(named)
+    }
+
+    /// Pure mapping from per-type states to the row text. No HealthKit
+    /// calls here, so unit tests can cover every combination.
+    /// - all notDetermined -> 未连接
+    /// - all authorized -> 已连接
+    /// - all denied -> 已拒绝，去系统设置里打开
+    /// - mixed -> 部分连接：<denied names>未授权
+    static func describe(_ namedStates: [(name: String, state: HKAuthorizationStatus)]) -> String {
+        let states = namedStates.map(\.state)
+        if states.isEmpty || states.allSatisfy({ $0 == .notDetermined }) { return "未连接" }
+        if states.allSatisfy({ $0 == .sharingAuthorized }) { return "已连接" }
+        if states.allSatisfy({ $0 == .sharingDenied }) { return "已拒绝，去系统设置里打开" }
+        let denied = namedStates.filter { $0.state == .sharingDenied }.map(\.name)
+        return "部分连接：" + denied.joined(separator: "、") + "未授权"
     }
 
     @MainActor
