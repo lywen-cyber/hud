@@ -66,6 +66,12 @@ final class IdeaCardTests: XCTestCase {
 
     // MARK: - Tapping the card opens the chat with the idea
 
+    /// Tapping the card opens the chat with the idea. Without a saved
+    /// Worker token the send fails visibly (the built-in default token
+    /// was removed): the chat opens and the AI 连接 settings sheet
+    /// appears so the user can enter a token, instead of the idea text
+    /// silently going out on a baked-in credential. Dismiss Settings
+    /// and the chat input must still be usable.
     func testIdeaCardTapOpensChat() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -79,9 +85,12 @@ final class IdeaCardTests: XCTestCase {
         let input = app.textFields["chat-input"]
         XCTAssertTrue(input.waitForExistence(timeout: 10),
                       "Tapping the idea card did not open the chat")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '\(title)'")).firstMatch
-            .waitForExistence(timeout: 10),
-                      "The idea text was not sent into the chat")
+        // Without a token the send fails visibly: the AI 连接 settings
+        // sheet opens so the user can enter a token.
+        XCTAssertTrue(app.navigationBars["AI 连接"].waitForExistence(timeout: 10),
+                      "Settings did not open after the card tap failed without a token")
+        app.buttons["完成"].tap()
+        XCTAssertTrue(input.isHittable, "Chat input is not hittable after dismissing Settings")
         attachScreenshot(app, named: "idea-card-opens-chat")
     }
 
