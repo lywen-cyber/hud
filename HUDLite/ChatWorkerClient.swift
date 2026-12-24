@@ -160,11 +160,6 @@ struct AssistantAction: Codable, Identifiable, Equatable {
     }
 }
 
-struct WorkerChatResponse {
-    var reply: String
-    var actions: [AssistantAction]
-}
-
 struct ChatWorkerClient {
     let base: URL
     let token: String
@@ -205,11 +200,7 @@ struct ChatWorkerClient {
         else { throw ChatWorkerError.failed }
     }
 
-    func chat(messages: [ChatTurn], context: AssistantContext?) async throws -> String {
-        try await chatResult(messages: messages, context: context).reply
-    }
-
-    func chatResult(messages: [ChatTurn], context: AssistantContext?) async throws -> WorkerChatResponse {
+    func chat(messages: [ChatTurn], context: AssistantContext?) async throws -> AssistantReply {
         struct Body: Encodable {
             let messages: [Payload]
             let mission: ChatMissionContext?
@@ -219,7 +210,10 @@ struct ChatWorkerClient {
                 let content: String
             }
         }
-        struct Reply: Decodable { let reply: String }
+        struct Reply: Decodable {
+            let reply: String
+            let actions: [ProposedAction]?
+        }
         let body = Body(
             messages: messages.map { .init(role: $0.role.rawValue, content: $0.content) },
             mission: context?.mission,
@@ -234,17 +228,7 @@ struct ChatWorkerClient {
         }
         let reply = decoded.reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !reply.isEmpty else { throw ChatWorkerError.failed }
-        // Legacy Workers return plain text; a future Worker can return
-        // actions in the envelope. Ignore malformed/oversized proposals.
-        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        let rawActions = object?["actions"] as? [[String: Any]] ?? []
-        let actions = rawActions.prefix(4).compactMap { raw -> AssistantAction? in
-            guard let bytes = try? JSONSerialization.data(withJSONObject: raw),
-                  let action = try? JSONDecoder().decode(AssistantAction.self, from: bytes),
-                  action.isValid else { return nil }
-            return action
-        }
-        return WorkerChatResponse(reply: reply, actions: actions)
+        return AssistantReply(reply: reply, actions: decoded.actions ?? [])
     }
 
     /// Signals written by masa to the Worker (GET /v1/signals).
@@ -258,6 +242,37 @@ struct ChatWorkerClient {
             throw ChatWorkerError.failed
         }
         return decoded.signals
+    }
+
+    func fetchMemory() async throws -> [MemoryEntry] {
+        struct Reply: Decodable { let entries: [MemoryEntry] }
+        let (data, status) = try await send(method: "GET", path: ["v1", "memory"])
+        if status == 401 || status == 403 { throw ChatWorkerError.unauthorized }
+        guard (200..<300).contains(status), data.count < 1_048_576,
+              let decoded = try? JSONDecoder().decode(Reply.self, from: data) else {
+            throw ChatWorkerError.failed
+        }
+        return decoded.entries
+    }
+
+    /// Appends one confirmed memory entry; returns the stored entry.
+    func appendMemory(content: String, kind: String = "fact") async throws -> MemoryEntry {
+        struct Body: Encodable {
+            let kind: String
+            let content: String
+            let source: String
+            let confirmed: Bool
+        }
+        struct Reply: Decodable { let entry: MemoryEntry }
+        let body = Body(kind: kind, content: content, source: "chat", confirmed: true)
+        let (data, status) = try await send(method: "POST", path: ["v1", "memory"],
+                                            body: try JSONEncoder().encode(body))
+        if status == 401 || status == 403 { throw ChatWorkerError.unauthorized }
+        guard (200..<300).contains(status),
+              let decoded = try? JSONDecoder().decode(Reply.self, from: data) else {
+            throw ChatWorkerError.failed
+        }
+        return decoded.entry
     }
 
     func organize(_ text: String) async throws -> RouterDraft {

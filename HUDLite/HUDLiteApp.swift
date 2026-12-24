@@ -12,8 +12,13 @@ struct HUDLiteApp: App {
                 .preferredColorScheme(theme.scheme)
                 .onAppear {
                     NotificationManager.requestAuthorizationIfNeeded()
+                    CalendarSignals.requestAccessIfNeeded()
+                    CalendarSignals.refresh()
+                    HealthSignals.requestAccessIfNeeded()
+                    Task { await HealthSignals.refresh() }
                     NotificationManager.scheduleAllAlerts(store: store)
                     Task { await NotificationManager.refreshRemoteSignals(store: store) }
+                    Task { await CloudMemoryStore.refresh() }
                 }
                 .onReceive(store.$data) { _ in
                     // Signals may have changed: re-deliver at the next
@@ -26,8 +31,11 @@ struct HUDLiteApp: App {
                     // can be killed in the background.
                     if newPhase != .active { store.flushPendingWrites() }
                     if newPhase == .active {
+                        CalendarSignals.refresh()
+                        Task { await HealthSignals.refresh() }
                         NotificationManager.scheduleAllAlerts(store: store)
                         Task { await NotificationManager.refreshRemoteSignals(store: store) }
+                        Task { await CloudMemoryStore.refresh() }
                     }
                 }
         }

@@ -47,6 +47,8 @@ struct ChatView: View {
     @State private var actionStatus: [UUID: String] = [:]
     @State private var actionCards: [UUID: ActionCard] = [:]
     @StateObject private var memories = MemoryStore()
+    @State private var pendingActions: [ProposedAction] = []
+    @State private var actionNote: String?
     @StateObject private var voice = VoiceCallController()
 
     init(openingText: String? = nil, showsCloseButton: Bool = true, persistHistory: Bool = false) {
@@ -147,6 +149,45 @@ struct ChatView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
+                    ForEach(pendingActions) { action in
+                        HStack(spacing: 10) {
+                            Text(action.summary)
+                                .font(.subheadline)
+                                .foregroundStyle(ExpeditionStyle.ink)
+                            Spacer(minLength: 0)
+                            Button("就这么办") {
+                                pendingActions.removeAll { $0.id == action.id }
+                                if action.type == "remember", let text = action.text {
+                                    Task {
+                                        do {
+                                            let entry = try await ChatWorkerClient.stored()
+                                                .appendMemory(content: text)
+                                            CloudMemoryStore.save(CloudMemoryStore.cached() + [entry])
+                                            actionNote = "已记住"
+                                        } catch {
+                                            actionNote = "记忆没写上：\(error.localizedDescription)"
+                                        }
+                                    }
+                                } else {
+                                    actionNote = action.apply(to: store) ?? "这条现在办不了"
+                                }
+                            }
+                            .font(.subheadline.bold())
+                            Button("不用") {
+                                pendingActions.removeAll { $0.id == action.id }
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(ExpeditionStyle.muted)
+                        }
+                        .padding(12)
+                        .background(ExpeditionStyle.panel,
+                                    in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    if let actionNote {
+                        Text(actionNote)
+                            .font(.footnote)
+                            .foregroundStyle(ExpeditionStyle.muted)
+                    }
                     if let error {
                         Text(error)
                             .font(.footnote)
@@ -475,10 +516,9 @@ struct ChatView: View {
         let context = AssistantContext.build(store: store)
         Task {
             do {
-                let result = try await OpenRouterClient.chatResult(messages: history, context: context)
-                let reply = ChatMessage(role: .assistant, content: result.reply)
-                messages.append(reply)
-                proposed[reply.id] = result.actions
+                let result = try await OpenRouterClient.chat(messages: history, context: context)
+                messages.append(ChatMessage(role: .assistant, content: result.reply))
+                pendingActions = result.actions
             } catch {
                 self.error = error.localizedDescription
             }

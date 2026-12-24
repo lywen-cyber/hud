@@ -226,7 +226,9 @@ final class VoiceCallController: ObservableObject {
         history.append(ChatMessage(role: .user, content: transcript))
         liveTranscript = transcript
         do {
-            let reply = try await OpenRouterClient.chat(messages: history, context: context)
+            // Voice keeps to spoken replies for now; proposed actions
+            // surface in text chat where they can be confirmed.
+            let reply = try await OpenRouterClient.chat(messages: history, context: context).reply
             guard callActive else { return }
             history.append(ChatMessage(role: .assistant, content: reply))
             lastReply = reply

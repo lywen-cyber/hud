@@ -23,6 +23,7 @@ struct AssistantContext: Encodable, Sendable {
     var signals: [String]
     var recent: [String]
     var ideas: [String]
+    var memories: [String]
 
     static let profileKey = "assistant.profile"
     static let defaultProfile =
@@ -79,6 +80,15 @@ struct AssistantContext: Encodable, Sendable {
             nowLines.append(String(format: "保命垫：约 %.1f 个月。", months))
         }
 
+        let calendarSummary = CalendarSignals.summary()
+        if !calendarSummary.isEmpty {
+            nowLines.append(calendarSummary)
+        }
+        let healthSummary = HealthSignals.summary()
+        if !healthSummary.isEmpty {
+            nowLines.append(healthSummary)
+        }
+
         let signals = store.alerts(on: date)
             .filter { !data.readIDs.contains($0.id) }
             .map { "\($0.title)：\($0.detail)" }
@@ -106,7 +116,8 @@ struct AssistantContext: Encodable, Sendable {
             signals: signals,
             // The deployed Worker accepts at most five recent lines.
             recent: Array(memory.facts.prefix(3)) + Array(recent.prefix(2)),
-            ideas: Array(ideas)
+            ideas: Array(ideas),
+            memories: CloudMemoryStore.confirmedContents()
         )
         context.trimToBudget()
         return context
@@ -118,10 +129,12 @@ struct AssistantContext: Encodable, Sendable {
         func size() -> Int {
             profile.count + now.count
                 + signals.joined().count + recent.joined().count + ideas.joined().count
+                + memories.joined().count
                 + (mission.map { $0.title.count + $0.next.count + $0.acceptance.count
                     + $0.assumption.count + $0.obstacle.count } ?? 0)
         }
         while size() > Self.budget, !ideas.isEmpty { ideas.removeFirst() }
+        while size() > Self.budget, memories.count > 5 { memories.removeFirst() }
         while size() > Self.budget, !recent.isEmpty { recent.removeLast() }
         while size() > Self.budget, signals.count > 3 { signals.removeLast() }
         if size() > Self.budget {
@@ -269,5 +282,49 @@ extension MemoryFile {
         paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
         entries = try c.decodeIfPresent([AssistantMemory].self, forKey: .entries) ?? []
         actions = try c.decodeIfPresent([AssistantActionLog].self, forKey: .actions) ?? []
+    }
+}
+
+/// One long-term memory entry in cloud storage (Worker KV, key
+/// "memory"). kind: fact / lesson / rule. Only confirmed entries are
+/// fed into the context pack.
+struct MemoryEntry: Codable, Identifiable, Sendable {
+    var id: String
+    var kind: String
+    var content: String
+    var source: String
+    var createdAt: String
+    var confirmed: Bool
+}
+
+/// Local cache of cloud memory so context assembly stays synchronous
+/// and works offline. Refreshed on launch/foreground; writes go to
+/// the Worker first, then into the cache.
+enum CloudMemoryStore {
+    private static let cacheKey = "assistant.memoryCache"
+
+    static func cached() -> [MemoryEntry] {
+        guard let data = UserDefaults.standard.data(forKey: cacheKey),
+              let entries = try? JSONDecoder().decode([MemoryEntry].self, from: data)
+        else { return [] }
+        return entries
+    }
+
+    static func confirmedContents(limit: Int = 20) -> [String] {
+        cached().filter(\.confirmed).suffix(limit).map(\.content)
+    }
+
+    @MainActor
+    static func refresh() async {
+        guard ChatWorkerConfig.isConfigured,
+              let entries = try? await ChatWorkerClient.stored().fetchMemory()
+        else { return }
+        save(entries)
+    }
+
+    static func save(_ entries: [MemoryEntry]) {
+        if let data = try? JSONEncoder().encode(entries) {
+            UserDefaults.standard.set(data, forKey: cacheKey)
+        }
     }
 }

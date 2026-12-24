@@ -86,7 +86,7 @@ describe("hud-ai worker", () => {
     );
 
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { reply: "先做最小的一步。" });
+    assert.deepEqual(await response.json(), { reply: "先做最小的一步。", actions: [] });
     assert.equal(captured?.url, "https://openrouter.ai/api/v1/chat/completions");
     assert.equal(captured?.auth, "Bearer test-openrouter-key");
     const messages = captured?.body.messages as Array<{ role: string; content: string }>;
@@ -247,5 +247,98 @@ describe("hud-ai worker", () => {
       ENV, noFetch,
     );
     assert.equal(bad.status, 400);
+  });
+
+  it("returns validated action proposals and drops malformed ones", async () => {
+    const fetchFn = mockFetch(async () =>
+      Response.json({
+        choices: [{ message: { content: JSON.stringify({
+          reply: "好，我提议建这个任务。",
+          actions: [
+            { type: "create_mission", title: "发版", next: "跑测试", acceptance: "全绿",
+              obstacle: null, text: null, owner: null, health: null, energy: null,
+              focus: null, training: null },
+            { type: "delete_everything", title: "x", next: null, acceptance: null,
+              obstacle: null, text: null, owner: null, health: null, energy: null,
+              focus: null, training: null },
+            { type: "update_next", title: null, next: null, acceptance: null,
+              obstacle: null, text: null, owner: null, health: null, energy: null,
+              focus: null, training: null },
+          ],
+        }) } }],
+      }));
+    const response = await handleRequest(
+      request("/v1/chat", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ messages: [{ role: "user", content: "建个发版任务" }] }),
+      }),
+      ENV, fetchFn,
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json() as { reply: string; actions: { type: string }[] };
+    assert.equal(body.reply, "好，我提议建这个任务。");
+    assert.deepEqual(body.actions.map((a) => a.type), ["create_mission"]);
+  });
+
+  it("appends, lists and deletes cloud memory entries", async () => {
+    const store = new Map<string, string>();
+    const env = {
+      ...ENV,
+      SIGNALS_KV: {
+        get: async (key: string) => store.get(key) ?? null,
+        put: async (key: string, value: string) => { store.set(key, value); },
+      },
+    };
+    const noFetch = mockFetch(() => { throw new Error("memory must not call OpenRouter"); });
+    const post = await handleRequest(
+      request("/v1/memory", {
+        method: "POST", headers: authHeaders(),
+        body: JSON.stringify({ kind: "rule", content: "回复要短", source: "chat" }),
+      }), env, noFetch);
+    assert.equal(post.status, 200);
+    const created = await post.json() as { entry: { id: string; kind: string } };
+    assert.equal(created.entry.kind, "rule");
+    const get = await handleRequest(
+      request("/v1/memory", { headers: authHeaders() }), env, noFetch);
+    const listed = await get.json() as { entries: { content: string }[]; storage: string };
+    assert.equal(listed.storage, "kv");
+    assert.deepEqual(listed.entries.map((e) => e.content), ["回复要短"]);
+    const del = await handleRequest(
+      request(`/v1/memory/${created.entry.id}`, { method: "DELETE", headers: authHeaders() }),
+      env, noFetch);
+    assert.equal(del.status, 200);
+    const after = await handleRequest(
+      request("/v1/memory", { headers: authHeaders() }), env, noFetch);
+    assert.deepEqual((await after.json() as { entries: unknown[] }).entries, []);
+  });
+
+  it("ingests one source without clobbering other signals", async () => {
+    const store = new Map<string, string>();
+    const env = {
+      ...ENV,
+      SIGNALS_KV: {
+        get: async (key: string) => store.get(key) ?? null,
+        put: async (key: string, value: string) => { store.set(key, value); },
+      },
+    };
+    const noFetch = mockFetch(() => new Response());
+    await handleRequest(request("/v1/signals", {
+      method: "POST", headers: authHeaders(),
+      body: JSON.stringify({ signals: [{ id: "m1", title: "masa 的信号", type: "review" }] }),
+    }), env, noFetch);
+    const ingest = await handleRequest(request("/v1/signals/ingest", {
+      method: "POST", headers: authHeaders(),
+      body: JSON.stringify({
+        source: "mail",
+        signals: [{ id: "mail1", title: "新邮件：验收结果" }],
+      }),
+    }), env, noFetch);
+    assert.equal(ingest.status, 200);
+    const get = await handleRequest(
+      request("/v1/signals", { headers: authHeaders() }), env, noFetch);
+    const body = await get.json() as { signals: { id: string; type: string }[] };
+    assert.deepEqual(body.signals.map((s) => s.id).sort(), ["m1", "mail1"]);
+    assert.equal(body.signals.find((s) => s.id === "mail1")?.type, "mail");
   });
 });

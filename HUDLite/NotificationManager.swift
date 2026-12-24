@@ -123,6 +123,23 @@ enum NotificationManager {
             let center = UNUserNotificationCenter.current()
             let stale = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
             center.removePendingNotificationRequests(withIdentifiers: stale)
+            // Calendar events remind 30 minutes before they start,
+            // independent of the day-window signal batch.
+            for event in CalendarSignals.upcomingEvents() where !event.allDay {
+                let remindAt = event.start.addingTimeInterval(-30 * 60)
+                guard remindAt > date else { continue }
+                let content = UNMutableNotificationContent()
+                content.title = "日程将开始"
+                content.body = event.title
+                content.sound = .default
+                let components = Calendar.current.dateComponents(
+                    [.year, .month, .day, .hour, .minute], from: remindAt)
+                center.add(UNNotificationRequest(
+                    identifier: prefix + "calendar-" + event.id,
+                    content: content,
+                    trigger: UNCalendarNotificationTrigger(
+                        dateMatching: components, repeats: false)))
+            }
             for alert in alerts {
                 let content = UNMutableNotificationContent()
                 content.title = alert.title

@@ -14,6 +14,14 @@
 | `POST /v1/organize` | Bearer `HUD_ACCESS_TOKEN` | 一句话整理任务，返回 `title` / `next` / `acceptance` / `assumption` |
 | `GET /v1/signals` | Bearer `HUD_ACCESS_TOKEN` | 读当前信号列表（过期自动过滤），返回 `{"signals":[...],"storage":"kv"}` |
 | `POST /v1/signals` | Bearer `HUD_ACCESS_TOKEN` | 写/替换整个信号列表，返回 `{"ok":true,"count":n}` |
+| `POST /v1/signals/ingest` | Bearer `HUD_ACCESS_TOKEN` | 按来源合并信号：`{"source":"mail","signals":[...]}` 只替换该来源的旧信号，不动其他来源 |
+| `GET /v1/memory` | Bearer `HUD_ACCESS_TOKEN` | 读云端长期记忆列表 |
+| `POST /v1/memory` | Bearer `HUD_ACCESS_TOKEN` | 追加一条记忆（App 确认后调用） |
+| `DELETE /v1/memory/:id` | Bearer `HUD_ACCESS_TOKEN` | 删一条记忆 |
+
+邮件信号由转发方 POST 到 ingest（source=`mail`）；行情信号由 Worker
+cron 每小时自动拉 BTC 价格写入（source=`market`，公开 API 无密钥，
+2 小时过期）。记忆存同一 KV 的 `memory` key。
 
 信号由 masa 写、App 只读。一条信号只有六个字段：
 `id`、`title`、`content`、`type`、`createdAt`、`expiresAt`（可为 null；
