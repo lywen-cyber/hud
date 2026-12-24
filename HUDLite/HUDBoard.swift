@@ -809,42 +809,34 @@ struct CognitionBoardCard: View {
                     .font(.subheadline)
                     .foregroundColor(ExpeditionStyle.muted)
             } else {
-                ForEach(store.data.cognition) { book in
-                    HStack(spacing: 4) {
-                        Button { editingBook = book } label: {
-                            HStack {
-                                Text(book.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .multilineTextAlignment(.leading)
-                                Spacer(minLength: 8)
-                                Text(book.tag)
-                                    .font(.caption2.bold())
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(ExpeditionStyle.line.opacity(0.35))
-                                    .clipShape(Capsule())
-                                    .fixedSize()
+                // Warm list rows (no card box): icon + bold title with
+                // the tag as inline gray meta, hairline between rows.
+                // A book has no description field, so there is no
+                // gray description line to show — nothing is invented.
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(store.data.cognition) { book in
+                        ExpeditionListRow {
+                            ExpeditionRowIcon("book.fill")
+                            Button { editingBook = book } label: {
+                                ExpeditionListRowTitle(book.title, meta: book.tag)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("编辑《\(book.title)》，\(book.tag)")
+                            Button { deletingBook = book } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(ExpeditionStyle.ink)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("删除《\(book.title)》")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("编辑《\(book.title)》，\(book.tag)")
-                        Button { deletingBook = book } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption.bold())
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("删除《\(book.title)》")
                     }
-                    .foregroundColor(ExpeditionStyle.ink)
                 }
             }
         }
-        .padding(16)
-        .expeditionPanel()
         .sheet(item: $editingBook) { book in
             NavigationStack { CognitionEditor(book: book) }
         }

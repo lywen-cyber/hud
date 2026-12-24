@@ -35,26 +35,43 @@ struct InspirationView: View {
                     .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
                 }.padding(16).expeditionPanel()
                 ForEach(store.data.ideas) { idea in
-                    VStack(alignment: .leading, spacing: 10) {
-                        // Long ideas collapse to 6 lines so one note
-                        // cannot fill the screen; short ones never
-                        // show the toggle.
-                        let isLong = idea.text.count > 180
-                            || idea.text.filter { $0 == "\n" }.count > 6
-                        let isExpanded = expandedIdeas.contains(idea.id)
-                        Text(idea.text).font(.body).foregroundStyle(ExpeditionStyle.ink)
-                            .lineLimit(isLong && !isExpanded ? 6 : nil)
-                        if isLong {
-                            Button(isExpanded ? "收起" : "展开全文") {
-                                if isExpanded { expandedIdeas.remove(idea.id) }
-                                else { expandedIdeas.insert(idea.id) }
+                    // Warm list row (no card box): icon + bold first
+                    // line with "已转为任务" as inline gray meta +
+                    // the rest as up to two gray description lines,
+                    // hairline between rows.
+                    ExpeditionListRow {
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack(alignment: .top, spacing: 12) {
+                                ExpeditionRowIcon("lightbulb.fill")
+                                VStack(alignment: .leading, spacing: 4) {
+                                    // Long ideas collapse to 2 lines so
+                                    // one note cannot fill the screen;
+                                    // short ones never show the toggle.
+                                    let isLong = idea.text.count > 180
+                                        || idea.text.filter { $0 == "\n" }.count > 6
+                                    let isExpanded = expandedIdeas.contains(idea.id)
+                                    ExpeditionListRowTitle(ideaTitle(idea),
+                                                           meta: idea.trialID == nil ? nil : "已转为任务")
+                                    if let body = ideaBody(idea, expanded: isExpanded) {
+                                        ExpeditionListRowDescription(body, lineLimit: isExpanded ? nil : 2)
+                                    }
+                                    if isLong {
+                                        Button(isExpanded ? "收起" : "展开全文") {
+                                            if isExpanded { expandedIdeas.remove(idea.id) }
+                                            else { expandedIdeas.insert(idea.id) }
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(ExpeditionStyle.mint)
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(ExpeditionStyle.mint)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        HStack(spacing: 8) {
+                            // Actions sit under the text column, not
+                            // under the icon.
+                            HStack(spacing: 8) {
+                            
                             if let mission = store.data.missions.first(
                                         where: { $0.id == idea.trialID }) {
                                 Button { openingMission = mission } label: {
@@ -98,8 +115,11 @@ struct InspirationView: View {
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                                 .padding(.leading, 12)
+                            }
+                            .padding(.leading, 52)
+                            .padding(.top, 8)
                         }
-                    }.padding(16).expeditionPanel()
+                    }
                 }
             }.padding(18)
         }
@@ -123,6 +143,26 @@ struct InspirationView: View {
                  ? idea.text
                  : "只删灵感本身，已转出的任务会保留在任务日志中。")
         }
+    }
+
+    /// First line is the row's bold name.
+    private func ideaTitle(_ idea: Idea) -> String {
+        let text = idea.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? text
+    }
+
+    /// Everything after the first line is the gray description. A
+    /// single-line idea has no description when collapsed; expanded,
+    /// the whole text shows so a long one-liner is never hidden
+    /// behind its truncated bold title.
+    private func ideaBody(_ idea: Idea, expanded: Bool) -> String? {
+        let text = idea.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = text.split(separator: "\n", maxSplits: 1)
+        if parts.count > 1 {
+            let rest = String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return rest.isEmpty ? nil : rest
+        }
+        return expanded ? text : nil
     }
 }
 

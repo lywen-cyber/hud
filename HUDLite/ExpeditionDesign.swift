@@ -556,3 +556,71 @@ struct ExpeditionRowSeparator: View {
         Rectangle().fill(ExpeditionStyle.line).frame(height: 1)
     }
 }
+
+// MARK: - Warm list rows (packing-list rows)
+//
+// Reference: the packing-list rows — soft icon tile, bold name with
+// inline gray meta, up to two gray description lines, a hairline
+// between rows, no card box. The list sits on the page background;
+// whitespace and the hairline carry the structure. Icon reuses
+// ExpeditionRowIcon; only the title/description/row shell are new,
+// so the form rows (ExpeditionRowTitle / ExpeditionRowDescription)
+// keep their existing look elsewhere.
+
+/// Bold name + inline gray meta on one line. The meta keeps its size,
+/// so a long name truncates instead of squeezing the meta out.
+struct ExpeditionListRowTitle: View {
+    let title: String
+    let meta: String?
+    init(_ title: String, meta: String? = nil) {
+        self.title = title
+        self.meta = meta
+    }
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title).font(.headline.bold()).foregroundStyle(ExpeditionStyle.ink).lineLimit(1)
+            if let meta, !meta.isEmpty {
+                Text(meta).font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
+                    .lineLimit(1).fixedSize()
+            }
+        }
+    }
+}
+
+/// One gray description line (subheadline, muted). Callers add up to
+/// two. `lineLimit` is 1 for a labelled field line (mission next /
+/// reflection) and 2 for a body-text block (inspiration); nil shows
+/// the whole text (inspiration expanded).
+struct ExpeditionListRowDescription: View {
+    let text: String
+    let lineLimit: Int?
+    init(_ text: String, lineLimit: Int? = 1) {
+        self.text = text
+        self.lineLimit = lineLimit
+    }
+    var body: some View {
+        Text(text).font(.subheadline).foregroundStyle(ExpeditionStyle.muted).lineLimit(lineLimit)
+    }
+}
+
+/// One list row: the caller's content with vertical breathing room
+/// and a 1pt warm hairline below. The caller composes the row
+/// (icon + text + trailing action) so rows with and without trailing
+/// actions share the same shape; no card box, no background fill.
+struct ExpeditionListRow<Content: View>: View {
+    let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) { content }
+                .padding(.vertical, 12)
+            ExpeditionRowSeparator()
+        }
+        // Full-width, and the whole rect is hittable: without this a
+        // NavigationLink using the row as its label is only as wide
+        // as its text, so a tap in the row's empty half misses the
+        // link entirely (caught by WarmListRowsTests.testWarmTaskRow).
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}

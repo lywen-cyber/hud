@@ -654,48 +654,66 @@ struct MissionHistory: View {
                     }
                 }
             }
-            ExpeditionFormCard {
-                ExpeditionFormCardTitle("任务")
-                if store.data.missions.isEmpty {
-                    Text("还没有任务记录，设定第一条主线后会出现在这里。")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                ExpeditionRowGroup {
-                    ForEach(store.data.missions) { mission in
-                        ExpeditionRow {
-                            NavigationLink {
-                                MissionEditor(draft: mission, isNew: false)
-                            } label: {
-                                ExpeditionRowContent {
-                                    ExpeditionRowTitle(mission.title)
-                                    ExpeditionRowDescription(mission.status.rawValue)
-                                    if !mission.reflection.isEmpty {
-                                        ExpeditionRowDescription(mission.reflection)
-                                    }
+            // Warm list rows (no card box): icon + bold name with the
+            // status as inline gray meta + up to two gray description
+            // lines, hairline between rows. The "三种经验" card above
+            // is untouched — only the task list drops its frame.
+            ExpeditionFormCardTitle("任务")
+            if store.data.missions.isEmpty {
+                Text("还没有任务记录，设定第一条主线后会出现在这里。")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(store.data.missions) { mission in
+                    ExpeditionListRow {
+                        ExpeditionRowIcon("flag.fill")
+                        NavigationLink {
+                            MissionEditor(draft: mission, isNew: false)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ExpeditionListRowTitle(mission.title, meta: mission.status.rawValue)
+                                if !mission.next.isEmpty {
+                                    ExpeditionListRowDescription("下一步：\(mission.next)")
+                                }
+                                if let second = secondLine(for: mission) {
+                                    ExpeditionListRowDescription(second)
                                 }
                             }
-                            ExpeditionRowActions {
-                                Button("置为主线") {
-                                    if store.update({ $0.selectedMissionID = mission.id }) { dismiss() }
-                                }
-                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                    }
-                    NavigationLink {
-                        MissionEditor(draft: Mission(), isNew: true)
-                    } label: {
-                        ExpeditionRow {
-                            ExpeditionRowIcon("plus")
-                            ExpeditionRowContent {
-                                ExpeditionRowTitle("新建主线")
-                            }
+                        .buttonStyle(.plain)
+                        Button("置为主线") {
+                            if store.update({ $0.selectedMissionID = mission.id }) { dismiss() }
                         }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(ExpeditionStyle.mint)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                 }
+                NavigationLink {
+                    MissionEditor(draft: Mission(), isNew: true)
+                } label: {
+                    ExpeditionListRow {
+                        ExpeditionRowIcon("plus")
+                        ExpeditionListRowTitle("新建主线")
+                    }
+                }
+                .buttonStyle(.plain)
             }
         }
         .navigationTitle("任务日志")
         .toolbar { Button("关闭") { dismiss() } }
+    }
+
+    /// Second gray description line: reflection first, then the
+    /// blocker, then the acceptance bar. Labels match the editor's
+    /// field names (复盘 / 卡点 / 验收).
+    private func secondLine(for mission: Mission) -> String? {
+        if !mission.reflection.isEmpty { return "复盘：\(mission.reflection)" }
+        if !mission.obstacle.isEmpty { return "卡点：\(mission.obstacle)" }
+        if !mission.acceptance.isEmpty { return "验收：\(mission.acceptance)" }
+        return nil
     }
 }
 
