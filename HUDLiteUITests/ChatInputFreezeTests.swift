@@ -21,6 +21,8 @@ import XCTest
 final class ChatInputFreezeTests: XCTestCase {
 
     private func openChat(_ app: XCUIApplication) -> XCUIElement {
+        // 先把隐私同意给了：不然首次发送会弹同意页，盖住回复。
+        app.launchArguments = ["-privacy-consent-granted"]
         app.launch()
         let dialogue = app.buttons["对话"].exists
             ? app.buttons["对话"] : app.buttons["对话，有未读信号"]

@@ -13,7 +13,7 @@ struct TodayView: View {
     private let timer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
     enum Panel: String, Identifiable {
-        case mission, newMission, history, check, fitness, finance, crew, tip, muse, starter, wallet, book, appearance
+        case mission, newMission, history, check, fitness, finance, crew, tip, muse, starter, wallet, book, appearance, privacy
         var id: String { rawValue }
     }
 
@@ -57,6 +57,7 @@ struct TodayView: View {
                 case .wallet: WalletEditor(gold: store.data.gold, diamonds: store.data.diamonds, will: store.data.willFilled)
                 case .book: CognitionEditor()
                 case .appearance: AppearanceView()
+                case .privacy: PrivacyView()
                 }
             }
         }
@@ -266,7 +267,7 @@ struct TodayView: View {
     private var toolsContent: some View {
         // Group-header counts are the items listed under each header
         // (钱包 2: strip + 保命垫; 指南 3; 角色 2: progress + status;
-        // 历史 1). 书目 and 训练 carry real progress instead.
+        // 历史 1; 隐私 1). 书目 and 训练 carry real progress instead.
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("工具")
@@ -298,6 +299,9 @@ struct TodayView: View {
             GroupHeader(title: "历史", dot: ExpeditionStyle.gold.opacity(0.6), count: nil)
             miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill",
                       color: ExpeditionStyle.mint) { sheet = .history }
+            GroupHeader(title: "隐私", dot: ExpeditionStyle.mint, count: nil)
+            miniPanel("隐私与数据", detail: "权限 · 处理方 · Ou 了解的我", icon: "lock.shield.fill",
+                      color: ExpeditionStyle.mint) { sheet = .privacy }
         }
     }
 

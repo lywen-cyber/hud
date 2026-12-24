@@ -50,6 +50,10 @@ struct ChatView: View {
     @State private var showSettings = false
     @State private var voiceActive = false
     @State private var showMemory = false
+    /// 首次发消息前的同意（隐私三件套）：没同意过就先弹处理方
+    /// 清单，点了同意再发；攒着的那条消息等 sheet 关掉再发。
+    @State private var showPrivacyConsent = false
+    @State private var pendingConsentText: String?
     @State private var confirmClear = false
     @State private var pendingAction: AssistantAction?
     @State private var pendingMessageID: UUID?
@@ -243,6 +247,14 @@ struct ChatView: View {
         .sheet(isPresented: $showMemory) {
             NavigationStack { AssistantMemoryView(memories: memories) }
         }
+        .sheet(isPresented: $showPrivacyConsent, onDismiss: privacyConsentDismissed) {
+            NavigationStack {
+                PrivacyConsentSheet(
+                    onAgree: { PrivacyConsent.grant(); showPrivacyConsent = false },
+                    onDecline: { pendingConsentText = nil; showPrivacyConsent = false }
+                )
+            }
+        }
         .sheet(item: $pendingAction, onDismiss: { pendingMessageID = nil }) { proposed in
             NavigationStack {
                 ExpeditionFormPage {
@@ -273,6 +285,12 @@ struct ChatView: View {
             }
         }
         .onAppear {
+            if CommandLine.arguments.contains(PrivacyConsent.resetLaunchArgument) {
+                PrivacyConsent.reset()
+            }
+            if CommandLine.arguments.contains(PrivacyConsent.grantLaunchArgument) {
+                PrivacyConsent.grant()
+            }
             Task {
                 switch await ChatHistoryStore.load() {
                 case .empty:
@@ -716,6 +734,13 @@ struct ChatView: View {
     private func send(_ content: String) {
         let content = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isSending, !content.isEmpty else { return }
+        // 首次发消息前征得同意（隐私三件套）：没同意过就先弹处理方
+        // 清单，点了同意再发；同意只存本机。
+        if !PrivacyConsent.isGranted {
+            pendingConsentText = content
+            showPrivacyConsent = true
+            return
+        }
         if handleLocalCommand(content) { return }
         guard ChatWorkerConfig.isConfigured else {
             error = ChatWorkerError.missingConfig.localizedDescription
@@ -742,6 +767,17 @@ struct ChatView: View {
             }
             isSending = false
         }
+    }
+
+    /// 同意 sheet 关掉后：如果刚点了同意，就把攒着的那条消息发出去；
+    /// 如果是“以后再说”或划掉的，攒着的消息作废，下次发送重新问。
+    private func privacyConsentDismissed() {
+        guard PrivacyConsent.isGranted, let pending = pendingConsentText else {
+            pendingConsentText = nil
+            return
+        }
+        pendingConsentText = nil
+        send(pending)
     }
 
     /// Explicit phrases are local commands. They work even before the
