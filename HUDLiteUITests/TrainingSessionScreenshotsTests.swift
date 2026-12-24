@@ -102,6 +102,9 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
 
         app.buttons["今日"].tap()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 10), "Could not return to Today")
+        // Single morning-brief source: the brief card is always on Today
+        // (Worker text when cached, else the local four lines).
+        XCTAssertTrue(app.staticTexts["晨间简报"].firstMatch.waitForExistence(timeout: 10), "Morning brief card is missing from Today")
     }
 
     private func attachScreenshot(_ app: XCUIApplication, named name: String) {

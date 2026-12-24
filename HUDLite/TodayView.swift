@@ -137,6 +137,33 @@ struct TodayView: View {
         return Calendar.current.startOfDay(for: deadline) < Calendar.current.startOfDay(for: today)
     }
 
+    /// The morning brief from the single source (Worker text when
+    /// cached for today, else the local four lines). The "本机版" badge
+    /// shows when it is the on-device fallback.
+    private var briefCard: some View {
+        let brief = MorningBrief.lines(store: store, on: today)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Label("晨间简报", systemImage: "sunrise.fill")
+                    .font(.headline).foregroundStyle(ExpeditionStyle.mint)
+                if brief.source == .local {
+                    Text("本机版")
+                        .font(.caption.bold())
+                        .foregroundStyle(ExpeditionStyle.muted)
+                }
+            }
+            ForEach(brief.lines, id: \.self) { sentence in
+                Text(sentence)
+                    .font(.subheadline)
+                    .foregroundStyle(ExpeditionStyle.ink)
+                    .lineLimit(2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .expeditionPanel()
+    }
+
     private var todayContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("现在该看什么")
@@ -174,19 +201,7 @@ struct TodayView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("today-next-action")
 
-            VStack(alignment: .leading, spacing: 6) {
-                Label("晨间简报", systemImage: "sunrise.fill")
-                    .font(.headline).foregroundStyle(ExpeditionStyle.mint)
-                ForEach(NotificationManager.briefingLines(store: store, on: today), id: \.self) { sentence in
-                    Text(sentence)
-                        .font(.subheadline)
-                        .foregroundStyle(ExpeditionStyle.ink)
-                        .lineLimit(2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .expeditionPanel()
+            briefCard
 
             if !priorityItems.isEmpty {
                 Text("待处理 · 按紧急程度")

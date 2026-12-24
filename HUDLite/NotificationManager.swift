@@ -15,9 +15,22 @@ import UserNotifications
 ///   vanished alerts never fire. Other notifications are untouched.
 /// - No server involved; permission is requested once on first launch
 ///   and denial simply leaves the in-app signal tray as the surface.
+///
+/// Proactive nudges — an invitation to tap in, not an alarm. Only two
+/// moments, nothing else:
+/// - Calendar: 30 minutes before a non-all-day event in the next 48h,
+///   one notification per event, start time + title in the body.
+///   Tapping it opens the event detail in the app.
+/// - Fitness: one gentle sentence at 20:00 if today's 4x50 is
+///   unfinished; nothing at all if it is done. Fires at most once.
 enum NotificationManager {
     private static let prefix = "hud-alert-"
     private static let briefingID = "hud-morning-briefing"
+    private static let fitnessPrefix = "hud-fitness-"
+
+    /// Deep link from a tapped notification: the calendar event to show.
+    /// Set by the notification delegate; ContentView presents it.
+    @MainActor static let router = NotificationRouter()
 
     @MainActor
     static func briefingLines(store: HUDStore, on date: Date) -> [String] {
@@ -97,6 +110,93 @@ enum NotificationManager {
         scheduleAllAlerts(store: store)
     }
 
+    // MARK: - Calendar event time label
+
+    /// "今天 15:30" / "明天 09:00" / "后天 09:00", farther out "MM-dd HH:mm".
+    static func eventTimeLabel(_ event: CalendarSignals.UpcomingEvent,
+                               on date: Date,
+                               calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "HH:mm"
+        let time = formatter.string(from: event.start)
+        let startDay = calendar.startOfDay(for: event.start)
+        let today = calendar.startOfDay(for: date)
+        let days = calendar.dateComponents([.day], from: today, to: startDay).day ?? 0
+        switch days {
+        case 0: return "今天 \(time)"
+        case 1: return "明天 \(time)"
+        case 2: return "后天 \(time)"
+        default:
+            formatter.dateFormat = "MM-dd HH:mm"
+            return formatter.string(from: event.start)
+        }
+    }
+
+    /// Notification content for one calendar event: start time + title,
+    /// plus the event itself in userInfo so a tap opens its detail.
+    static func calendarNotificationContent(_ event: CalendarSignals.UpcomingEvent,
+                                            on date: Date,
+                                            calendar: Calendar = .current)
+    -> (title: String, body: String, userInfo: [String: Any]) {
+        let label = eventTimeLabel(event, on: date, calendar: calendar)
+        return (
+            title: "日程将开始",
+            body: "\(label) · \(event.title)",
+            userInfo: [
+                "kind": "calendar",
+                "eventID": event.id,
+                "title": event.title,
+                "start": event.start.timeIntervalSince1970,
+                "end": event.end.timeIntervalSince1970
+            ]
+        )
+    }
+
+    // MARK: - Fitness 20:00 nudge
+
+    /// 20:00 on the calendar day of the current day-window.
+    /// At 15:00 that is today 20:00; at 01:00 (still the previous
+    /// window day) that is yesterday 20:00, already past, so nothing
+    /// is scheduled for a day that is over.
+    static func fitnessFireDate(on date: Date,
+                                endHour: Int? = nil,
+                                calendar: Calendar = .current) -> Date {
+        let windowDay = HUDStore.dayDate(date, endHour: endHour, calendar: calendar)
+        let comps = calendar.dateComponents([.year, .month, .day], from: windowDay)
+        return calendar.date(from: DateComponents(
+            year: comps.year, month: comps.month, day: comps.day,
+            hour: 20, minute: 0)) ?? date
+    }
+
+    /// True when every exercise has all 4 sets recorded.
+    static func isTrainingComplete(counts: [String: Int]) -> Bool {
+        TrainingSession(counts: counts).phase == .finished
+    }
+
+    @MainActor
+    static func isTrainingComplete(store: HUDStore, on date: Date) -> Bool {
+        let counts = store.data.days[HUDStore.dayKey(date)]?.exerciseCounts ?? [:]
+        return isTrainingComplete(counts: counts)
+    }
+
+    /// One gentle sentence. The remaining count is from the last
+    /// schedule; completing sets re-schedules with the new count.
+    static func fitnessBody(remainingSets: Int) -> String {
+        if remainingSets >= TrainingSession.totalSets {
+            return "今天还没动，空了动一动？"
+        }
+        return "今天还差 \(remainingSets) 组，空了动一动。"
+    }
+
+    /// Identifier for today's fitness nudge; one per day, replaced on
+    /// every reschedule so it fires at most once.
+    static func fitnessIdentifier(on date: Date,
+                                  endHour: Int? = nil,
+                                  calendar: Calendar = .current) -> String {
+        fitnessPrefix + HUDStore.dayKey(date, endHour: endHour, calendar: calendar)
+    }
+
     @MainActor
     static func scheduleAllAlerts(store: HUDStore, on date: Date = Date()) {
         var alerts = store.alerts(on: date)
@@ -119,6 +219,13 @@ enum NotificationManager {
         center.removePendingNotificationRequests(withIdentifiers: [briefingID])
         center.add(UNNotificationRequest(identifier: briefingID, content: briefing,
                                          trigger: briefingTrigger))
+        // Fitness nudge inputs, decided now so the pending-request
+        // closure below only schedules or removes.
+        let fitnessDate = fitnessFireDate(on: date)
+        let trainingCounts = store.data.days[HUDStore.dayKey(date)]?.exerciseCounts ?? [:]
+        let training = TrainingSession(counts: trainingCounts)
+        let fitnessDone = training.phase == .finished
+        let fitnessRemaining = TrainingSession.totalSets - training.completedCount
         center.getPendingNotificationRequests { pending in
             let center = UNUserNotificationCenter.current()
             let stale = pending.map(\.identifier).filter { $0.hasPrefix(prefix) }
@@ -128,14 +235,35 @@ enum NotificationManager {
             for event in CalendarSignals.upcomingEvents() where !event.allDay {
                 let remindAt = event.start.addingTimeInterval(-30 * 60)
                 guard remindAt > date else { continue }
+                let note = calendarNotificationContent(event, on: date)
                 let content = UNMutableNotificationContent()
-                content.title = "日程将开始"
-                content.body = event.title
+                content.title = note.title
+                content.body = note.body
+                content.userInfo = note.userInfo
                 content.sound = .default
                 let components = Calendar.current.dateComponents(
                     [.year, .month, .day, .hour, .minute], from: remindAt)
                 center.add(UNNotificationRequest(
                     identifier: prefix + "calendar-" + event.id,
+                    content: content,
+                    trigger: UNCalendarNotificationTrigger(
+                        dateMatching: components, repeats: false)))
+            }
+            // Fitness: one gentle nudge at 20:00 if today's 4x50 is
+            // unfinished. The whole hud-fitness-* set is replaced on
+            // every reschedule, so finishing the training removes the
+            // pending nudge and it fires at most once a day.
+            let staleFitness = pending.map(\.identifier).filter { $0.hasPrefix(fitnessPrefix) }
+            center.removePendingNotificationRequests(withIdentifiers: staleFitness)
+            if fitnessDate > date && !fitnessDone {
+                let content = UNMutableNotificationContent()
+                content.title = "动一动"
+                content.body = fitnessBody(remainingSets: fitnessRemaining)
+                content.sound = .default
+                let components = Calendar.current.dateComponents(
+                    [.year, .month, .day, .hour, .minute], from: fitnessDate)
+                center.add(UNNotificationRequest(
+                    identifier: fitnessIdentifier(on: date),
                     content: content,
                     trigger: UNCalendarNotificationTrigger(
                         dateMatching: components, repeats: false)))
@@ -153,5 +281,50 @@ enum NotificationManager {
                     identifier: prefix + alert.id, content: content, trigger: trigger))
             }
         }
+    }
+}
+
+/// Deep link from a tapped notification: the calendar event to show.
+/// Set by the notification delegate; ContentView presents it as a sheet.
+@MainActor
+final class NotificationRouter: ObservableObject {
+    @Published var pendingEvent: CalendarSignals.UpcomingEvent?
+}
+
+/// Receives notification taps (and foreground presentation) and routes
+/// calendar events into the app. No permission is requested here.
+final class NotificationResponseDelegate: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationResponseDelegate()
+    private override init() { super.init() }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let info = response.notification.request.content.userInfo
+        if let kind = info["kind"] as? String, kind == "calendar",
+           let id = info["eventID"] as? String,
+           let title = info["title"] as? String,
+           let start = info["start"] as? TimeInterval,
+           let end = info["end"] as? TimeInterval {
+            let event = CalendarSignals.UpcomingEvent(
+                id: id, title: title,
+                start: Date(timeIntervalSince1970: start),
+                end: Date(timeIntervalSince1970: end),
+                allDay: false)
+            Task { @MainActor in NotificationManager.router.pendingEvent = event }
+        }
+        completionHandler()
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        // Show as a banner even while the app is open, so a 20:00
+        // nudge or a 30-minute heads-up is seen, not swallowed.
+        completionHandler([.banner, .sound])
     }
 }

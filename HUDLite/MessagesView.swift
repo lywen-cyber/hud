@@ -37,14 +37,15 @@ struct MessagesView: View {
     private var inboxSheet: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let alerts = store.alerts(on: context.date)
+            // Same single brief as Today: Worker text when cached for
+            // today, else the local four lines ("本机版").
+            let brief = MorningBrief.lines(store: store, on: context.date)
             ExpeditionFormPage {
-                if !MorningBrief.cached.isEmpty {
-                    ExpeditionFormCard {
-                        ExpeditionFormCardTitle("晨间简报")
-                        Text(MorningBrief.cached)
-                            .font(.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle(brief.source == .local ? "晨间简报 · 本机版" : "晨间简报")
+                    Text(brief.lines.joined(separator: "\n"))
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 ExpeditionFormCard {
                     ExpeditionFormCardTitle("今日派遣")

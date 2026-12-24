@@ -1,17 +1,39 @@
 import Foundation
 import UserNotifications
 
-/// Morning brief: generated once per day-window from the context
-/// pack, cached on-device, shown at the top of the messages tray,
-/// and delivered as a local notification at the next window start.
-/// Generation happens on launch/foreground when today's brief is
-/// missing; failures leave yesterday's brief in place.
+/// Morning brief: the single source of truth for today's brief.
+/// - Primary: the Worker-generated brief, cached on-device once per
+///   day-window (generated on launch/foreground when missing).
+/// - Fallback: the locally computed four lines, computed live from the
+///   store. Shown with a "本机版" label so the user knows it is the
+///   on-device version.
+/// Today and the messages inbox both read `lines(store:on:)` — one
+/// brief everywhere, never two different ones. Failures leave the
+/// local fallback in place; yesterday's Worker brief is never shown
+/// as today's.
 enum MorningBrief {
     private static let briefKey = "brief.text"
     private static let dayKeyKey = "brief.dayKey"
 
+    enum Source { case worker, local }
+
     static var cached: String {
         UserDefaults.standard.string(forKey: briefKey) ?? ""
+    }
+
+    /// Today's brief from the single source. Worker text wins when it
+    /// was cached for today; otherwise the local four lines, computed
+    /// live so they never go stale.
+    @MainActor
+    static func lines(store: HUDStore, on date: Date = Date()) -> (lines: [String], source: Source) {
+        let today = HUDStore.dayKey(date)
+        if UserDefaults.standard.string(forKey: dayKeyKey) == today, !cached.isEmpty {
+            let workerLines = cached.components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            if !workerLines.isEmpty { return (workerLines, .worker) }
+        }
+        return (NotificationManager.briefingLines(store: store, on: date), .local)
     }
 
     @MainActor

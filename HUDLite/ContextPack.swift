@@ -15,7 +15,10 @@ import Combine
 ///    layer lands
 /// 4. ideas — latest saved ideas, so the assistant can resurface them
 ///
-/// Everything here is derived from local state; nothing is fetched.
+/// Memories (the `memories` layer, plus the facts folded into `recent`)
+/// are picked by relevance to the current conversation (`topic`), not
+/// by recency alone — see MemoryRelevance. Without a topic they fall
+/// back to the newest entries.
 struct AssistantContext: Encodable, Sendable {
     var profile: String
     var now: String
@@ -35,9 +38,9 @@ struct AssistantContext: Encodable, Sendable {
     static let budget = 6000
 
     @MainActor
-    static func build(store: HUDStore, on date: Date = Date()) -> AssistantContext {
+    static func build(store: HUDStore, on date: Date = Date(), topic: String? = nil) -> AssistantContext {
         let data = store.data
-        let memory = MemoryStore.confirmedContext()
+        let memory = MemoryStore.confirmedContext(topic: topic)
         let profile = ((UserDefaults.standard.string(forKey: profileKey) ?? defaultProfile)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             + (memory.rules.isEmpty ? "" : "\n已确认规矩：" + memory.rules.joined(separator: "；")))
@@ -117,7 +120,7 @@ struct AssistantContext: Encodable, Sendable {
             // The deployed Worker accepts at most five recent lines.
             recent: Array(memory.facts.prefix(3)) + Array(recent.prefix(2)),
             ideas: Array(ideas),
-            memories: CloudMemoryStore.confirmedContents()
+            memories: CloudMemoryStore.confirmedContents(topic: topic)
         )
         context.trimToBudget()
         return context
@@ -125,6 +128,8 @@ struct AssistantContext: Encodable, Sendable {
 
     /// Drop lowest-value layers first (ideas, then recent, then signals)
     /// until the pack fits the budget. Profile/now/mission always stay.
+    /// Memories are most-relevant-first, so trimming drops the least
+    /// relevant from the end.
     mutating func trimToBudget() {
         func size() -> Int {
             profile.count + now.count
@@ -134,13 +139,81 @@ struct AssistantContext: Encodable, Sendable {
                     + $0.assumption.count + $0.obstacle.count } ?? 0)
         }
         while size() > Self.budget, !ideas.isEmpty { ideas.removeFirst() }
-        while size() > Self.budget, memories.count > 5 { memories.removeFirst() }
+        while size() > Self.budget, memories.count > 5 { memories.removeLast() }
         while size() > Self.budget, !recent.isEmpty { recent.removeLast() }
         while size() > Self.budget, signals.count > 3 { signals.removeLast() }
         if size() > Self.budget {
             profile = String(profile.prefix(1000))
             now = String(now.prefix(2000))
         }
+    }
+}
+
+
+/// Relevance ranking for confirmed memories: pick the memories that
+/// match the current conversation instead of only the newest ones.
+///
+/// Chinese has no spaces, so tokens are Latin words (2+ chars) plus
+/// CJK runs and their bigrams — "不喜欢在早上开会" yields the whole
+/// run and windows like "不喜"、"喜欢"、"早上"、"开会". A memory scores
+/// by the total length of the topic tokens it contains, so longer,
+/// more specific matches beat single-character overlap. Ties break by
+/// recency, so a conversation with no matches still gets the freshest
+/// memories. With no topic it falls back to recency outright.
+enum MemoryRelevance {
+    static func tokens(from text: String) -> [String] {
+        let lower = text.lowercased()
+        var found = Set<String>()
+        for word in lower.components(separatedBy: CharacterSet.alphanumerics.inverted)
+        where word.count >= 2 {
+            found.insert(word)
+        }
+        var run: [Character] = []
+        func flush() {
+            defer { run = [] }
+            guard run.count >= 2 else { return }
+            if run.count <= 8 { found.insert(String(run)) }
+            for i in 0..<(run.count - 1) {
+                found.insert(String(run[i...i + 1]))
+            }
+        }
+        for ch in lower {
+            if ch.isCJK { run.append(ch) } else { flush() }
+        }
+        flush()
+        return Array(found)
+    }
+
+    static func score(content: String, tokens: [String]) -> Int {
+        let lower = content.lowercased()
+        return tokens.reduce(0) { $0 + (lower.contains($1) ? $1.count : 0) }
+    }
+
+    /// Rank contents by relevance to `topic`, most relevant first.
+    /// Input is chronological (oldest first). `limit` caps the result.
+    static func rank(contents: [String], topic: String?, limit: Int) -> [String] {
+        guard !contents.isEmpty, limit > 0 else { return [] }
+        let tokens = topic.map { self.tokens(from: $0) } ?? []
+        guard !tokens.isEmpty else {
+            return Array(contents.suffix(limit).reversed())
+        }
+        let scored = contents.enumerated().map { (index, content) in
+            (content: content, score: score(content: content, tokens: tokens), index: index)
+        }.sorted {
+            if $0.score != $1.score { return $0.score > $1.score }
+            return $0.index > $1.index
+        }
+        return Array(scored.prefix(limit).map(\.content))
+    }
+}
+
+extension Character {
+    var isCJK: Bool {
+        guard unicodeScalars.count == 1, let scalar = unicodeScalars.first else { return false }
+        let v = scalar.value
+        return (0x4E00...0x9FFF).contains(v)   // CJK Unified Ideographs
+            || (0x3400...0x4DBF).contains(v)   // Extension A
+            || (0xF900...0xFAFF).contains(v)   // Compatibility Ideographs
     }
 }
 
@@ -249,13 +322,28 @@ final class MemoryStore: ObservableObject {
         }
     }
 
-    static func confirmedContext() -> (rules: [String], facts: [String]) {
+    /// Confirmed entries only. Rules stay in file order (they are
+    /// standing instructions, always in the profile). Facts/lessons
+    /// are ranked by relevance to `topic` so the model gets the memories
+    /// the conversation is actually about, not just the newest eight.
+    static func confirmedContext(topic: String? = nil) -> (rules: [String], facts: [String]) {
         let file = URL.applicationSupportDirectory.appending(path: "HUDLite/memory.json")
         guard let data = try? Data(contentsOf: file),
               let memory = try? JSONDecoder().decode(MemoryFile.self, from: data) else { return ([], []) }
         let confirmed = memory.entries.filter(\.confirmed)
-        return (confirmed.filter { $0.kind == .rule }.prefix(8).map(\.content),
-                confirmed.filter { $0.kind != .rule }.prefix(8).map { "\($0.kind.rawValue)：\($0.content)" })
+        let rules = confirmed.filter { $0.kind == .rule }.prefix(8).map(\.content)
+        let factEntries = confirmed.filter { $0.kind != .rule }.sorted { $0.date < $1.date }
+        let ranked = MemoryRelevance.rank(contents: factEntries.map(\.content), topic: topic, limit: 8)
+        // Contents are unique per kind (propose dedupes), so each ranked
+        // content maps back to its entry to re-attach the kind label.
+        let byContent = Dictionary(grouping: factEntries, by: \.content)
+        let facts = ranked.map { content -> String in
+            if let entry = byContent[content]?.first {
+                return "\(entry.kind.rawValue)：\(content)"
+            }
+            return content
+        }
+        return (rules, facts)
     }
 }
 
@@ -310,8 +398,21 @@ enum CloudMemoryStore {
         return entries
     }
 
-    static func confirmedContents(limit: Int = 20) -> [String] {
-        cached().filter(\.confirmed).suffix(limit).map(\.content)
+    /// Confirmed cloud memories, most relevant to `topic` first (or
+    /// newest first with no topic). Entries are ordered chronologically
+    /// by createdAt before ranking, so recency tie-breaks are stable
+    /// whatever order the Worker returned them in.
+    static func confirmedContents(limit: Int = 20, topic: String? = nil) -> [String] {
+        let chronological = cached().filter(\.confirmed)
+            .enumerated()
+            .sorted { a, b in
+                if a.element.createdAt != b.element.createdAt {
+                    return a.element.createdAt < b.element.createdAt
+                }
+                return a.offset < b.offset
+            }
+            .map(\.element)
+        return MemoryRelevance.rank(contents: chronological.map(\.content), topic: topic, limit: limit)
     }
 
     @MainActor

@@ -303,7 +303,8 @@ struct ChatView: View {
                                         voiceCallSeconds: seconds))
         }
         voiceActive = true
-        voice.start(history: messages, context: AssistantContext.build(store: store))
+        let topic = messages.suffix(5).map(\.content).joined(separator: "\n")
+        voice.start(history: messages, context: AssistantContext.build(store: store, topic: topic))
     }
 
     private func voiceCallBubble(_ message: ChatMessage, seconds: Int) -> some View {
@@ -535,7 +536,11 @@ struct ChatView: View {
         error = nil
         isSending = true
         let history = messages
-        let context = AssistantContext.build(store: store)
+        // Topic for memory relevance: the new message plus the last few
+        // turns, so the context pack carries the memories this
+        // conversation is actually about.
+        let topic = history.suffix(5).map(\.content).joined(separator: "\n")
+        let context = AssistantContext.build(store: store, topic: topic)
         Task {
             do {
                 let result = try await OpenRouterClient.chat(messages: history, context: context)
