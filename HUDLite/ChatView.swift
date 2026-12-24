@@ -395,14 +395,18 @@ struct ChatView: View {
                 VoiceControlBar(controller: voice, onHangUp: { voiceActive = false }, onRetry: { startVoiceCall() })
             } else {
             HStack(spacing: 10) {
-                TextField("按住说话，点按打字", text: $text)
+                // No long-press gesture on the TextField: it breaks
+                // focus — the field shows a cursor but the keyboard
+                // never appears and the UI stalls. Hold to talk lives
+                // on the phone button instead (see below).
+                TextField("点按打字", text: $text)
                     .submitLabel(.send)
                     .onSubmit { send(text) }
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .background(ExpeditionStyle.panel,
                                 in: RoundedRectangle(cornerRadius: 12))
-                    .onLongPressGesture(minimumDuration: 0.4) { startVoiceCall() }
+                    .accessibilityIdentifier("chat-input")
                 Button {
                     startVoiceCall()
                 } label: {
@@ -414,6 +418,7 @@ struct ChatView: View {
                 }
                 .accessibilityIdentifier("voice-open-button")
                 .accessibilityLabel("实时语音")
+                .onLongPressGesture(minimumDuration: 0.4) { startVoiceCall() }
                 Button("发送") { send(text) }
                     .font(.subheadline.bold())
                     .foregroundStyle(ExpeditionStyle.onMint)

@@ -76,7 +76,7 @@ final class TodaySignalsUITests: XCTestCase {
         XCTAssertTrue(dialogue.waitForExistence(timeout: 20))
         dialogue.tap()
         // Wait for the chat to settle before querying the tray button.
-        XCTAssertTrue(app.textFields["按住说话，点按打字"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["chat-input"].waitForExistence(timeout: 10))
         let tray = app.buttons["信号"].exists
             ? app.buttons["信号"] : app.buttons["信号，有未读"]
         XCTAssertTrue(tray.waitForExistence(timeout: 10),

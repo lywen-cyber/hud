@@ -20,7 +20,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         app.buttons["对话"].tap()
-        let input = app.textFields["按住说话，点按打字"]
+        let input = app.textFields["chat-input"]
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         input.tap()
         input.typeText("记灵感：用一句话建主线\n")
@@ -96,7 +96,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today tab did not appear")
 
         app.buttons["对话"].tap()
-        XCTAssertTrue(app.textFields["按住说话，点按打字"].waitForExistence(timeout: 10), "Chat tab did not appear")
+        XCTAssertTrue(app.textFields["chat-input"].waitForExistence(timeout: 10), "Chat tab did not appear")
 
         app.buttons["灵感"].tap()
         XCTAssertTrue(app.textFields["记一个灵感"].waitForExistence(timeout: 10), "Inspiration tab did not appear")
@@ -126,7 +126,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         app.buttons["对话"].tap()
-        let input = app.textFields["按住说话，点按打字"]
+        let input = app.textFields["chat-input"]
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         input.tap()
         input.typeText("记灵感：**QQ** 重点\n")
@@ -151,11 +151,13 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         app.buttons["对话"].tap()
-        XCTAssertTrue(app.textFields["按住说话，点按打字"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["chat-input"].waitForExistence(timeout: 10))
         app.buttons["voice-open-button"].tap()
         XCTAssertTrue(app.staticTexts["voice-call-card"].waitForExistence(timeout: 10), "Voice call card did not appear")
         XCTAssertTrue(app.buttons["voice-hangup"].waitForExistence(timeout: 10), "Hangup button did not appear")
-        let status = app.descendants(matching: .any)["voice-status"]
+        // Status lives in the control bar now (the card header no
+        // longer repeats it); poll that one for "listening".
+        let status = app.descendants(matching: .any)["voice-control-status"]
         XCTAssertTrue(status.waitForExistence(timeout: 10), "Voice status is missing")
         // Poll the status label directly: expectation plus XCTWaiter
         // trips the unwaited-expectation check, and
@@ -180,7 +182,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         app.launchArguments = ["-hud.worker.address", "https://127.0.0.1:9"]
         app.launch()
         app.buttons["对话"].tap()
-        XCTAssertTrue(app.textFields["按住说话，点按打字"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["chat-input"].waitForExistence(timeout: 10))
         app.buttons["voice-open-button"].tap()
         let error = app.descendants(matching: .any)["voice-error"]
         XCTAssertTrue(error.waitForExistence(timeout: 30), "No visible error after the voice call failed")

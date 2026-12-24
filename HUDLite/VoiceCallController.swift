@@ -63,6 +63,10 @@ final class VoiceCallController: ObservableObject {
     private var callGeneration = 0
     /// Seconds a call may sit at "connecting" before it fails visibly.
     private let connectionTimeoutSeconds: UInt64 = 15
+    /// TTS playback speed. The user reads the text faster than the
+    /// voice speaks, so 1.5x closes the gap. AVAudioUnitTimePitch
+    /// preserves pitch, so the voice stays natural (no chipmunk).
+    private static let ttsPlaybackRate: Float = 1.5
 
     func selectChannel(_ id: VoiceChannelId) {
         channel = id
@@ -286,7 +290,10 @@ final class VoiceCallController: ObservableObject {
         let userTurn = ChatMessage(role: .user, content: transcript)
         history.append(userTurn)
         turns.append(userTurn)
-        liveTranscript = transcript
+        // Confirmed: the turn is now in the transcript, so the gray
+        // live line must go — otherwise it repeats the same sentence
+        // below the confirmed turn once the AI has replied.
+        liveTranscript = ""
         do {
             // Voice keeps to spoken replies for now; proposed actions
             // surface in text chat where they can be confirmed.
@@ -498,12 +505,19 @@ final class VoiceCallController: ObservableObject {
         if playerEngine == nil {
             let eng = AVAudioEngine()
             let node = AVAudioPlayerNode()
+            // Time-pitch unit between player and mixer: speeds playback
+            // to ttsPlaybackRate while keeping the pitch natural.
+            let timePitch = AVAudioUnitTimePitch()
+            timePitch.rate = Self.ttsPlaybackRate
+            timePitch.pitch = 1.0
             eng.attach(node)
+            eng.attach(timePitch)
             let format = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                        sampleRate: sampleRate,
                                        channels: 1,
                                        interleaved: false)!
-            eng.connect(node, to: eng.mainMixerNode, format: format)
+            eng.connect(node, to: timePitch, format: format)
+            eng.connect(timePitch, to: eng.mainMixerNode, format: format)
             try eng.start()
             playerEngine = eng
             player = node

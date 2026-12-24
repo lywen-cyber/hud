@@ -23,10 +23,6 @@ struct VoiceCallCard: View {
                             .foregroundStyle(ExpeditionStyle.muted)
                     }
                 }
-                Text(controller.phase.label)
-                    .font(.caption)
-                    .foregroundStyle(ExpeditionStyle.muted)
-                    .accessibilityIdentifier("voice-status")
             }
             .accessibilityElement(children: .contain)
             if controller.turns.isEmpty && controller.liveTranscript.isEmpty {
@@ -38,7 +34,7 @@ struct VoiceCallCard: View {
                 transcriptLine(role: turn.role, text: turn.content)
             }
             if !controller.liveTranscript.isEmpty,
-               controller.turns.last?.content != controller.liveTranscript {
+               !controller.turns.contains(where: { turn in turn.content == controller.liveTranscript }) {
                 transcriptLine(role: .user, text: controller.liveTranscript)
                     .opacity(0.6)
             }
