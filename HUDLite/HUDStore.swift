@@ -618,28 +618,59 @@ final class HUDStore: ObservableObject {
 
     /// The calendar day a timestamp belongs to under the Today day
     /// window (default 12:00 -> next day 04:00, configurable in
-    /// Appearance; `DayWindow.endKey`). The window day starts at
-    /// startHour and runs past midnight to endHour, so 00:00-03:59
-    /// still belongs to the previous day's window. Shifting back by
-    /// the end hour and taking the calendar day gives exactly that.
-    /// `endHour` is injectable for tests; nil reads the configured
-    /// window end (default 4).
-    static func dayDate(_ date: Date, endHour: Int? = nil,
+    /// Appearance; `DayWindow.startKey` / `DayWindow.endKey`).
+    ///
+    /// Window semantics, by start/end:
+    /// - Same-day window (end > start, e.g. 09:00-17:00): the window
+    ///   [start, end) is that calendar day. At or after end the next
+    ///   day's window is the one ahead; before start this day's window
+    ///   is still ahead. Both map to the calendar day, so a 10:00
+    ///   check-in lands on the same day, not the previous one.
+    /// - Overnight window (end <= start, e.g. 12:00 -> 04:00; end ==
+    ///   start is a full 24h window): the window [start, next end) is
+    ///   that day, so 00:00-03:59 still belongs to the previous day's
+    ///   window, and the gap between end and start belongs to the
+    ///   window day ahead.
+    ///
+    /// For the default overnight window this is exactly the old
+    /// "subtract the end hour" rule, so every existing keyed record
+    /// keeps its key: changing the window never rewrites `data.days`.
+    /// Returns the window day at its start hour, so
+    /// `dayKey(dayDate(t)) == dayKey(t)` and day arithmetic from the
+    /// result stays on window days (the "最近七天" walk,
+    /// `fitnessFireDate`).
+    /// Hours are injectable for tests; nil reads the configured window.
+    static func dayDate(_ date: Date, startHour: Int? = nil, endHour: Int? = nil,
                         calendar: Calendar = .current) -> Date {
+        let start = startHour
+            ?? (UserDefaults.standard.object(forKey: DayWindow.startKey) as? Int
+                ?? DayWindow.defaultStart)
         let end = endHour
             ?? (UserDefaults.standard.object(forKey: DayWindow.endKey) as? Int
                 ?? DayWindow.defaultEnd)
-        return calendar.date(byAdding: .hour, value: -end, to: date) ?? date
+        let minutes = calendar.component(.hour, from: date) * 60
+            + calendar.component(.minute, from: date)
+        let day = calendar.startOfDay(for: date)
+        let shift: Int
+        if end > start {
+            shift = minutes >= end * 60 ? 1 : 0
+        } else {
+            shift = minutes < end * 60 ? -1 : 0
+        }
+        let windowDay = calendar.date(byAdding: .day, value: shift, to: day) ?? day
+        return calendar.date(bySettingHour: start, minute: 0, second: 0, of: windowDay)
+            ?? windowDay
     }
 
     /// The single "day key" for check-ins and training records: every
     /// read and write of `data.days` goes through here, so a record
     /// made at 01:00 lands on the previous day, matching the Today
     /// window instead of the calendar day.
-    static func dayKey(_ date: Date, endHour: Int? = nil,
+    static func dayKey(_ date: Date, startHour: Int? = nil, endHour: Int? = nil,
                        calendar: Calendar = .current) -> String {
         let c = calendar.dateComponents([.year, .month, .day],
-                                        from: dayDate(date, endHour: endHour,
+                                        from: dayDate(date, startHour: startHour,
+                                                      endHour: endHour,
                                                       calendar: calendar))
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }

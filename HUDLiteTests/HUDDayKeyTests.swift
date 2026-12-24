@@ -19,8 +19,10 @@ final class DayKeyTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        // Default-path tests must see the default 04:00 end, not a
-        // value left in the test host's defaults by another run.
+        // Default-path tests must see the default 12:00 -> 04:00
+        // window, not values left in the test host's defaults by
+        // another run.
+        UserDefaults.standard.removeObject(forKey: DayWindow.startKey)
         UserDefaults.standard.removeObject(forKey: DayWindow.endKey)
     }
 
@@ -155,3 +157,135 @@ final class TrainingSessionTests: XCTestCase {
         XCTAssertEqual(session.completedCount, 16)
     }
 }
+
+// MARK: - Window shapes (P1-13): same-day, overnight, 24h
+
+@MainActor
+final class DayWindowShapeTests: XCTestCase {
+
+    private var calendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        return cal
+    }()
+
+    override func setUp() {
+        super.setUp()
+        UserDefaults.standard.removeObject(forKey: DayWindow.startKey)
+        UserDefaults.standard.removeObject(forKey: DayWindow.endKey)
+    }
+
+    private func date(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: day,
+                                           hour: hour, minute: minute))!
+    }
+
+    /// The pre-fix rule: subtract the end hour, take the calendar day.
+    private func oldDayKey(_ date: Date, endHour: Int) -> String {
+        let shifted = calendar.date(byAdding: .hour, value: -endHour, to: date)!
+        let c = calendar.dateComponents([.year, .month, .day], from: shifted)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    func testSameDayWindowTenAMStaysOnSameDay() {
+        // P1-13: a 09:00-17:00 window must not shift a 10:00 check-in
+        // to the previous day. Before start the day's window is still
+        // ahead; at/after end the next day's window is ahead.
+        let window = (startHour: 9, endHour: 17)
+        XCTAssertEqual(HUDStore.dayKey(date(21, 0, 30), startHour: window.startHour,
+                                       endHour: window.endHour, calendar: calendar),
+                       "2026-12-21")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 8, 59), startHour: window.startHour,
+                                       endHour: window.endHour, calendar: calendar),
+                       "2026-12-21")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 9), startHour: window.startHour,
+                                       endHour: window.endHour, calendar: calendar),
+                       "2026-12-21")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 10), startHour: window.startHour,
+                                       endHour: window.endHour, calendar: calendar),
+                       "2026-12-21")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 16, 59), startHour: window.startHour,
+                                       endHour: window.endHour, calendar: calendar),
+                       "2026-12-21")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 17), startHour: window.startHour,
+                                       endHour: window.endHour, calendar: calendar),
+                       "2026-12-22")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 23, 30), startHour: window.startHour,
+                                       endHour: window.endHour, calendar: calendar),
+                       "2026-12-22")
+    }
+
+    func testOvernightWindowWithLaterStart() {
+        // 20:00 -> 06:00: before 06:00 is the previous day's window;
+        // the 06:00-20:00 gap belongs to the day ahead; 20:00 onward
+        // is that day.
+        XCTAssertEqual(HUDStore.dayKey(date(21, 5, 59), startHour: 20, endHour: 6,
+                                       calendar: calendar), "2026-12-20")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 6), startHour: 20, endHour: 6,
+                                       calendar: calendar), "2026-12-21")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 12), startHour: 20, endHour: 6,
+                                       calendar: calendar), "2026-12-21")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 19, 59), startHour: 20, endHour: 6,
+                                       calendar: calendar), "2026-12-21")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 20), startHour: 20, endHour: 6,
+                                       calendar: calendar), "2026-12-21")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 23), startHour: 20, endHour: 6,
+                                       calendar: calendar), "2026-12-21")
+    }
+
+    func testFullDayWindow() {
+        // end == start is a 24h window starting at startHour.
+        XCTAssertEqual(HUDStore.dayKey(date(21, 8, 59), startHour: 9, endHour: 9,
+                                       calendar: calendar), "2026-12-20")
+        XCTAssertEqual(HUDStore.dayKey(date(21, 9), startHour: 9, endHour: 9,
+                                       calendar: calendar), "2026-12-21")
+    }
+
+    func testDefaultWindowMatchesOldRuleEveryFifteenMinutes() {
+        // Preservation: for the default 12:00 -> 04:00 window the new
+        // start/end rule must produce exactly the old keys, so no
+        // stored record moves when the fix lands.
+        var current = date(20, 0)
+        let end = date(23, 0)
+        while current < end {
+            XCTAssertEqual(HUDStore.dayKey(current, calendar: calendar),
+                           oldDayKey(current, endHour: 4),
+                           "key moved at \(current)")
+            current = calendar.date(byAdding: .minute, value: 15, to: current)!
+        }
+    }
+
+    func testChangedOvernightEndMatchesOldRule() {
+        // Same preservation check for a moved overnight end (06:00).
+        var current = date(20, 0)
+        let end = date(23, 0)
+        while current < end {
+            XCTAssertEqual(HUDStore.dayKey(current, endHour: 6, calendar: calendar),
+                           oldDayKey(current, endHour: 6),
+                           "key moved at \(current)")
+            current = calendar.date(byAdding: .minute, value: 15, to: current)!
+        }
+    }
+
+    func testDayDateIsIdempotent() {
+        // dayKey(dayDate(t)) == dayKey(t) for both window shapes, so
+        // the "最近七天" walk and fitnessFireDate never drift a day.
+        let windows = [(startHour: 12, endHour: 4), (startHour: 9, endHour: 17)]
+        for window in windows {
+            var current = date(20, 0)
+            let end = date(22, 0)
+            while current < end {
+                let key = HUDStore.dayKey(current, startHour: window.startHour,
+                                          endHour: window.endHour, calendar: calendar)
+                let roundTrip = HUDStore.dayKey(
+                    HUDStore.dayDate(current, startHour: window.startHour,
+                                     endHour: window.endHour, calendar: calendar),
+                    startHour: window.startHour, endHour: window.endHour,
+                    calendar: calendar)
+                XCTAssertEqual(roundTrip, key, "dayDate not idempotent at \(current)")
+                current = calendar.date(byAdding: .minute, value: 30, to: current)!
+            }
+        }
+    }
+}
+

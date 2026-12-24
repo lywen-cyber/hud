@@ -204,7 +204,7 @@ struct AppearanceView: View {
                 ExpeditionField("结束") {
                     Stepper(String(format: "%02d:00", dayEnd), value: $dayEnd, in: 0...23)
                 }
-                ExpeditionFormCardDescription("今日页的进度条按这个窗口计算；结束早于开始时按次日算（默认 12:00 到次日 04:00）。窗口开始前显示「窗口未开始」。")
+                ExpeditionFormCardDescription("今日页的进度条按这个窗口计算；结束早于开始时按次日算（默认 12:00 到次日 04:00），结束晚于开始时按当日算（例如 09:00 到 17:00）。窗口开始前显示「窗口未开始」。改窗口不移动已有记录。")
             }
             ExpeditionFormCardTitle("预览")
             HStack(spacing: 12) {
