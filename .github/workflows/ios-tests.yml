@@ -3,6 +3,11 @@ name: iOS Tests
 # Run unit tests on cloud Mac runners so agent work on the mini is not
 # blocked by simulator contention. Public repo: macOS runners are free.
 # Tests only - no packaging, no signing, no TestFlight.
+#
+# Runner note: iPhone 18 simulators need Xcode 27 (iOS 27 SDK). The
+# macos-26 image defaults to Xcode 26.6, which only has iPhone 17
+# simulators, so "iPhone 18 Pro" is not found there. Use the xcode-27
+# image instead (default Xcode 27.1; 27.3 also installed).
 
 on:
   push:
@@ -12,7 +17,7 @@ on:
 jobs:
   unit-tests:
     name: Unit tests (${{ matrix.device }})
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -22,16 +27,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Show Xcode and simulators
+      - name: Select Xcode
+        # Prefer the Xcode the mini builds with (27.3); fall back to default.
         run: |
+          ls /Applications | grep -i xcode || true
+          if [ -d /Applications/Xcode_27.3.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.3.app
+          fi
           xcodebuild -version
+
+      - name: Show simulators
+        run: |
           echo "--- device types ---"
           xcrun simctl list devicetypes | grep -i "iPhone 18" || true
           echo "--- devices ---"
           xcrun simctl list devices | grep -i "iPhone 18" || true
 
       - name: Ensure simulator exists
-        # GitHub runner images do not always include every simulator.
+        # Runner images do not always include every simulator.
         # Create the named device from its device type if it is missing.
         run: |
           DEVICE="${{ matrix.device }}"
