@@ -30,6 +30,15 @@ struct ChatView: View {
 
     @State private var messages: [ChatMessage] = []
     @State private var text = ""
+    /// Explicit focus for the input field. The field used to rely on
+    /// implicit UIKit first-responder state; after an AI reply landed
+    /// (messages.append + scrollToBottom re-rendering the list) the
+    /// field could show a cursor but the keyboard never appeared, and
+    /// taps elsewhere stopped responding too (real device, build 22
+    /// and 24). Driving focus through @FocusState keeps SwiftUI in
+    /// charge of the UITextField's first-responder state across those
+    /// re-renders instead of leaving it to implicit state.
+    @FocusState private var inputFocused: Bool
     @State private var isSending = false
     @State private var error: String?
     /// A failed chat-history write (P2-5): the chat still works, but
@@ -396,6 +405,7 @@ struct ChatView: View {
                 // never appears and the UI stalls. Hold to talk lives
                 // on the phone button instead (see below).
                 TextField("点按打字", text: $text)
+                    .focused($inputFocused)
                     .submitLabel(.send)
                     .onSubmit { send(text) }
                     .padding(.horizontal, 12)
