@@ -207,3 +207,61 @@ final class AmountPairTests: XCTestCase {
         XCTAssertEqual(fields["下一步"], "先核对\n再提交")
     }
 }
+
+final class AssistantReviewTests: XCTestCase {
+    @MainActor
+    func testBriefingUsesCurrentMissionAndRecordedStatus() {
+        let file = FileManager.default.temporaryDirectory
+            .appending(path: "hud-brief-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = HUDStore(file: file)
+        let day = Date()
+        let mission = Mission(title: "审核版本", next: "核对隐私说明",
+                              deadline: Calendar.current.date(byAdding: .day, value: 1, to: day))
+        XCTAssertTrue(store.save(mission, select: true))
+        XCTAssertTrue(store.update { $0.days[HUDStore.dayKey(day)] = DailyCheck(note: "今天状态一般") })
+        let lines = NotificationManager.briefingLines(store: store, on: day)
+        XCTAssertEqual(lines.count, 4)
+        XCTAssertTrue(lines[0].contains("核对隐私说明"))
+        XCTAssertTrue(lines[3].contains("今天状态一般"))
+        store.flushPendingWrites()
+    }
+
+    func testOldCheckInDecodesWithoutNote() throws {
+        let old = #"{"days":{"2026-12-20":{"health":4,"training":"深蹲"}}}"#
+        let data = try JSONDecoder().decode(HUDData.self, from: Data(old.utf8))
+        XCTAssertEqual(data.days["2026-12-20"]?.training, "深蹲")
+        XCTAssertEqual(data.days["2026-12-20"]?.note, "")
+    }
+
+    @MainActor
+    func testMemoryRequiresConfirmationAndProtectsCorruptFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "hud-memory-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appending(path: "memory.json")
+        let memory = MemoryStore(file: file)
+        memory.propose("别替我发邮件", kind: .rule)
+        XCTAssertEqual(memory.value.entries.count, 1)
+        XCTAssertFalse(memory.value.entries[0].confirmed)
+        let persisted = try JSONDecoder().decode(MemoryFile.self, from: Data(contentsOf: file))
+        XCTAssertFalse(persisted.entries[0].confirmed)
+        let reopened = MemoryStore(file: file)
+        XCTAssertEqual(reopened.value.entries[0].content, "别替我发邮件")
+        XCTAssertTrue(reopened.update { $0.entries[0].confirmed = true })
+        XCTAssertTrue(try JSONDecoder().decode(MemoryFile.self, from: Data(contentsOf: file)).entries[0].confirmed)
+
+        try Data(#"{"entries":"broken"}"#.utf8).write(to: file)
+        let corrupt = MemoryStore(file: file)
+        XCTAssertFalse(corrupt.update { $0.paused = true })
+        XCTAssertEqual(try Data(contentsOf: file), Data(#"{"entries":"broken"}"#.utf8))
+    }
+
+    func testInvalidModelActionCannotWrite() throws {
+        let raw = #"{"kind":"setNext","text":""}"#
+        let action = try JSONDecoder().decode(AssistantAction.self, from: Data(raw.utf8))
+        XCTAssertFalse(action.isValid)
+        let unknown = #"{"kind":"deleteEverything","text":"x"}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(AssistantAction.self, from: Data(unknown.utf8)))
+    }
+}

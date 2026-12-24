@@ -2,7 +2,8 @@ import SwiftUI
 
 struct ChatView: View {
     private enum ReplyAction: String, CaseIterable {
-        case create = "建任务", signals = "查信号", edit = "改主线", note = "记一条"
+        case create = "建任务", signals = "查信号", edit = "改下一步", note = "记灵感"
+        case state = "记状态", memory = "记住", reminder = "设提醒"
 
         var icon: String {
             switch self {
@@ -10,6 +11,9 @@ struct ChatView: View {
             case .signals: "waveform.path"
             case .edit: "pencil.line"
             case .note: "note.text.badge.plus"
+            case .state: "heart.text.square"
+            case .memory: "brain.head.profile"
+            case .reminder: "bell.badge"
             }
         }
     }
@@ -18,6 +22,7 @@ struct ChatView: View {
         let title: String
         let lines: [String]
         let icon: String
+        var undo: (() -> Void)? = nil
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -34,9 +39,14 @@ struct ChatView: View {
     @State private var error: String?
     @State private var showSettings = false
     @State private var showVoice = false
-    @State private var pendingEditID: UUID?
+    @State private var showMemory = false
+    @State private var pendingAction: AssistantAction?
+    @State private var pendingMessageID: UUID?
+    @State private var reminderDate = Date().addingTimeInterval(3600)
+    @State private var proposed: [UUID: [AssistantAction]] = [:]
     @State private var actionStatus: [UUID: String] = [:]
     @State private var actionCards: [UUID: ActionCard] = [:]
+    @StateObject private var memories = MemoryStore()
     @StateObject private var voice = VoiceCallController()
 
     init(openingText: String? = nil, showsCloseButton: Bool = true, persistHistory: Bool = false) {
@@ -95,6 +105,16 @@ struct ChatView: View {
                                 }
                                 if message.role == .assistant {
                                     actionBar(for: message)
+                                    if let actions = proposed[message.id] {
+                                        ForEach(actions) { action in
+                                            Button { present(action, for: message.id) } label: {
+                                                Label("建议：\(label(for: action.kind)) · \(action.text)", systemImage: "checkmark.circle")
+                                                    .font(.footnote).lineLimit(2)
+                                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                            }
+                                            .buttonStyle(.bordered)
+                                        }
+                                    }
                                     if let status = actionStatus[message.id] {
                                         ProgressView(status)
                                             .font(.footnote)
@@ -171,6 +191,9 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button("连接") { showSettings = true }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("记忆") { showMemory = true }
+            }
             if showsCloseButton {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("关闭") { dismiss() }
@@ -179,6 +202,9 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showSettings) {
             NavigationStack { ChatWorkerSettings() }
+        }
+        .sheet(isPresented: $showMemory) {
+            NavigationStack { AssistantMemoryView(memories: memories) }
         }
         .sheet(isPresented: $showVoice, onDismiss: { voice.stop() }) {
             NavigationStack {
@@ -193,20 +219,35 @@ struct ChatView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .confirmationDialog("确认修改主线？", isPresented: Binding(
-            get: { pendingEditID != nil },
-            set: { if !$0 { pendingEditID = nil } }),
-            titleVisibility: .visible) {
-            Button("确认修改") {
-                if let id = pendingEditID,
-                   let message = messages.first(where: { $0.id == id }) {
-                    run(.edit, for: message)
+        .sheet(item: $pendingAction, onDismiss: { pendingMessageID = nil }) { proposed in
+            NavigationStack {
+                Form {
+                    Section("将要\(label(for: proposed.kind))") {
+                        if let title = proposed.title { Text("目标：\(title)") }
+                        if !proposed.text.isEmpty { Text(proposed.text) }
+                        if proposed.kind == .setReminder {
+                            DatePicker("提醒时间", selection: $reminderDate,
+                                       in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                        }
+                    }
                 }
-                pendingEditID = nil
+                .navigationTitle("确认动作")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") { pendingAction = nil }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("确认执行") {
+                            if let id = pendingMessageID {
+                                var action = proposed
+                                if action.kind == .setReminder { action.date = reminderDate }
+                                execute(action, for: id)
+                            }
+                            pendingAction = nil
+                        }
+                    }
+                }
             }
-            Button("取消", role: .cancel) { pendingEditID = nil }
-        } message: {
-            Text("将这条 AI 回复写入当前主线的「下一步」，覆盖原内容。")
         }
         .onAppear {
             if persistHistory, messages.isEmpty {
@@ -232,15 +273,9 @@ struct ChatView: View {
     private func actionBar(for message: ChatMessage) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(ReplyAction.allCases, id: \.self) { action in
-                    Button {
-                        if action == .edit, store.current != nil {
-                            pendingEditID = message.id
-                        } else {
-                            run(action, for: message)
-                        }
-                    } label: {
-                        Label(action.rawValue, systemImage: action.icon)
+                ForEach(ReplyAction.allCases, id: \.self) { chip in
+                    Button { prepare(chip, for: message) } label: {
+                        Label(chip.rawValue, systemImage: chip.icon)
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 12)
                             .frame(minHeight: 44)
@@ -262,6 +297,10 @@ struct ChatView: View {
             ForEach(Array(card.lines.enumerated()), id: \.offset) { _, line in
                 Text(line).font(.footnote).foregroundStyle(ExpeditionStyle.ink)
             }
+            if let undo = card.undo {
+                Button("撤销") { undo() }
+                    .font(.footnote.bold()).frame(minHeight: 44)
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -269,60 +308,160 @@ struct ChatView: View {
         .accessibilityIdentifier("chat-action-result")
     }
 
-    private func run(_ action: ReplyAction, for message: ChatMessage) {
-        guard actionStatus[message.id] == nil else { return }
-        actionStatus[message.id] = "正在做：\(action.rawValue)…"
-        actionCards[message.id] = nil
-        Task { @MainActor in
-            await Task.yield()
-            actionCards[message.id] = perform(action, with: message.content)
-            actionStatus[message.id] = nil
+    private func label(for kind: AssistantAction.Kind) -> String {
+        switch kind {
+        case .createMission: "建主线"
+        case .setNext: "改下一步"
+        case .recordState: "记状态"
+        case .recordIdea: "记灵感"
+        case .readSignals: "查信号"
+        case .setReminder: "设提醒"
+        case .rememberFact: "记事实与决定"
+        case .rememberLesson: "记事件与教训"
+        case .rememberRule: "记规矩"
         }
     }
 
-    private func perform(_ action: ReplyAction, with reply: String) -> ActionCard {
-        let content = reply.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch action {
-        case .create:
-            let parts = content.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true)
-            let title = String((parts.first ?? "任务").prefix(80))
-            let next = parts.count > 1 ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
-            let mission = Mission(title: title, next: next)
-            guard store.save(mission, select: true) else {
-                return ActionCard(title: "建任务失败", lines: ["本机记录未能保存，请稍后重试。"], icon: "exclamationmark.triangle")
-            }
-            return ActionCard(title: "已建主线任务", lines: [title], icon: "checkmark.circle")
-        case .signals:
-            let current = Array(store.data.feed.prefix(3))
-            let pending = store.alerts(on: Date()).filter { !store.data.readIDs.contains($0.id) }
-            let unread = store.data.feed.filter(\.unread)
-            var lines = ["当前信号 \(store.data.feed.count) 条 · 待处理 \(pending.count + unread.count) 条"]
-            lines += current.map { "\($0.source.rawValue)：\($0.title)" }
-            lines += unread.map { "待处理：\($0.source.rawValue) · \($0.title)" }
-            lines += pending.map { "待处理：\($0.title) · \($0.detail)" }
-            if current.isEmpty && pending.isEmpty { lines.append("目前没有信号。") }
-            return ActionCard(title: "信号概览", lines: lines, icon: "waveform.path")
-        case .edit:
-            guard var mission = store.current else {
-                return ActionCard(title: "无法修改主线", lines: ["请先建立一条主线任务。"], icon: "exclamationmark.triangle")
-            }
-            mission.next = content
-            guard store.save(mission, select: true) else {
-                return ActionCard(title: "修改失败", lines: ["本机记录未能保存，请稍后重试。"], icon: "exclamationmark.triangle")
-            }
-            return ActionCard(title: "已更新主线下一步", lines: [mission.title, String(content.prefix(160))], icon: "checkmark.circle")
-        case .note:
-            let idea = Idea(text: content)
-            guard store.update({ $0.ideas.insert(idea, at: 0) }) else {
-                return ActionCard(title: "记录失败", lines: ["本机记录未能保存，请稍后重试。"], icon: "exclamationmark.triangle")
-            }
-            return ActionCard(title: "已记一条灵感", lines: [String(content.prefix(160))], icon: "checkmark.circle")
+    private func sourceText(for message: ChatMessage) -> String? {
+        guard let index = messages.firstIndex(where: { $0.id == message.id }), index > 0 else { return nil }
+        return messages[..<index].last(where: { $0.role == .user })?.content
+    }
+
+    private func present(_ action: AssistantAction, for id: UUID) {
+        guard action.isValid || action.kind == .setReminder else {
+            actionCards[id] = ActionCard(title: "动作无效", lines: ["请重新描述。"], icon: "exclamationmark.triangle")
+            return
         }
+        if action.kind == .readSignals {
+            execute(action, for: id)
+        } else if action.kind == .recordIdea || action.kind == .recordState {
+            execute(action, for: id) // Low risk and reversible.
+        } else {
+            pendingAction = action
+            pendingMessageID = id
+        }
+    }
+
+    private func prepare(_ chip: ReplyAction, for message: ChatMessage) {
+        guard let source = sourceText(for: message) else { return }
+        let clean = String(source.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+        switch chip {
+        case .create:
+            actionStatus[message.id] = "正在整理任务…"
+            Task { @MainActor in
+                defer { actionStatus[message.id] = nil }
+                do {
+                    let draft = try await OpenRouterClient.organize(clean)
+                    present(AssistantAction(kind: .createMission, text: draft.next,
+                                            title: draft.title), for: message.id)
+                } catch {
+                    actionCards[message.id] = ActionCard(title: "整理失败", lines: [error.localizedDescription], icon: "exclamationmark.triangle")
+                }
+            }
+        case .signals:
+            execute(AssistantAction(kind: .readSignals, text: ""), for: message.id)
+        case .edit:
+            present(AssistantAction(kind: .setNext, text: clean), for: message.id)
+        case .note:
+            present(AssistantAction(kind: .recordIdea, text: clean), for: message.id)
+        case .state:
+            present(AssistantAction(kind: .recordState, text: clean), for: message.id)
+        case .memory:
+            memories.reload()
+            memories.propose(clean, kind: .fact)
+            showMemory = true
+        case .reminder:
+            reminderDate = Date().addingTimeInterval(3600)
+            present(AssistantAction(kind: .setReminder, text: clean,
+                                    date: reminderDate), for: message.id)
+        }
+    }
+
+    private func execute(_ action: AssistantAction, for id: UUID) {
+        guard action.isValid else {
+            actionCards[id] = ActionCard(title: "动作无效", lines: ["内容或提醒时间无效。"], icon: "exclamationmark.triangle")
+            return
+        }
+        let failure = ActionCard(title: "保存失败", lines: ["本机记录未能保存，请稍后重试。"], icon: "exclamationmark.triangle")
+        switch action.kind {
+        case .createMission:
+            let mission = Mission(title: action.title ?? action.text, next: action.text)
+            if store.save(mission, select: true) {
+                log("建主线", mission.title)
+                actionCards[id] = ActionCard(title: "已建主线", lines: [mission.title, mission.next], icon: "checkmark.circle")
+            } else { actionCards[id] = failure }
+        case .setNext:
+            guard var mission = store.current else {
+                actionCards[id] = ActionCard(title: "没有当前主线", lines: ["请先建立主线。"], icon: "exclamationmark.triangle")
+                return
+            }
+            mission.next = action.text
+            if store.save(mission, select: true) {
+                log("改下一步", mission.next)
+                actionCards[id] = ActionCard(title: "已更新下一步", lines: [mission.title, mission.next], icon: "checkmark.circle")
+            } else { actionCards[id] = failure }
+        case .recordIdea:
+            let idea = Idea(text: action.text)
+            if store.update({ $0.ideas.insert(idea, at: 0) }) {
+                log("记灵感", idea.text)
+                actionCards[id] = ActionCard(title: "已记灵感", lines: [idea.text], icon: "checkmark.circle", undo: {
+                    _ = store.update { $0.ideas.removeAll { $0.id == idea.id } }
+                    log("撤销灵感", idea.text)
+                    actionCards[id] = nil
+                })
+            } else { actionCards[id] = failure }
+        case .recordState:
+            let key = HUDStore.dayKey(Date())
+            let previous = store.data.days[key]
+            var check = previous ?? DailyCheck()
+            check.note = action.text
+            if store.update({ $0.days[key] = check }) {
+                log("记状态", action.text)
+                actionCards[id] = ActionCard(title: "已记今日状态", lines: [action.text], icon: "checkmark.circle", undo: {
+                    _ = store.update { $0.days[key] = previous }
+                    log("撤销状态", action.text)
+                    actionCards[id] = nil
+                })
+            } else { actionCards[id] = failure }
+        case .readSignals:
+            actionStatus[id] = "正在查信号…"
+            Task { @MainActor in
+                let remote = (try? await ChatWorkerClient.stored().fetchSignals()) ?? []
+                let local = store.alerts(on: Date()).filter { !store.data.readIDs.contains($0.id) }
+                let lines = local.map { "\($0.title)：\($0.detail)" }
+                    + remote.map { "\($0.title)：\($0.content)" }
+                actionCards[id] = ActionCard(title: "信号概览", lines: lines.isEmpty ? ["目前没有待处理信号。"] : lines, icon: "waveform.path")
+                log("查信号", "本地 \(local.count) 条，远端 \(remote.count) 条")
+                actionStatus[id] = nil
+            }
+        case .setReminder:
+            NotificationManager.scheduleReminder(title: action.text, at: action.date!) { success in
+                Task { @MainActor in
+                    if success { log("设提醒", action.text) }
+                    actionCards[id] = success
+                        ? ActionCard(title: "已设本地提醒", lines: [action.text], icon: "bell.badge")
+                        : ActionCard(title: "提醒未能设置", lines: ["请检查通知权限或时间。"], icon: "exclamationmark.triangle")
+                }
+            }
+        case .rememberFact, .rememberLesson, .rememberRule:
+            let kind: AssistantMemory.Kind = action.kind == .rememberRule ? .rule
+                : (action.kind == .rememberLesson ? .lesson : .fact)
+            memories.reload()
+            memories.propose(action.text, kind: kind)
+            showMemory = true
+            actionCards[id] = ActionCard(title: "待确认记忆", lines: [action.text], icon: "brain.head.profile")
+        }
+    }
+
+    private func log(_ kind: String, _ summary: String) {
+        MemoryStore().log(kind: kind, summary: summary)
+        memories.reload()
     }
 
     private func send(_ content: String) {
         let content = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isSending, !content.isEmpty else { return }
+        if handleLocalCommand(content) { return }
         guard ChatWorkerConfig.isConfigured else {
             error = ChatWorkerError.missingConfig.localizedDescription
             showSettings = true
@@ -336,12 +475,127 @@ struct ChatView: View {
         let context = AssistantContext.build(store: store)
         Task {
             do {
-                let reply = try await OpenRouterClient.chat(messages: history, context: context)
-                messages.append(ChatMessage(role: .assistant, content: reply))
+                let result = try await OpenRouterClient.chatResult(messages: history, context: context)
+                let reply = ChatMessage(role: .assistant, content: result.reply)
+                messages.append(reply)
+                proposed[reply.id] = result.actions
             } catch {
                 self.error = error.localizedDescription
             }
             isSending = false
         }
+    }
+
+    /// Explicit phrases are local commands. They work even before the
+    /// Worker is deployed; ordinary conversation still goes to the model.
+    private func handleLocalCommand(_ text: String) -> Bool {
+        let direct: AssistantAction?
+        if ["查信号", "什么快到期了"].contains(text) {
+            direct = AssistantAction(kind: .readSignals, text: "")
+        } else if text.hasPrefix("记灵感：") {
+            direct = AssistantAction(kind: .recordIdea, text: String(text.dropFirst(4)))
+        } else if text.hasPrefix("记状态：") {
+            direct = AssistantAction(kind: .recordState, text: String(text.dropFirst(4)))
+        } else if text.hasPrefix("改下一步：") {
+            direct = AssistantAction(kind: .setNext, text: String(text.dropFirst(5)))
+        } else if text.hasPrefix("建任务：") {
+            direct = AssistantAction(kind: .createMission, text: "",
+                                     title: String(text.dropFirst(4)))
+        } else if text.hasPrefix("设提醒：") {
+            direct = AssistantAction(kind: .setReminder, text: String(text.dropFirst(4)),
+                                     date: Date().addingTimeInterval(3600))
+        } else if text.hasPrefix("记住：") {
+            direct = AssistantAction(kind: .rememberFact, text: String(text.dropFirst(3)))
+        } else {
+            return false
+        }
+        guard let action = direct, action.isValid else { return false }
+        messages.append(ChatMessage(role: .user, content: text))
+        let reply = ChatMessage(role: .assistant, content: "已准备好：\(label(for: action.kind))。")
+        messages.append(reply)
+        self.text = ""
+        error = nil
+        present(action, for: reply.id)
+        return true
+    }
+}
+
+private struct AssistantMemoryView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var memories: MemoryStore
+    @State private var text = ""
+    @State private var kind: AssistantMemory.Kind = .fact
+
+    var body: some View {
+        Form {
+            if let error = memories.error {
+                Section { Text(error).foregroundStyle(.red) }
+            }
+            Section("学习") {
+                Toggle("暂停学习新记忆", isOn: Binding(
+                    get: { memories.value.paused },
+                    set: { paused in _ = memories.update { $0.paused = paused } }))
+                Text("已确认的记忆仍可用于对话。聊天提出的新记忆要你确认后才生效。")
+                    .font(.footnote)
+            }
+            Section("手工记一条") {
+                Picker("类型", selection: $kind) {
+                    ForEach(AssistantMemory.Kind.allCases) { kind in
+                        Text(kind.rawValue).tag(kind)
+                    }
+                }
+                TextField("一次写完要记住的内容", text: $text, axis: .vertical)
+                    .lineLimit(2...5)
+                Button("加入待确认") {
+                    memories.propose(text, kind: kind, source: .manual)
+                    text = ""
+                }
+                .disabled(memories.value.paused || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            ForEach(AssistantMemory.Kind.allCases) { sectionKind in
+                Section(sectionKind.rawValue) {
+                    let items = memories.value.entries.filter { $0.kind == sectionKind }
+                    if items.isEmpty { Text("暂无记录").foregroundStyle(.secondary) }
+                    ForEach(items) { item in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(item.content)
+                            Text("\(item.source.rawValue) · \(item.date.formatted(date: .abbreviated, time: .omitted)) · \(item.confirmed ? "已确认" : "待确认")")
+                                .font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                if !item.confirmed {
+                                    Button("确认记住") {
+                                        _ = memories.update { file in
+                                            if let index = file.entries.firstIndex(where: { $0.id == item.id }) {
+                                                file.entries[index].confirmed = true
+                                            }
+                                        }
+                                    }
+                                    .disabled(memories.value.paused)
+                                }
+                                Button(item.confirmed ? "删除" : "否掉", role: .destructive) {
+                                    _ = memories.update { $0.entries.removeAll { $0.id == item.id } }
+                                }
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+            Section("助理动作记录") {
+                if memories.value.actions.isEmpty {
+                    Text("暂无动作").foregroundStyle(.secondary)
+                }
+                ForEach(memories.value.actions) { action in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(action.kind)：\(action.summary)")
+                        Text(action.date.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .navigationTitle("助理记忆")
+        .toolbar { Button("完成") { dismiss() } }
+        .onAppear { memories.reload() }
     }
 }

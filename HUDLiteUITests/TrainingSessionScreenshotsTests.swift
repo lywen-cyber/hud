@@ -1,6 +1,35 @@
 import XCTest
 
 final class TrainingSessionScreenshotsTests: XCTestCase {
+    func testMemoryPageFromMessages() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let messages = app.buttons["消息"]
+        XCTAssertTrue(messages.waitForExistence(timeout: 20))
+        messages.tap()
+        let memory = app.buttons["记忆"]
+        XCTAssertTrue(memory.waitForExistence(timeout: 10), "Memory entry is missing from chat")
+        memory.tap()
+        XCTAssertTrue(app.navigationBars["助理记忆"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.switches["暂停学习新记忆"].exists)
+    }
+
+    func testLocalChatActionWorksWithoutWorker() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["消息"].tap()
+        let input = app.textFields["跟 AI 说一句…"]
+        XCTAssertTrue(input.waitForExistence(timeout: 10))
+        input.tap()
+        input.typeText("记灵感：用一句话建主线\n")
+        XCTAssertTrue(app.staticTexts["已记灵感"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["撤销"].exists)
+        app.buttons["撤销"].tap()
+        XCTAssertFalse(app.staticTexts["已记灵感"].exists)
+    }
+
     func testTrainingSessionScreenshots() {
         continueAfterFailure = false
 

@@ -101,30 +101,6 @@ struct TodayView: View {
         pendingAlerts.count + store.data.feed.filter(\.unread).count
     }
 
-    private var statusSentences: [String] {
-        guard let mission = activeMission else {
-            return [
-                store.current == nil ? "还没有主线进度。" : "上一条主线已收尾。",
-                "待处理信号 \(pendingCount) 条。",
-                "设定主线后，这里会显示截止日。"
-            ]
-        }
-        let crew = store.data.crew.filter { $0.missionID == mission.id }
-        let completed = crew.filter { $0.state == .done }.count
-        let progress = crew.isEmpty
-            ? "主线「\(mission.title)」\(mission.status.rawValue)，还没有协战任务。"
-            : "主线「\(mission.title)」\(mission.status.rawValue)，协战 \(completed)/\(crew.count) 已验收。"
-        let deadline: String
-        if let date = mission.deadline, let margin = mission.margin(on: today) {
-            deadline = margin < 0
-                ? "截止日 \(date.formatted(.dateTime.month().day()))，时间余量为负 \(abs(margin)) 天。"
-                : "截止日 \(date.formatted(.dateTime.month().day()))，时间余量 \(margin) 天。"
-        } else {
-            deadline = "这条主线还没有截止日。"
-        }
-        return [progress, "待处理信号 \(pendingCount) 条。", deadline]
-    }
-
     private var priorityItems: [TodayItem] {
         let alerts = pendingAlerts.sorted { priority($0) < priority($1) }.map { alert in
             let overdue = isOverdue(alert)
@@ -192,7 +168,9 @@ struct TodayView: View {
             .accessibilityIdentifier("today-next-action")
 
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(statusSentences, id: \.self) { sentence in
+                Label("晨间简报", systemImage: "sunrise.fill")
+                    .font(.headline).foregroundStyle(ExpeditionStyle.mint)
+                ForEach(NotificationManager.briefingLines(store: store, on: today), id: \.self) { sentence in
                     Text(sentence)
                         .font(.subheadline)
                         .foregroundStyle(ExpeditionStyle.ink)

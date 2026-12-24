@@ -38,6 +38,7 @@ struct DailyCheck: Codable, Sendable {
     var focus = 3
     var plan: Plan = .unset
     var training = ""
+    var note = ""
     var exerciseCounts: [String: Int]?
 
     enum Plan: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -160,7 +161,7 @@ extension Mission {
 
 extension DailyCheck {
     enum CodingKeys: String, CodingKey {
-        case health, energy, focus, plan, training, exerciseCounts
+        case health, energy, focus, plan, training, note, exerciseCounts
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -169,6 +170,7 @@ extension DailyCheck {
         focus = try c.decodeIfPresent(Int.self, forKey: .focus) ?? 3
         plan = (try? c.decodeIfPresent(String.self, forKey: .plan)).flatMap { $0 }.flatMap(Plan.init(rawValue:)) ?? .unset
         training = try c.decodeIfPresent(String.self, forKey: .training) ?? ""
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
         exerciseCounts = try c.decodeIfPresent([String: Int].self, forKey: .exerciseCounts)
     }
 }
@@ -436,7 +438,7 @@ final class HUDStore: ObservableObject {
     /// already-current one); editing a history mission must not steal
     /// the current slot — "置为主线" in the history list does that.
     func save(_ mission: Mission, select: Bool) -> Bool {
-        update { data in
+        let saved = update { data in
             if let index = data.missions.firstIndex(where: { $0.id == mission.id }) {
                 data.missions[index] = mission
             } else {
@@ -447,6 +449,13 @@ final class HUDStore: ObservableObject {
                 data.readIDs.remove("blocked-\(mission.id)")
             }
         }
+        if saved, mission.finishedAt != nil {
+            let summary = mission.reflection.isEmpty
+                ? "已收尾：\(mission.title)"
+                : "\(mission.title)：\(mission.reflection)"
+            MemoryStore().propose(summary, kind: .lesson, source: .closure)
+        }
+        return saved
     }
 
     /// The calendar day a timestamp belongs to under the Today day

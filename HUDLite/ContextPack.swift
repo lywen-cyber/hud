@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// The assistant's context pack: assembled on-device before every chat
 /// or voice turn so the model knows who the user is, what is happening
@@ -35,8 +36,10 @@ struct AssistantContext: Encodable, Sendable {
     @MainActor
     static func build(store: HUDStore, on date: Date = Date()) -> AssistantContext {
         let data = store.data
-        let profile = (UserDefaults.standard.string(forKey: profileKey) ?? defaultProfile)
+        let memory = MemoryStore.confirmedContext()
+        let profile = ((UserDefaults.standard.string(forKey: profileKey) ?? defaultProfile)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+            + (memory.rules.isEmpty ? "" : "\n已确认规矩：" + memory.rules.joined(separator: "；")))
 
         // Layer 2: now.
         let startHour = UserDefaults.standard.object(forKey: DayWindow.startKey) as? Int
@@ -68,6 +71,7 @@ struct AssistantContext: Encodable, Sendable {
             var line = "今日状态：生命 \(check.health)/5、体力 \(check.energy)/5、精神 \(check.focus)/5"
             if check.plan != .unset { line += "，计划：\(check.plan.rawValue)" }
             if !check.training.isEmpty { line += "，训练：\(check.training)" }
+            if !check.note.isEmpty { line += "，记录：\(check.note)" }
             nowLines.append(line + "。状态低时自动降载，别推难以撤回的决定。")
         }
         if data.monthlyCost > 0 {
@@ -100,7 +104,8 @@ struct AssistantContext: Encodable, Sendable {
             now: nowLines.joined(separator: "\n"),
             mission: ChatMissionContext(mission: store.current),
             signals: signals,
-            recent: Array(recent),
+            // The deployed Worker accepts at most five recent lines.
+            recent: Array(memory.facts.prefix(3)) + Array(recent.prefix(2)),
             ideas: Array(ideas)
         )
         context.trimToBudget()
@@ -136,4 +141,133 @@ struct RemoteSignal: Decodable, Identifiable, Sendable {
     var type: String
     var createdAt: String
     var expiresAt: String?
+}
+
+// Local memory is separate from state.json. Unconfirmed candidates never
+// enter the model context, and a corrupt file is never overwritten.
+struct AssistantMemory: Codable, Identifiable, Equatable {
+    enum Kind: String, Codable, CaseIterable, Identifiable {
+        case fact = "事实与决定", lesson = "事件与教训", rule = "规矩"
+        var id: String { rawValue }
+    }
+    enum Source: String, Codable {
+        case chat = "聊天", closure = "任务收尾", manual = "手工"
+    }
+    var id = UUID()
+    var kind: Kind
+    var content: String
+    var source: Source
+    var date = Date()
+    var confidence = 1.0
+    var confirmed = false
+}
+
+struct MemoryFile: Codable {
+    var paused = false
+    var entries: [AssistantMemory] = []
+    var actions: [AssistantActionLog] = []
+}
+
+struct AssistantActionLog: Codable, Identifiable {
+    var id = UUID()
+    var kind: String
+    var summary: String
+    var date = Date()
+}
+
+@MainActor
+final class MemoryStore: ObservableObject {
+    @Published private(set) var value = MemoryFile()
+    @Published private(set) var error: String?
+    private let file: URL
+    private var canWrite = true
+
+    init(file: URL = .applicationSupportDirectory.appending(path: "HUDLite/memory.json")) {
+        self.file = file
+        reload()
+    }
+
+    func reload() {
+        do {
+            value = try JSONDecoder().decode(MemoryFile.self, from: Data(contentsOf: file))
+            canWrite = true
+            error = nil
+        } catch CocoaError.fileReadNoSuchFile {
+            value = MemoryFile()
+            canWrite = true
+            error = nil
+        } catch {
+            canWrite = false
+            self.error = "记忆文件无法读取，原文件已保留；请先备份再处理。"
+        }
+    }
+
+    @discardableResult
+    func update(_ edit: (inout MemoryFile) -> Void) -> Bool {
+        guard canWrite else { return false }
+        var next = value
+        edit(&next)
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try JSONEncoder().encode(next).write(to: file, options: .atomic)
+            value = next
+            error = nil
+            return true
+        } catch {
+            self.error = "记忆保存失败，请检查本机存储。"
+            return false
+        }
+    }
+
+    func propose(_ content: String, kind: AssistantMemory.Kind, source: AssistantMemory.Source = .chat) {
+        let clean = String(content.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+        guard !value.paused, !clean.isEmpty else { return }
+        _ = update { file in
+            guard !file.entries.contains(where: { $0.kind == kind && $0.content == clean }) else { return }
+            file.entries.insert(AssistantMemory(kind: kind, content: clean, source: source), at: 0)
+        }
+    }
+
+    func log(kind: String, summary: String) {
+        _ = update { file in
+            file.actions.insert(AssistantActionLog(kind: kind, summary: String(summary.prefix(200))), at: 0)
+            if file.actions.count > 100 { file.actions.removeLast(file.actions.count - 100) }
+        }
+    }
+
+    static func confirmedContext() -> (rules: [String], facts: [String]) {
+        let file = URL.applicationSupportDirectory.appending(path: "HUDLite/memory.json")
+        guard let data = try? Data(contentsOf: file),
+              let memory = try? JSONDecoder().decode(MemoryFile.self, from: data) else { return ([], []) }
+        let confirmed = memory.entries.filter(\.confirmed)
+        return (confirmed.filter { $0.kind == .rule }.prefix(8).map(\.content),
+                confirmed.filter { $0.kind != .rule }.prefix(8).map { "\($0.kind.rawValue)：\($0.content)" })
+    }
+}
+
+extension AssistantMemory {
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, content, source, date, confidence, confirmed
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        kind = try c.decode(Kind.self, forKey: .kind)
+        content = try c.decode(String.self, forKey: .content)
+        source = try c.decodeIfPresent(Source.self, forKey: .source) ?? .manual
+        date = try c.decodeIfPresent(Date.self, forKey: .date) ?? Date()
+        confidence = try c.decodeIfPresent(Double.self, forKey: .confidence) ?? 1
+        confirmed = try c.decodeIfPresent(Bool.self, forKey: .confirmed) ?? false
+    }
+}
+
+extension MemoryFile {
+    private enum CodingKeys: String, CodingKey { case paused, entries, actions }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
+        entries = try c.decodeIfPresent([AssistantMemory].self, forKey: .entries) ?? []
+        actions = try c.decodeIfPresent([AssistantActionLog].self, forKey: .actions) ?? []
+    }
 }
