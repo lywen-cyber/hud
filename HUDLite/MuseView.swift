@@ -170,6 +170,7 @@ struct MuseView: View {
 
     var body: some View {
         ExpeditionFormPage {
+            AccountCard()
             if !message.isEmpty {
                 ExpeditionFormCard {
                     Text(message).font(.footnote)
