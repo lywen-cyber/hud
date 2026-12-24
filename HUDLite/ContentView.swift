@@ -77,6 +77,14 @@ struct ContentView: View {
                 // to the 对话 tab; ChatView consumes the request.
                 if request != nil { tab = .dialogue }
             }
+            .onChange(of: notificationRouter.pendingBrief) { _, brief in
+                // Morning-brief notification tap: open Today, where the
+                // brief for the new day is generated on open.
+                if brief {
+                    tab = .today
+                    notificationRouter.pendingBrief = false
+                }
+            }
 
             // Floating frosted-glass capsule nav (HUD Lite style).
             // Sits flush on the physical bottom edge (gap 0).

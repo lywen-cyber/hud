@@ -200,6 +200,18 @@ enum NotificationManager {
         fitnessPrefix + HUDStore.dayKey(date, endHour: endHour, calendar: calendar)
     }
 
+    /// Invitation text for the morning-brief notification. The brief
+    /// for the new day is generated when the app opens, so a pending
+    /// notification must never embed wording from an earlier day.
+    static let briefingInvitationBody = "新一天的简报已备好，打开 App 看看。"
+
+    /// Title/body/userInfo for the morning-brief notification: an
+    /// invitation to open the freshly generated brief, never stale text.
+    static func briefingNotificationContent()
+    -> (title: String, body: String, userInfo: [String: Any]) {
+        (title: "HUD 晨间简报", body: briefingInvitationBody, userInfo: ["kind": "briefing"])
+    }
+
     @MainActor
     static func scheduleAllAlerts(store: HUDStore, on date: Date = Date()) {
         var alerts = store.alerts(on: date)
@@ -212,11 +224,14 @@ enum NotificationManager {
             ?? DayWindow.defaultStart
         let fireDate = nextWindowStart(after: date, startHour: startHour)
         let center = UNUserNotificationCenter.current()
+        // Invitation only: the brief for the new day is generated
+        // when the app opens, so this pending notification never embeds
+        // today's (by then yesterday's) wording.
+        let invitation = briefingNotificationContent()
         let briefing = UNMutableNotificationContent()
-        briefing.title = "HUD 晨间简报"
-        // Same single brief as Today and the inbox, so the notification
-        // never shows a different brief from the app.
-        briefing.body = MorningBrief.lines(store: store, on: date).lines.joined(separator: "\n")
+        briefing.title = invitation.title
+        briefing.body = invitation.body
+        briefing.userInfo = invitation.userInfo
         briefing.sound = .default
         let briefingTrigger = UNCalendarNotificationTrigger(
             dateMatching: Calendar.current.dateComponents(
@@ -295,6 +310,9 @@ enum NotificationManager {
 @MainActor
 final class NotificationRouter: ObservableObject {
     @Published var pendingEvent: CalendarSignals.UpcomingEvent?
+    /// Morning-brief notification tapped: open Today, where the brief
+    /// for the new day is generated on open.
+    @Published var pendingBrief = false
 }
 
 /// Receives notification taps (and foreground presentation) and routes
@@ -309,7 +327,11 @@ final class NotificationResponseDelegate: NSObject, UNUserNotificationCenterDele
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let info = response.notification.request.content.userInfo
-        if let kind = info["kind"] as? String, kind == "calendar",
+        if let kind = info["kind"] as? String, kind == "briefing" {
+            // Morning brief: the brief itself is generated when the app
+            // opens; the tap just opens Today.
+            Task { @MainActor in NotificationManager.router.pendingBrief = true }
+        } else if let kind = info["kind"] as? String, kind == "calendar",
            let id = info["eventID"] as? String,
            let title = info["title"] as? String,
            let start = info["start"] as? TimeInterval,

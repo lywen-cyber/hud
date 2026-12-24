@@ -48,18 +48,21 @@ enum MorningBrief {
         else { return }
         UserDefaults.standard.set(brief, forKey: briefKey)
         UserDefaults.standard.set(today, forKey: dayKeyKey)
-        scheduleNotification(brief: brief, on: date)
+        scheduleNotification(on: date)
     }
 
-    /// Deliver tomorrow's brief slot at the next window start with
-    /// today's text as a placeholder summary; regenerated on open.
-    private static func scheduleNotification(brief: String, on date: Date) {
+    /// Deliver tomorrow's brief slot at the next window start as an
+    /// invitation to open the freshly generated brief — never today's
+    /// text, which would be stale by delivery time.
+    private static func scheduleNotification(on date: Date) {
         let startHour = UserDefaults.standard.object(forKey: DayWindow.startKey) as? Int
             ?? DayWindow.defaultStart
         let fireDate = NotificationManager.nextWindowStart(after: date, startHour: startHour)
+        let invitation = NotificationManager.briefingNotificationContent()
         let content = UNMutableNotificationContent()
-        content.title = "晨间简报"
-        content.body = brief.components(separatedBy: "\n").first ?? brief
+        content.title = invitation.title
+        content.body = invitation.body
+        content.userInfo = invitation.userInfo
         content.sound = .default
         let components = Calendar.current.dateComponents(
             [.year, .month, .day, .hour, .minute], from: fireDate)
