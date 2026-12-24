@@ -9,6 +9,10 @@ struct InspirationView: View {
     @State private var deleting: Idea?
     @State private var openingMission: Mission?
     @State private var expandedIdeas: Set<UUID> = []
+    /// AI 一句话摘要（POST /v1/organize 的“下一步”）：只放内存，
+    /// 不存盘、不进 HUDStore；失败时卡片静默回落到本地正文。
+    @State private var summaries: [UUID: (text: String, draft: RouterDraft)] = [:]
+    @State private var summarizing: Set<UUID> = []
 
     var body: some View {
         ScrollView {
@@ -35,91 +39,7 @@ struct InspirationView: View {
                     .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
                 }.padding(16).expeditionPanel()
                 ForEach(store.data.ideas) { idea in
-                    // Warm list row (no card box): icon + bold first
-                    // line with "已转为任务" as inline gray meta +
-                    // the rest as up to two gray description lines,
-                    // hairline between rows.
-                    ExpeditionListRow {
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack(alignment: .top, spacing: 12) {
-                                ExpeditionRowIcon("lightbulb.fill")
-                                VStack(alignment: .leading, spacing: 4) {
-                                    // Long ideas collapse to 2 lines so
-                                    // one note cannot fill the screen;
-                                    // short ones never show the toggle.
-                                    let isLong = idea.text.count > 180
-                                        || idea.text.filter { $0 == "\n" }.count > 6
-                                    let isExpanded = expandedIdeas.contains(idea.id)
-                                    ExpeditionListRowTitle(ideaTitle(idea),
-                                                           meta: idea.trialID == nil ? nil : "已转为任务")
-                                    if let body = ideaBody(idea, expanded: isExpanded) {
-                                        ExpeditionListRowDescription(body, lineLimit: isExpanded ? nil : 2)
-                                    }
-                                    if isLong {
-                                        Button(isExpanded ? "收起" : "展开全文") {
-                                            if isExpanded { expandedIdeas.remove(idea.id) }
-                                            else { expandedIdeas.insert(idea.id) }
-                                        }
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(ExpeditionStyle.mintText)
-                                        .frame(minHeight: 44)
-                                        .contentShape(Rectangle())
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            // Actions sit under the text column, not
-                            // under the icon.
-                            HStack(spacing: 8) {
-                            
-                            if let mission = store.data.missions.first(
-                                        where: { $0.id == idea.trialID }) {
-                                Button { openingMission = mission } label: {
-                                    Label("已转为任务 · 查看", systemImage: "checkmark.circle")
-                                }
-                                .font(.caption).foregroundStyle(ExpeditionStyle.mintText)
-                                .padding(.horizontal, 8)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                            } else if idea.trialID != nil {
-                                Label("已转为任务（不在任务日志中）",
-                                      systemImage: "checkmark.circle")
-                                    .font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                                    .frame(minHeight: 44)
-                            }
-                            Spacer()
-                            Button("开始对话") {
-                                    // Drop the keyboard first so the tab
-                                    // switch is not presented while the
-                                    // keyboard is animating away.
-                                    UIApplication.shared.sendAction(
-                                        #selector(UIResponder.resignFirstResponder),
-                                        to: nil, from: nil, for: nil)
-                                    store.requestChatOpening(text: idea.text, ideaID: idea.id)
-                                }
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(ExpeditionStyle.mintText)
-                                .padding(.horizontal, 8)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                            Button("编辑") { editing = idea }
-                                .font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                                .padding(.horizontal, 8)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                            // Extra gap so 删除 is not fat-fingered
-                            // when aiming for 编辑.
-                            Button("删除", role: .destructive) { deleting = idea }
-                                .font(.caption)
-                                .padding(.horizontal, 8)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                                .padding(.leading, 12)
-                            }
-                            .padding(.leading, 52)
-                            .padding(.top, 8)
-                        }
-                    }
+                    ideaCard(idea)
                 }
             }.padding(18)
         }
@@ -135,6 +55,7 @@ struct InspirationView: View {
             titleVisibility: .visible, presenting: deleting) { idea in
             Button("删除灵感", role: .destructive) {
                 _ = store.update { $0.ideas.removeAll { $0.id == idea.id } }
+                summaries.removeValue(forKey: idea.id)
                 deleting = nil
             }
             Button("取消", role: .cancel) { deleting = nil }
@@ -145,7 +66,134 @@ struct InspirationView: View {
         }
     }
 
-    /// First line is the row's bold name.
+    /// One inspiration as a card (wanman-style Ideas Tab): bold title,
+    /// one-line AI summary when available, the note itself, and the
+    /// actions underneath. Tapping the card body opens the chat with
+    /// this idea, same as “开始对话”.
+    private func ideaCard(_ idea: Idea) -> some View {
+        // Long ideas collapse to 2 lines so one note cannot fill the
+        // screen; short ones never show the toggle.
+        let isLong = idea.text.count > 180
+            || idea.text.filter { $0 == "\n" }.count > 6
+        let isExpanded = expandedIdeas.contains(idea.id)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { startChat(idea) } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    ExpeditionRowIcon("lightbulb.fill")
+                    VStack(alignment: .leading, spacing: 4) {
+                        ExpeditionListRowTitle(ideaTitle(idea),
+                                               meta: idea.trialID == nil ? nil : "已转为任务")
+                        if let summary = summaries[idea.id]?.draft.next,
+                           !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: "sparkles")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(ExpeditionStyle.gold)
+                                Text(summary)
+                                    .font(.subheadline)
+                                    .foregroundStyle(ExpeditionStyle.muted)
+                                    .lineLimit(2)
+                                    .accessibilityLabel("灵感摘要：\(summary)")
+                            }
+                        }
+                        if let body = ideaBody(idea, expanded: isExpanded) {
+                            ExpeditionListRowDescription(body, lineLimit: isExpanded ? nil : 2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("开始对话：\(ideaTitle(idea))")
+            .task(id: idea.id) { await ensureSummary(for: idea) }
+            // Actions sit under the text column, not under the icon.
+            HStack(spacing: 8) {
+                if isLong {
+                    Button(isExpanded ? "收起" : "展开全文") {
+                        if isExpanded { expandedIdeas.remove(idea.id) }
+                        else { expandedIdeas.insert(idea.id) }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(ExpeditionStyle.mintText)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                if let mission = store.data.missions.first(
+                            where: { $0.id == idea.trialID }) {
+                    Button { openingMission = mission } label: {
+                        Label("已转为任务 · 查看", systemImage: "checkmark.circle")
+                    }
+                    .font(.caption).foregroundStyle(ExpeditionStyle.mintText)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                } else if idea.trialID != nil {
+                    Label("已转为任务（不在任务日志中）",
+                          systemImage: "checkmark.circle")
+                        .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                        .frame(minHeight: 44)
+                }
+                Spacer()
+                Button("开始对话") { startChat(idea) }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(ExpeditionStyle.mintText)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                Button("编辑") { editing = idea }
+                    .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                // Extra gap so 删除 is not fat-fingered
+                // when aiming for 编辑.
+                Button("删除", role: .destructive) { deleting = idea }
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .padding(.leading, 12)
+            }
+            .padding(.leading, 52)
+            .padding(.top, 8)
+        }
+        .padding(16)
+        .expeditionPanel()
+    }
+
+    /// Point the card (or its “开始对话” button) at the chat: the
+    /// idea text goes in as the first message and the tab switches.
+    private func startChat(_ idea: Idea) {
+        // Drop the keyboard first so the tab switch is not presented
+        // while the keyboard is animating away.
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil, from: nil, for: nil)
+        store.requestChatOpening(text: idea.text, ideaID: idea.id)
+    }
+
+    /// AI 一句话摘要：POST /v1/organize 的“下一步”，只放内存，不存盘。
+    /// 没配 Worker、调用失败或摘要为空时静默回落，卡片继续显示
+    /// 本地标题和正文，永远可用。每条灵感最多调一次，改过文本才重调。
+    @MainActor
+    private func ensureSummary(for idea: Idea) async {
+        let trimmed = idea.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if summaries[idea.id]?.text == trimmed { return }
+        guard !summarizing.contains(idea.id) else { return }
+        guard ChatWorkerConfig.isConfigured else { return }
+        summarizing.insert(idea.id)
+        defer { summarizing.remove(idea.id) }
+        do {
+            let draft = try await OpenRouterClient.organize(trimmed)
+            guard !draft.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            summaries[idea.id] = (text: trimmed, draft: draft)
+        } catch {
+            // Silent fallback: the card keeps its local title and body.
+        }
+    }
+
+    /// First line is the card's bold title.
     private func ideaTitle(_ idea: Idea) -> String {
         let text = idea.text.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? text
