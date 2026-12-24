@@ -110,6 +110,7 @@ final class HUDMemoryBriefTests: XCTestCase {
 
     // MARK: - MorningBrief single source
 
+    @MainActor
     private func tempStore() throws -> (HUDStore, URL) {
         let dir = FileManager.default.temporaryDirectory
             .appending(path: "hud-brief-\(UUID().uuidString)")
