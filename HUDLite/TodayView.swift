@@ -252,10 +252,12 @@ struct TodayView: View {
                       color: ExpeditionStyle.gold) { sheet = .finance }
             Text("指南")
                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
-            Button("生存指南") { showingGuide = true }.frame(minHeight: 44)
-            Button(starterComplete ? "查看新手规划" : "新手任务") { sheet = .starter }
-                .frame(minHeight: 44)
-            Button("今日锦囊") { sheet = .tip }.frame(minHeight: 44)
+            miniPanel("生存指南", detail: "章节与搜索", icon: "book.pages.fill",
+                      color: ExpeditionStyle.mint) { showingGuide = true }
+            miniPanel(starterComplete ? "查看新手规划" : "新手任务", detail: "从十年后倒推",
+                      icon: "flag.fill", color: ExpeditionStyle.gold) { sheet = .starter }
+            miniPanel("今日锦囊", detail: "每天一句", icon: "sparkles",
+                      color: ExpeditionStyle.mint) { sheet = .tip }
             Text("书目")
                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             CognitionBoardCard(sheet: $sheet)
@@ -265,7 +267,8 @@ struct TodayView: View {
             statusPanel
             Text("训练")
                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
-            Button("训练打卡") { sheet = .fitness }.frame(minHeight: 44)
+            miniPanel("训练打卡", detail: "深蹲 · 推肩 · 俯卧撑 · 划船", icon: "dumbbell.fill",
+                      color: ExpeditionStyle.mint) { sheet = .fitness }
             Text("历史")
                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill",
