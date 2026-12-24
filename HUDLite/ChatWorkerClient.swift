@@ -17,7 +17,11 @@ enum ChatWorkerCredential {
             let value = String(decoding: data, as: UTF8.self)
             if !value.isEmpty { return value }
         }
-        return ChatWorkerDefault.token
+        // No built-in fallback: without a token saved in the Keychain
+        // the Worker is unconfigured, and the chat shows where to
+        // enter one. A token baked into the app would let anyone with
+        // the binary call the Worker as the owner.
+        return ""
     }
 
     static func save(_ value: String) -> Bool {
@@ -320,31 +324,137 @@ struct ChatWorkerClient {
     }
 }
 
+/// What loading the chat history found. The third case is the point:
+/// a file that exists but cannot be decoded must never be mistaken
+/// for an empty history, because the next save would overwrite it.
+enum ChatHistoryLoadResult: Equatable {
+    case empty
+    case loaded([ChatMessage])
+    case failed
+}
+
 enum ChatHistoryStore {
+    /// Test hook: when set, load/save use this directory instead of
+    /// Application Support. Production code never sets it.
+    static var directoryOverride: URL?
+
     static var fileURL: URL {
-        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let root = directoryOverride
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return root.appending(path: "HUDLite/chat.json")
     }
 
-    static func load() -> [ChatMessage] {
-        guard let data = try? Data(contentsOf: fileURL),
-              let turns = try? JSONDecoder().decode([ChatMessage].self, from: data) else { return [] }
-        return turns.filter { $0.role != .system }
+    /// Serial background queue for chat-history disk I/O. History is
+    /// never read or written synchronously on the main thread: a slow
+    /// disk would stall typing and scrolling.
+    private static let ioQueue = DispatchQueue(label: "com.hudlite.app.chat-history-io", qos: .utility)
+
+    private static let stateLock = NSLock()
+    private static var _writeLocked = false
+    /// True after a failed load, until the user backs the file up and
+    /// resets. While true, save() refuses to write.
+    static var writeLocked: Bool { stateLock.withLock { _writeLocked } }
+    private static func setWriteLocked(_ value: Bool) { stateLock.withLock { _writeLocked = value } }
+
+    /// The first load, memoized: every save awaits it, so a save can
+    /// never race ahead of a corrupt-file verdict and overwrite the
+    /// original. Refreshed by every successful save; cleared by
+    /// backupAndReset() and resetForTests().
+    private static var loadTask: Task<ChatHistoryLoadResult, Never>?
+    private static func currentLoadTask() -> Task<ChatHistoryLoadResult, Never>? {
+        stateLock.withLock { loadTask }
+    }
+    private static func setLoadTask(_ task: Task<ChatHistoryLoadResult, Never>?) {
+        stateLock.withLock { loadTask = task }
+    }
+
+    private static func loadOnce() async -> ChatHistoryLoadResult {
+        await withCheckedContinuation { continuation in
+            ioQueue.async {
+                let url = fileURL
+                guard FileManager.default.fileExists(atPath: url.path) else {
+                    continuation.resume(returning: .empty)
+                    return
+                }
+                do {
+                    let data = try Data(contentsOf: url)
+                    let turns = try JSONDecoder().decode([ChatMessage].self, from: data)
+                    continuation.resume(returning: .loaded(turns.filter { $0.role != .system }))
+                } catch {
+                    setWriteLocked(true)
+                    continuation.resume(returning: .failed)
+                }
+            }
+        }
+    }
+
+    static func load() async -> ChatHistoryLoadResult {
+        if let task = currentLoadTask() { return await task.value }
+        let task = Task.detached { await loadOnce() }
+        setLoadTask(task)
+        return await task.value
     }
 
     /// Returns false when the history could not be written, so the
     /// chat can surface the failure instead of staying silent (P2-5).
-    /// A failed write never blocks sending the next message.
+    /// A failed write never blocks sending the next message. Returns
+    /// false without touching the file while the write lock is set.
     @discardableResult
-    static func save(_ turns: [ChatMessage]) -> Bool {
-        do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
-                                                    withIntermediateDirectories: true)
-            try JSONEncoder().encode(turns.filter { $0.role != .system }).write(to: fileURL, options: .atomic)
-            return true
-        } catch {
-            return false
+    static func save(_ turns: [ChatMessage]) async -> Bool {
+        guard await load() != .failed else { return false }
+        let stored = turns.filter { $0.role != .system }
+        let ok = await withCheckedContinuation { continuation in
+            ioQueue.async {
+                guard !writeLocked else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                do {
+                    try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(),
+                                                            withIntermediateDirectories: true)
+                    try JSONEncoder().encode(stored).write(to: fileURL, options: .atomic)
+                    continuation.resume(returning: true)
+                } catch {
+                    continuation.resume(returning: false)
+                }
+            }
         }
+        if ok { setLoadTask(Task { .loaded(stored) }) }
+        return ok
+    }
+
+    /// The still-present original file, for the export button. Only
+    /// meaningful while the write lock is set.
+    static var corruptFileURL: URL? { writeLocked ? fileURL : nil }
+
+    /// Moves the corrupt file aside (the original bytes are kept) and
+    /// unlocks writes. Returns the backup URL, or nil when there is
+    /// nothing to back up.
+    static func backupAndReset() async -> URL? {
+        await withCheckedContinuation { continuation in
+            ioQueue.async {
+                let backupURL = fileURL.deletingLastPathComponent()
+                    .appending(path: "chat-corrupt-\(Int(Date().timeIntervalSince1970)).json")
+                do {
+                    if FileManager.default.fileExists(atPath: fileURL.path) {
+                        try FileManager.default.moveItem(at: fileURL, to: backupURL)
+                    }
+                    setWriteLocked(false)
+                    setLoadTask(nil)
+                    continuation.resume(returning: backupURL)
+                } catch {
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    /// Tests only: clears the memoized load, the write lock and the
+    /// directory override so each test starts clean.
+    static func resetForTests() {
+        setLoadTask(nil)
+        setWriteLocked(false)
+        directoryOverride = nil
     }
 }
 

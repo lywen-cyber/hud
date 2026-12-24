@@ -15,17 +15,23 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     let id: UUID
     let role: Role
     let content: String
-    /// Set for a finished voice call: content holds the full
-    /// transcript, this holds its length in seconds.
+    /// Set for a finished voice call: this holds its length in seconds.
     var voiceCallSeconds: Int?
+    /// Groups the turns of one voice call so the display can still
+    /// render a single bubble. Nil for text messages and for calls
+    /// recorded before this field existed (those keep their merged
+    /// transcript in one message).
+    var voiceCallID: UUID?
 
-    private enum CodingKeys: String, CodingKey { case role, content, voiceCallSeconds }
+    private enum CodingKeys: String, CodingKey { case role, content, voiceCallSeconds, voiceCallID }
 
-    init(id: UUID = UUID(), role: Role, content: String, voiceCallSeconds: Int? = nil) {
+    init(id: UUID = UUID(), role: Role, content: String, voiceCallSeconds: Int? = nil,
+         voiceCallID: UUID? = nil) {
         self.id = id
         self.role = role
         self.content = content
         self.voiceCallSeconds = voiceCallSeconds
+        self.voiceCallID = voiceCallID
     }
 
     init(from decoder: Decoder) throws {
@@ -34,6 +40,19 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
         role = try values.decode(Role.self, forKey: .role)
         content = try values.decode(String.self, forKey: .content)
         voiceCallSeconds = try values.decodeIfPresent(Int.self, forKey: .voiceCallSeconds)
+        voiceCallID = try values.decodeIfPresent(UUID.self, forKey: .voiceCallID)
+    }
+
+    /// Splits a finished voice call's turns into one message per turn,
+    /// sharing one call id. Model history must see separate turns, not
+    /// one merged assistant message: the model would otherwise read
+    /// the user's spoken words as its own last reply.
+    static func fromVoiceCall(turns: [ChatMessage], seconds: Int) -> [ChatMessage] {
+        let callID = UUID()
+        return turns.map {
+            ChatMessage(id: $0.id, role: $0.role, content: $0.content,
+                        voiceCallSeconds: seconds, voiceCallID: callID)
+        }
     }
 }
 
@@ -46,7 +65,8 @@ enum OpenRouterClient {
             message.content.count <= 4000 ? message
                 : ChatMessage(id: message.id, role: message.role,
                               content: String(message.content.suffix(4000)),
-                              voiceCallSeconds: message.voiceCallSeconds)
+                              voiceCallSeconds: message.voiceCallSeconds,
+                              voiceCallID: message.voiceCallID)
         }
     }
 

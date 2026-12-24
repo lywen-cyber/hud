@@ -148,35 +148,25 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         attachScreenshot(app, named: "chat-markdown")
     }
 
-    /// Phone button starts a real call: the card, timer, waveform and
-    /// hangup appear, and the call reaches "listening" on the live
-    /// Worker + AssemblyAI session.
-    func testVoiceCallStartsFromPhoneButton() {
+    /// Without a saved Worker token the phone button must fail visibly
+    /// (error + retry in the control bar) instead of silently starting
+    /// a call with a baked-in credential. The built-in default token
+    /// was removed, so a fresh install has no credential to call with;
+    /// the live-call path now needs a token entered in Settings, which
+    /// a UI test cannot provide. Mirrors
+    /// testVoiceCallFailureShowsMessage, triggered by missing
+    /// credentials instead of an unreachable address.
+    func testVoiceCallWithoutTokenShowsError() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
         app.buttons["对话"].tap()
         XCTAssertTrue(app.textFields["chat-input"].waitForExistence(timeout: 10))
         app.buttons["voice-open-button"].tap()
-        XCTAssertTrue(app.staticTexts["voice-call-card"].waitForExistence(timeout: 10), "Voice call card did not appear")
-        XCTAssertTrue(app.buttons["voice-hangup"].waitForExistence(timeout: 10), "Hangup button did not appear")
-        // Status lives in the control bar now (the card header no
-        // longer repeats it); poll that one for "listening".
-        let status = app.descendants(matching: .any)["voice-control-status"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10), "Voice status is missing")
-        // Poll the status label directly: expectation plus XCTWaiter
-        // trips the unwaited-expectation check, and
-        // waitForExpectations hides what the call actually did.
-        let deadline = Date().addingTimeInterval(30)
-        var reachedListening = false
-        while Date() < deadline {
-            if status.label == "在听…" { reachedListening = true; break }
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        if !reachedListening {
-            XCTFail("Call did not reach listening; status is now: \(status.label)")
-        }
-        app.buttons["voice-hangup"].tap()
+        let error = app.descendants(matching: .any)["voice-error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 30), "No visible error after the voice call failed without a token")
+        XCTAssertTrue(app.buttons["voice-retry"].exists, "Retry button is missing after failure")
+        XCTAssertFalse(app.descendants(matching: .any)["voice-control-status"].exists, "Status line should be replaced by the error")
     }
 
     /// With the Worker unreachable the call must fail visibly in the

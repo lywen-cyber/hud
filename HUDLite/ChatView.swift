@@ -44,6 +44,9 @@ struct ChatView: View {
     /// A failed chat-history write (P2-5): the chat still works, but
     /// the history may not survive a relaunch until a save lands.
     @State private var historySaveFailed = false
+    /// A failed chat-history load (corrupt file): writes are locked
+    /// until the user exports the original and resets after backup.
+    @State private var historyCorrupted = false
     @State private var showSettings = false
     @State private var voiceActive = false
     @State private var showMemory = false
@@ -62,6 +65,40 @@ struct ChatView: View {
     @State private var openingIdeaID: UUID?
     @State private var actionNote: String?
     @StateObject private var voice = VoiceCallController()
+
+    /// Consecutive turns of one voice call render as a single bubble;
+    /// every other message is its own group.
+    private struct MessageGroup: Identifiable {
+        var id: UUID
+        var messages: [ChatMessage]
+        var isVoiceCall: Bool { messages.first?.voiceCallSeconds != nil }
+        var voiceSeconds: Int? { messages.first?.voiceCallSeconds }
+        /// New calls store one message per turn; older calls keep the
+        /// whole transcript in a single message.
+        var isSplitCall: Bool { messages.first?.voiceCallID != nil }
+        /// Messages that get an action bar: every assistant message,
+        /// except a split voice call gets one bar for the whole call,
+        /// keyed by its last assistant turn.
+        var actionMessages: [ChatMessage] {
+            let assistants = messages.filter { $0.role == .assistant }
+            if isSplitCall { return assistants.last.map { [$0] } ?? [] }
+            return assistants
+        }
+    }
+
+    private var messageGroups: [MessageGroup] {
+        var groups: [MessageGroup] = []
+        for message in messages {
+            if let callID = message.voiceCallID,
+               let last = groups.last,
+               last.messages.first?.voiceCallID == callID {
+                groups[groups.count - 1].messages.append(message)
+            } else {
+                groups.append(MessageGroup(id: message.id, messages: [message]))
+            }
+        }
+        return groups
+    }
 
     var body: some View {
         ScrollViewReader { reader in
@@ -96,25 +133,30 @@ struct ChatView: View {
                                 .foregroundStyle(ExpeditionStyle.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        ForEach(messages) { message in
+                        ForEach(messageGroups) { group in
                             VStack(alignment: .leading, spacing: 8) {
-                                if let seconds = message.voiceCallSeconds {
-                                    voiceCallBubble(message, seconds: seconds)
+                                if group.isVoiceCall, let seconds = group.voiceSeconds {
+                                    voiceCallBubble(group, seconds: seconds)
                                 } else {
-                                HStack {
-                                    if message.role == .user { Spacer(minLength: 48) }
-                                    MarkdownText(text: message.content, font: .body)
-                                        .foregroundStyle(message.role == .user
-                                                         ? ExpeditionStyle.onMint : ExpeditionStyle.ink)
-                                        .padding(12)
-                                        .background(message.role == .user
-                                                    ? ExpeditionStyle.mintFill : ExpeditionStyle.panel,
-                                                    in: RoundedRectangle(cornerRadius: 16))
-                                        .textSelection(.enabled)
-                                    if message.role == .assistant { Spacer(minLength: 48) }
+                                    ForEach(group.messages) { message in
+                                        HStack {
+                                            if message.role == .user { Spacer(minLength: 48) }
+                                            MarkdownText(text: message.content, font: .body)
+                                                .foregroundStyle(message.role == .user
+                                                                 ? ExpeditionStyle.onMint : ExpeditionStyle.ink)
+                                                .padding(12)
+                                                .background(message.role == .user
+                                                            ? ExpeditionStyle.mintFill : ExpeditionStyle.panel,
+                                                            in: RoundedRectangle(cornerRadius: 16))
+                                                .textSelection(.enabled)
+                                            if message.role == .assistant { Spacer(minLength: 48) }
+                                        }
+                                    }
                                 }
-                                }
-                                if message.role == .assistant {
+                                // A split voice call gets one action bar
+                                // for the whole call (as before); text
+                                // messages keep one per message.
+                                ForEach(group.actionMessages) { message in
                                     actionBar(for: message)
                                     if let actions = proposed[message.id] {
                                         ForEach(actions) { action in
@@ -134,7 +176,7 @@ struct ChatView: View {
                                     }
                                 }
                             }
-                            .id(message.id)
+                            .id(group.id)
                         }
                         if voiceActive {
                             VoiceCallCard(controller: voice)
@@ -151,8 +193,8 @@ struct ChatView: View {
                     .padding(16)
                 }
                 .onChange(of: messages.count) { _, _ in
-                    if let last = messages.last {
-                        scrollToBottom(reader, id: last.id)
+                    if let group = messageGroups.last {
+                        scrollToBottom(reader, id: group.id)
                     }
                 }
                 .onChange(of: isSending) { _, sending in
@@ -231,12 +273,25 @@ struct ChatView: View {
             }
         }
         .onAppear {
-            if messages.isEmpty {
-                messages = ChatHistoryStore.load()
+            Task {
+                switch await ChatHistoryStore.load() {
+                case .empty:
+                    break
+                case .loaded(let turns):
+                    if messages.isEmpty { messages = turns }
+                case .failed:
+                    historyCorrupted = true
+                }
             }
         }
         .onChange(of: messages) { _, newValue in
-            historySaveFailed = !ChatHistoryStore.save(newValue)
+            Task {
+                // While the history is corrupt, save() already refuses
+                // to write; skip it here so the save-failed banner
+                // does not pile onto the corruption banner.
+                guard !historyCorrupted, !ChatHistoryStore.writeLocked else { return }
+                historySaveFailed = !(await ChatHistoryStore.save(newValue))
+            }
         }
         .onChange(of: store.chatOpeningRequest) { _, request in
             guard let request else { return }
@@ -248,18 +303,17 @@ struct ChatView: View {
 
     private func startVoiceCall() {
         voice.onCallEnded = { turns, seconds in
-            let transcript = turns.map {
-                ($0.role == .user ? "你：" : "AI：") + $0.content
-            }.joined(separator: "\n")
-            messages.append(ChatMessage(role: .assistant, content: transcript,
-                                        voiceCallSeconds: seconds))
+            // One message per turn, sharing one call id: the model
+            // history sees separate turns, the display still renders
+            // a single bubble (see messageGroups).
+            messages.append(contentsOf: ChatMessage.fromVoiceCall(turns: turns, seconds: seconds))
         }
         voiceActive = true
         let topic = messages.suffix(5).map(\.content).joined(separator: "\n")
         voice.start(history: messages, context: AssistantContext.build(store: store, topic: topic))
     }
 
-    private func voiceCallBubble(_ message: ChatMessage, seconds: Int) -> some View {
+    private func voiceCallBubble(_ group: MessageGroup, seconds: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: "phone.fill")
@@ -269,10 +323,28 @@ struct ChatView: View {
                     .font(.subheadline.bold())
                     .foregroundStyle(ExpeditionStyle.ink)
             }
-            MarkdownText(text: message.content, font: .caption)
-                .foregroundStyle(ExpeditionStyle.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+            if group.isSplitCall {
+                // New calls store one message per turn; prefix each
+                // turn here so the bubble reads like the transcript.
+                ForEach(group.messages) { turn in
+                    HStack(alignment: .top, spacing: 2) {
+                        Text(turn.role == .user ? "你：" : "AI：")
+                            .font(.caption.bold())
+                            .foregroundStyle(ExpeditionStyle.ink)
+                        MarkdownText(text: turn.content, font: .caption)
+                            .foregroundStyle(ExpeditionStyle.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                }
+            } else if let message = group.messages.first {
+                // Calls recorded before the split keep their merged
+                // transcript (prefixes already in the content).
+                MarkdownText(text: message.content, font: .caption)
+                    .foregroundStyle(ExpeditionStyle.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -384,7 +456,7 @@ struct ChatView: View {
                         .foregroundStyle(.red)
                     Spacer(minLength: 0)
                     Button("重试") {
-                        historySaveFailed = !ChatHistoryStore.save(messages)
+                        Task { historySaveFailed = !(await ChatHistoryStore.save(messages)) }
                     }
                     .font(.footnote.bold())
                     .accessibilityIdentifier("chat-history-retry")
@@ -395,6 +467,34 @@ struct ChatView: View {
                     .accessibilityIdentifier("chat-history-export")
                 }
                 .accessibilityIdentifier("chat-history-save-error")
+            }
+            if historyCorrupted {
+                // The original file is untouched and still on disk:
+                // export it before resetting, or it is gone for good.
+                HStack(spacing: 12) {
+                    Text("聊天记录文件损坏了，已停止写入，原文件还在。")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                    Spacer(minLength: 0)
+                    if let corruptURL = ChatHistoryStore.corruptFileURL {
+                        ShareLink(item: corruptURL, preview: SharePreview("损坏的聊天记录")) {
+                            Text("导出原文件")
+                                .font(.footnote.bold())
+                        }
+                        .accessibilityIdentifier("chat-history-export-corrupt")
+                    }
+                    Button("备份后重置") {
+                        Task {
+                            if await ChatHistoryStore.backupAndReset() != nil {
+                                historyCorrupted = false
+                                historySaveFailed = !(await ChatHistoryStore.save(messages))
+                            }
+                        }
+                    }
+                    .font(.footnote.bold())
+                    .accessibilityIdentifier("chat-history-reset-after-backup")
+                }
+                .accessibilityIdentifier("chat-history-corrupt")
             }
             if voiceActive {
                 VoiceControlBar(controller: voice, onHangUp: { voiceActive = false }, onRetry: { startVoiceCall() })
