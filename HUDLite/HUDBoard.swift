@@ -12,14 +12,13 @@ struct TrainingSession {
     }
 
     static let exercises = [
-        Exercise(name: "深蹲", sets: 5, repetitions: 100),
-        Exercise(name: "推肩", sets: 5, repetitions: 100),
-        Exercise(name: "俯卧撑", sets: 5, repetitions: 50),
-        Exercise(name: "单臂划船", sets: 5, repetitions: 50),
-        Exercise(name: "空击", sets: 1, repetitions: 0)
+        Exercise(name: "深蹲", sets: 4, repetitions: 50),
+        Exercise(name: "推肩", sets: 4, repetitions: 50),
+        Exercise(name: "俯卧撑", sets: 4, repetitions: 50),
+        Exercise(name: "单臂划船", sets: 4, repetitions: 50)
     ]
     static let restSeconds = 60
-    static let boxingSeconds = 300
+    static var totalSets: Int { exercises.reduce(0) { $0 + $1.sets } }
 
     enum Phase { case active, resting, finished }
     private(set) var counts: [String: Int]
@@ -27,8 +26,6 @@ struct TrainingSession {
     private(set) var exerciseIndex = 0
     private(set) var repetitionsLeft = 0
     private(set) var restUntil: Date?
-    private(set) var boxingUntil: Date?
-    private(set) var boxingSecondsLeft = boxingSeconds
 
     init(counts: [String: Int] = [:]) {
         self.counts = counts
@@ -46,7 +43,6 @@ struct TrainingSession {
     var completedCount: Int {
         Self.exercises.reduce(0) { $0 + min(max(counts[$1.name] ?? 0, 0), $1.sets) }
     }
-    var isBoxingRunning: Bool { boxingUntil != nil }
 
     private mutating func findNextSet() {
         for (index, item) in Self.exercises.enumerated() {
@@ -72,8 +68,6 @@ struct TrainingSession {
     mutating func finishSet(at now: Date) {
         guard phase == .active, let exercise else { return }
         counts[exercise.name] = min((counts[exercise.name] ?? 0) + 1, exercise.sets)
-        boxingUntil = nil
-        boxingSecondsLeft = Self.boxingSeconds
         findNextSet()
         if phase != .finished {
             phase = .resting
@@ -97,27 +91,6 @@ struct TrainingSession {
     func restSecondsLeft(at now: Date) -> Int {
         guard let restUntil else { return 0 }
         return max(0, Int(ceil(restUntil.timeIntervalSince(now))))
-    }
-
-    mutating func toggleBoxing(at now: Date) {
-        guard phase == .active, exercise?.name == "空击" else { return }
-        if let boxingUntil {
-            boxingSecondsLeft = max(0, Int(ceil(boxingUntil.timeIntervalSince(now))))
-            self.boxingUntil = nil
-        } else {
-            boxingUntil = now.addingTimeInterval(TimeInterval(boxingSecondsLeft))
-        }
-    }
-
-    /// Returns true when the five-minute timer reaches zero.
-    mutating func updateBoxing(at now: Date) -> Bool {
-        guard phase == .active, let boxingUntil else { return false }
-        boxingSecondsLeft = max(0, Int(ceil(boxingUntil.timeIntervalSince(now))))
-        if boxingSecondsLeft == 0 {
-            self.boxingUntil = nil
-            return true
-        }
-        return false
     }
 
     /// Reuses the board's day key, cap, and plan behavior for each set.
@@ -165,29 +138,21 @@ private struct TrainingSessionView: View {
                             .buttonStyle(.borderedProminent)
                     } else if let exercise = session.exercise {
                         Text(exercise.name).font(.largeTitle.bold())
-                        if exercise.name == "空击" {
-                            Text("5 分钟 · 今日最后一项")
-                            Text(String(format: "%d:%02d", session.boxingSecondsLeft / 60, session.boxingSecondsLeft % 60))
-                                .font(.system(size: 72, weight: .bold, design: .rounded).monospacedDigit())
-                            Button(session.isBoxingRunning ? "暂停" : "开始") { toggleBoxing() }
-                                .buttonStyle(.borderedProminent)
-                        } else {
-                            Text("第 \(session.setNumber) 组 / 共 \(exercise.sets) 组")
-                            Button { tapRepetition() } label: {
-                                VStack(spacing: 10) {
-                                    Text("本组还剩")
-                                    Text("\(session.repetitionsLeft)")
-                                        .font(.system(size: 76, weight: .bold, design: .rounded).monospacedDigit())
-                                    Text("点一下，完成 1 个")
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 220)
-                                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 24))
+                        Text("第 \(session.setNumber) 组 / 共 \(exercise.sets) 组")
+                        Button { tapRepetition() } label: {
+                            VStack(spacing: 10) {
+                                Text("本组还剩")
+                                Text("\(session.repetitionsLeft)")
+                                    .font(.system(size: 76, weight: .bold, design: .rounded).monospacedDigit())
+                                Text("点一下，完成 1 个")
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(exercise.name)第\(session.setNumber)组，还剩\(session.repetitionsLeft)个，点按完成一个")
-                            Button("完成这组") { completeSet() }
-                                .buttonStyle(.borderedProminent)
+                            .frame(maxWidth: .infinity, minHeight: 220)
+                            .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 24))
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(exercise.name)第\(session.setNumber)组，还剩\(session.repetitionsLeft)个，点按完成一个")
+                        Button("完成这组") { completeSet() }
+                            .buttonStyle(.borderedProminent)
                     }
                 }
                 Spacer(minLength: 0)
@@ -217,8 +182,7 @@ private struct TrainingSessionView: View {
 
     private func announceCurrent(_ session: TrainingSession) {
         guard let exercise = session.exercise else { return }
-        let group = exercise.name == "空击" ? "五分钟" : "第\(session.setNumber)组"
-        speak("\(exercise.name)，\(group)")
+        speak("\(exercise.name)，第\(session.setNumber)组")
     }
 
     private func startSession() {
@@ -259,21 +223,12 @@ private struct TrainingSessionView: View {
         announceCurrent(current)
     }
 
-    private func toggleBoxing() {
-        guard var current = session else { return }
-        current.toggleBoxing(at: Date())
-        session = current
-    }
-
     private func tick(at date: Date) {
         now = date
         guard var current = session else { return }
         if current.updateRest(at: date) {
             session = current
             announceCurrent(current)
-        } else if current.updateBoxing(at: date) {
-            session = current
-            completeSet()
         } else {
             session = current
         }
@@ -505,19 +460,16 @@ struct HUDBoardSection: View {
     // MARK: - Fitness grid (reads today's DailyCheck; tap 打卡 to edit)
     private var fitnessCard: some View {
         let counts = store.data.days[HUDStore.dayKey(now)]?.exerciseCounts
-        let exercises: [(name: String, unit: String)] = [
-            ("深蹲", "每组 100"), ("推肩", "每组 100"),
-            ("俯卧撑", "每组 50"), ("单臂划船", "每组 50"),
-        ]
-        let done = exercises.reduce(0) { $0 + min(counts?[$1.name] ?? 0, 5) }
-            + ((counts?["空击"] ?? 0) > 0 ? 1 : 0)
+        let exercises = TrainingSession.exercises
+        let done = exercises.reduce(0) { $0 + min(max(counts?[$1.name] ?? 0, 0), $1.sets) }
+        let total = TrainingSession.totalSets
         return HUDCard(.survival, scheme: scheme) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("生存")
                         .font(.headline)
                     Spacer()
-                    PillBadge(text: "今日 \(done)/21", color: HUDTheme.survivalText)
+                    PillBadge(text: "今日 \(done)/\(total)", color: HUDTheme.survivalText)
                     Button("打卡") { sheet = .fitness }
                         .font(.footnote.bold())
                         .foregroundColor(HUDTheme.survivalText)
@@ -535,39 +487,22 @@ struct HUDBoardSection: View {
 
                 Button { showingTrainingSession = true } label: {
                     HStack {
-                        Label(done == 21 ? "查看今日训练" : "开始训练", systemImage: "figure.strengthtraining.traditional")
+                        Label(done == total ? "查看今日训练" : "开始训练", systemImage: "figure.strengthtraining.traditional")
                         Spacer()
-                        Text("今日 \(done)/21").monospacedDigit()
+                        Text("今日 \(done)/\(total)").monospacedDigit()
                     }
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("start-training")
-                .accessibilityHint("今日已完成 \(done) 组，共 21 组")
+                .accessibilityHint("今日已完成 \(done) 组，共 \(total) 组")
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                     ForEach(exercises, id: \.name) { ex in
-                        exerciseRow(name: ex.name, unit: ex.unit, done: min(counts?[ex.name] ?? 0, 5))
+                        exerciseRow(name: ex.name, unit: "每组 \(ex.repetitions)",
+                                    done: min(max(counts?[ex.name] ?? 0, 0), ex.sets), sets: ex.sets)
                     }
                 }
-
-                HStack {
-                    Text("空击")
-                        .font(.subheadline.weight(.semibold))
-                    Text("5 分钟")
-                        .font(.caption)
-                        .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
-                    Spacer()
-                    Button { incrementExercise("空击", cap: 1) } label: {
-                        fitnessCell(done: (counts?["空击"] ?? 0) > 0)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled((counts?["空击"] ?? 0) > 0)
-                    .accessibilityLabel("空击\((counts?["空击"] ?? 0) > 0 ? "，已完成" : "，点按记为完成")")
-                }
-                .foregroundColor(HUDTheme.survivalText)
             }
         }
     }
@@ -586,7 +521,7 @@ struct HUDBoardSection: View {
         }
     }
 
-    private func exerciseRow(name: String, unit: String, done: Int) -> some View {
+    private func exerciseRow(name: String, unit: String, done: Int, sets: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             // Name gets the full column width (unit goes underneath)
             // so it never truncates in the half-width column; the
@@ -600,7 +535,7 @@ struct HUDBoardSection: View {
                         .foregroundColor(HUDTheme.survivalText.opacity(HUDTheme.cardSubtitleOpacity))
                 }
                 Spacer(minLength: 4)
-                if done == 5 {
+                if done == sets {
                     Text("✓完成")
                         .font(.caption2.bold())
                         .padding(.horizontal, 6)
@@ -610,16 +545,16 @@ struct HUDBoardSection: View {
                 }
             }
             HStack(spacing: 3) {
-                ForEach(0..<5, id: \.self) { i in
-                    Button { incrementExercise(name, cap: 5) } label: {
+                ForEach(0..<sets, id: \.self) { i in
+                    Button { incrementExercise(name, cap: sets) } label: {
                         fitnessCell(done: i < done)
                             .frame(width: 24, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(done >= 5)
-                    .accessibilityLabel(done >= 5
-                        ? "\(name) 已完成 5 组"
+                    .disabled(done >= sets)
+                    .accessibilityLabel(done >= sets
+                        ? "\(name) 已完成 \(sets) 组"
                         : "\(name) 第 \(i + 1) 组\(i < done ? "，已完成" : "")，点按加一组")
                 }
             }
@@ -627,8 +562,8 @@ struct HUDBoardSection: View {
         .foregroundColor(HUDTheme.survivalText)
         .background(
             LinearGradient(
-                colors: [Color(hex: "8ECBF8").opacity(done == 5 ? 0.20 : 0),
-                         Color(hex: "63C7DE").opacity(done == 5 ? 0.10 : 0)],
+                colors: [Color(hex: "8ECBF8").opacity(done == sets ? 0.20 : 0),
+                         Color(hex: "63C7DE").opacity(done == sets ? 0.10 : 0)],
                 startPoint: .topLeading, endPoint: .bottomTrailing)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10))
