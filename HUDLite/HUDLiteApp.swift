@@ -11,6 +11,9 @@ struct HUDLiteApp: App {
             ContentView().environmentObject(store)
                 .preferredColorScheme(theme.scheme)
                 .onAppear {
+                    // Settle yesterday before anything else reads the
+                    // board: an idle day costs 1 will (see GameRules).
+                    store.settleDayIfNeeded()
                     NotificationManager.requestAuthorizationIfNeeded()
                     // Calendar/Health access is NOT asked here on purpose:
                     // the HealthKit sheet would cover the whole app on
@@ -35,6 +38,7 @@ struct HUDLiteApp: App {
                     // can be killed in the background.
                     if newPhase != .active { store.flushPendingWrites() }
                     if newPhase == .active {
+                        store.settleDayIfNeeded()
                         CalendarSignals.refresh()
                         Task { await HealthSignals.refresh() }
                         NotificationManager.scheduleAllAlerts(store: store)

@@ -94,16 +94,23 @@ struct TrainingSession {
     }
 
     /// Reuses the board's day key, cap, and plan behavior for each set.
+    /// Also pays the game rewards for the set (see GameRules): a tap at
+    /// the cap completes no new set and earns nothing.
     @MainActor
     static func recordSet(_ name: String, at date: Date, in data: inout HUDData) {
         guard let exercise = exercises.first(where: { $0.name == name }) else { return }
         let key = HUDStore.dayKey(date)
-        var check = data.days[key] ?? DailyCheck()
+        let oldCheck = data.days[key]
+        var check = oldCheck ?? DailyCheck()
         var counts = check.exerciseCounts ?? [:]
-        counts[name] = min((counts[name] ?? 0) + 1, exercise.sets)
+        let before = counts[name] ?? 0
+        counts[name] = min(before + 1, exercise.sets)
         check.exerciseCounts = counts
         if check.plan == .unset { check.plan = .training }
         data.days[key] = check
+        if counts[name]! > before {
+            GameRules.applyExerciseChange(to: &data, dayKey: key, oldCheck: oldCheck, newCheck: check)
+        }
     }
 }
 
@@ -487,17 +494,11 @@ struct HUDBoardSection: View {
     }
 
     /// Tapping a grid cell records one more set for today (capped at
-    /// the board's display cap) without opening the editor.
-    private func incrementExercise(_ name: String, cap: Int) {
-        let key = HUDStore.dayKey(now)
-        _ = store.update { data in
-            var check = data.days[key] ?? DailyCheck()
-            var counts = check.exerciseCounts ?? [:]
-            counts[name] = min((counts[name] ?? 0) + 1, cap)
-            check.exerciseCounts = counts
-            if check.plan == .unset { check.plan = .training }
-            data.days[key] = check
-        }
+    /// the exercise's set count) without opening the editor. Goes
+    /// through TrainingSession.recordSet so the game rewards apply
+    /// exactly like a set finished in the guided session.
+    private func incrementExercise(_ name: String) {
+        _ = store.update { TrainingSession.recordSet(name, at: now, in: &$0) }
     }
 
     private func exerciseRow(name: String, unit: String, done: Int, sets: Int) -> some View {
@@ -525,7 +526,7 @@ struct HUDBoardSection: View {
             }
             HStack(spacing: 3) {
                 ForEach(0..<sets, id: \.self) { i in
-                    Button { incrementExercise(name, cap: sets) } label: {
+                    Button { incrementExercise(name) } label: {
                         fitnessCell(done: i < done)
                             .frame(width: 24, height: 44)
                             .contentShape(Rectangle())
