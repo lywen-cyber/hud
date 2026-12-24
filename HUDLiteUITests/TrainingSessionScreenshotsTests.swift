@@ -149,7 +149,10 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: 10), "Voice status is missing")
         let listening = NSPredicate(format: "label == '在听…'")
         expectation(for: listening, evaluatedWith: status, handler: nil)
-        waitForExpectations(timeout: 30)
+        let reached = expectation(for: listening, evaluatedWith: status, handler: nil)
+        if XCTWaiter.wait(for: [reached], timeout: 30) != .completed {
+            XCTFail("Call did not reach listening; status is now: \(status.label)")
+        }
         app.buttons["voice-hangup"].tap()
     }
 
