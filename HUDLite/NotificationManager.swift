@@ -107,7 +107,34 @@ enum NotificationManager {
               let signals = try? await ChatWorkerClient.stored().fetchSignals()
         else { return }
         remoteSignals = signals
+        router.remoteSignalsVersion += 1
         scheduleAllAlerts(store: store)
+    }
+
+    /// Test hook: replace the fetched list (production path is
+    /// refreshRemoteSignals, which reads the Worker).
+    @MainActor
+    static func setRemoteSignalsForTests(_ signals: [RemoteSignal]) {
+        remoteSignals = signals
+        router.remoteSignalsVersion += 1
+    }
+
+    /// Read/dismiss state for remote signals. Raw Worker ids are stored
+    /// in HUDData (readSignalIDs / dismissedSignalIDs), not in readIDs:
+    /// update() prunes readIDs down to local alert ids.
+    @MainActor
+    static func visibleRemoteSignals(store: HUDStore) -> [RemoteSignal] {
+        remoteSignals.filter { !store.data.dismissedSignalIDs.contains($0.id) }
+    }
+
+    @MainActor
+    static func isRemoteSignalRead(_ signal: RemoteSignal, store: HUDStore) -> Bool {
+        store.data.readSignalIDs.contains(signal.id)
+    }
+
+    @MainActor
+    static func hasUnreadRemoteSignals(store: HUDStore) -> Bool {
+        visibleRemoteSignals(store: store).contains { !isRemoteSignalRead($0, store: store) }
     }
 
     // MARK: - Calendar event time label
@@ -216,7 +243,12 @@ enum NotificationManager {
     static func scheduleAllAlerts(store: HUDStore, on date: Date = Date()) {
         var alerts = store.alerts(on: date)
             .filter { !store.data.readIDs.contains($0.id) }
-        alerts += remoteSignals.map {
+        // Read or cleared remote signals do not re-notify; the
+        // in-app list is where they live now.
+        alerts += remoteSignals.filter {
+            !store.data.readSignalIDs.contains($0.id)
+                && !store.data.dismissedSignalIDs.contains($0.id)
+        }.map {
             HUDStore.Alert(id: "remote-\($0.id)", title: $0.title,
                            detail: $0.content, missionID: UUID())
         }
@@ -293,6 +325,13 @@ enum NotificationManager {
                 let content = UNMutableNotificationContent()
                 content.title = alert.title
                 content.body = alert.detail
+                if alert.id.hasPrefix("remote-") {
+                    // Tapping opens the signal in the inbox.
+                    content.userInfo = [
+                        "kind": "signal",
+                        "signalID": String(alert.id.dropFirst("remote-".count)),
+                    ]
+                }
                 content.sound = .default
                 let components = Calendar.current.dateComponents(
                     [.year, .month, .day, .hour, .minute], from: fireDate)
@@ -313,6 +352,11 @@ final class NotificationRouter: ObservableObject {
     /// Morning-brief notification tapped: open Today, where the brief
     /// for the new day is generated on open.
     @Published var pendingBrief = false
+    /// Remote-signal notification tapped: the inbox opens that signal.
+    @Published var pendingSignalID: String?
+    /// Bumped whenever the fetched remote list changes, so views that
+    /// read the static list re-render.
+    @Published var remoteSignalsVersion = 0
 }
 
 /// Receives notification taps (and foreground presentation) and routes
@@ -327,21 +371,30 @@ final class NotificationResponseDelegate: NSObject, UNUserNotificationCenterDele
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let info = response.notification.request.content.userInfo
-        if let kind = info["kind"] as? String, kind == "briefing" {
+        switch info["kind"] as? String {
+        case "briefing":
             // Morning brief: the brief itself is generated when the app
             // opens; the tap just opens Today.
             Task { @MainActor in NotificationManager.router.pendingBrief = true }
-        } else if let kind = info["kind"] as? String, kind == "calendar",
-           let id = info["eventID"] as? String,
-           let title = info["title"] as? String,
-           let start = info["start"] as? TimeInterval,
-           let end = info["end"] as? TimeInterval {
-            let event = CalendarSignals.UpcomingEvent(
-                id: id, title: title,
-                start: Date(timeIntervalSince1970: start),
-                end: Date(timeIntervalSince1970: end),
-                allDay: false)
-            Task { @MainActor in NotificationManager.router.pendingEvent = event }
+        case "signal":
+            // Remote signal: the inbox opens that signal's detail.
+            if let signalID = info["signalID"] as? String {
+                Task { @MainActor in NotificationManager.router.pendingSignalID = signalID }
+            }
+        case "calendar":
+            if let id = info["eventID"] as? String,
+               let title = info["title"] as? String,
+               let start = info["start"] as? TimeInterval,
+               let end = info["end"] as? TimeInterval {
+                let event = CalendarSignals.UpcomingEvent(
+                    id: id, title: title,
+                    start: Date(timeIntervalSince1970: start),
+                    end: Date(timeIntervalSince1970: end),
+                    allDay: false)
+                Task { @MainActor in NotificationManager.router.pendingEvent = event }
+            }
+        default:
+            break
         }
         completionHandler()
     }

@@ -6,6 +6,8 @@ struct MessagesView: View {
     @State private var showInbox = false
     @State private var crewMission: Mission?
     @State private var showNewMission = false
+    @StateObject private var router = NotificationManager.router
+    @State private var selectedSignal: RemoteSignal?
 
     var body: some View {
         NavigationStack {
@@ -28,15 +30,34 @@ struct MessagesView: View {
         .sheet(isPresented: $showNewMission) {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
         }
+        .sheet(item: $selectedSignal) { signal in
+            NavigationStack { RemoteSignalDetailView(signal: signal) }
+        }
+        .onChange(of: router.pendingSignalID) { _, signalID in
+            // Remote-signal notification tap: open the inbox on that signal.
+            guard let signalID else { return }
+            showInbox = true
+            selectedSignal = NotificationManager.visibleRemoteSignals(store: store)
+                .first { $0.id == signalID }
+            router.pendingSignalID = nil
+        }
+        .onChange(of: showInbox) { _, open in
+            // Refresh the remote list when the inbox opens, so a signal
+            // fetched since launch is already there.
+            guard open else { return }
+            Task { await NotificationManager.refreshRemoteSignals(store: store) }
+        }
     }
 
     private var inboxHasUnread: Bool {
         store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) })
+            || NotificationManager.hasUnreadRemoteSignals(store: store)
     }
 
     private var inboxSheet: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let alerts = store.alerts(on: context.date)
+            let remote = NotificationManager.visibleRemoteSignals(store: store)
             // Same single brief as Today: Worker text when cached for
             // today, else the local four lines ("本机版").
             let brief = MorningBrief.lines(store: store, on: context.date)
@@ -86,6 +107,31 @@ struct MessagesView: View {
                                         ExpeditionRowContent {
                                             ExpeditionRowTitle(alert.title)
                                             ExpeditionRowDescription(alert.detail)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle("远端信号")
+                    if remote.isEmpty {
+                        Text("暂无远端信号").foregroundStyle(.secondary)
+                    } else {
+                        ExpeditionRowGroup {
+                            ForEach(remote) { signal in
+                                Button { selectedSignal = signal } label: {
+                                    ExpeditionRow {
+                                        ExpeditionRowIcon("waveform.path")
+                                        ExpeditionRowContent {
+                                            ExpeditionRowTitle(signal.title)
+                                            ExpeditionRowDescription(signal.content)
+                                        }
+                                        if !NotificationManager.isRemoteSignalRead(signal, store: store) {
+                                            Circle().fill(ExpeditionStyle.mint)
+                                                .frame(width: 8, height: 8)
                                         }
                                     }
                                 }

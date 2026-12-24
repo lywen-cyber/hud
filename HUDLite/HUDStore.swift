@@ -110,6 +110,12 @@ struct HUDData: Codable, Sendable {
     var reserve = 0.0
     var monthlyCost = 0.0
     var readIDs = Set<String>()
+    /// Remote-signal ids (raw Worker ids) the user has read in-app.
+    /// Separate from readIDs: update() prunes readIDs down to local
+    /// alert ids, so remote read markers would be dropped there.
+    var readSignalIDs: Set<String> = []
+    /// Remote-signal ids the user cleared from the signal list.
+    var dismissedSignalIDs: Set<String> = []
     var backendRequest: MuseRequest?
     var museRequest: MuseRequest?
     var museAppliedIDs: Set<UUID>?
@@ -250,6 +256,7 @@ extension HUDData {
         case reserve, monthlyCost, readIDs, backendRequest, museRequest
         case museAppliedIDs, gold, diamonds, willFilled, cognition, feed, market
         case lastSettledDay, rewardedRoutineDays, rewardedMissionIDs
+        case readSignalIDs, dismissedSignalIDs
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -272,6 +279,8 @@ extension HUDData {
         reserve = try c.decodeIfPresent(Double.self, forKey: .reserve) ?? 0
         monthlyCost = try c.decodeIfPresent(Double.self, forKey: .monthlyCost) ?? 0
         readIDs = try c.decodeIfPresent(Set<String>.self, forKey: .readIDs) ?? []
+        readSignalIDs = try c.decodeIfPresent(Set<String>.self, forKey: .readSignalIDs) ?? []
+        dismissedSignalIDs = try c.decodeIfPresent(Set<String>.self, forKey: .dismissedSignalIDs) ?? []
         // A malformed pending request must not brick the whole file,
         // but dropping it silently would leave the user thinking a
         // job is still being tracked. Distinguish missing/null

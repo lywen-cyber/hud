@@ -85,6 +85,11 @@ struct ContentView: View {
                     notificationRouter.pendingBrief = false
                 }
             }
+            .onChange(of: notificationRouter.pendingSignalID) { _, signalID in
+                // Remote-signal notification tap: the 对话 tab's inbox
+                // opens that signal; MessagesView consumes the id.
+                if signalID != nil { tab = .dialogue }
+            }
 
             // Floating frosted-glass capsule nav (HUD Lite style).
             // Sits flush on the physical bottom edge (gap 0).
@@ -139,7 +144,8 @@ struct ContentView: View {
             ForEach(Tab.allCases, id: \.self) { item in
                 let hasUnread = item == .dialogue
                     && (store.data.feed.contains(where: \.unread)
-                        || store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) }))
+                        || store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) })
+                        || NotificationManager.hasUnreadRemoteSignals(store: store))
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { tab = item }
                 } label: {

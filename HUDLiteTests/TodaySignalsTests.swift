@@ -36,4 +36,82 @@ final class TodaySignalsTests: XCTestCase {
         XCTAssertFalse(invitation.contains("核对隐私说明"))
         store.flushPendingWrites()
     }
+
+    // MARK: - P1-10: remote signals in the shared list, with read/clear state
+
+    private func testSignals() -> [RemoteSignal] {
+        [
+            RemoteSignal(id: "s1", title: "一", content: "内容一", type: "info",
+                         createdAt: "2026-12-24T00:00:00Z", expiresAt: nil),
+            RemoteSignal(id: "s2", title: "二", content: "内容二", type: "info",
+                         createdAt: "2026-12-24T00:00:00Z", expiresAt: nil),
+        ]
+    }
+
+    @MainActor
+    private func tempStore() -> (HUDStore, URL) {
+        let file = FileManager.default.temporaryDirectory
+            .appending(path: "hud-signals-\(UUID().uuidString).json")
+        return (HUDStore(file: file), file)
+    }
+
+    @MainActor
+    func testVisibleRemoteSignalsFiltersDismissed() {
+        NotificationManager.setRemoteSignalsForTests(testSignals())
+        defer { NotificationManager.setRemoteSignalsForTests([]) }
+        let (store, file) = tempStore()
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertEqual(NotificationManager.visibleRemoteSignals(store: store).map(\.id),
+                       ["s1", "s2"])
+        XCTAssertTrue(store.update { $0.dismissedSignalIDs.insert("s1") })
+        XCTAssertEqual(NotificationManager.visibleRemoteSignals(store: store).map(\.id),
+                       ["s2"])
+        store.flushPendingWrites()
+    }
+
+    @MainActor
+    func testRemoteSignalReadAndUnread() {
+        NotificationManager.setRemoteSignalsForTests(testSignals())
+        defer { NotificationManager.setRemoteSignalsForTests([]) }
+        let (store, file) = tempStore()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let first = testSignals()[0]
+        XCTAssertFalse(NotificationManager.isRemoteSignalRead(first, store: store))
+        XCTAssertTrue(NotificationManager.hasUnreadRemoteSignals(store: store))
+        XCTAssertTrue(store.update { $0.readSignalIDs.insert("s1") })
+        XCTAssertTrue(NotificationManager.isRemoteSignalRead(first, store: store))
+        // s2 is still unread.
+        XCTAssertTrue(NotificationManager.hasUnreadRemoteSignals(store: store))
+        XCTAssertTrue(store.update { $0.readSignalIDs.insert("s2") })
+        XCTAssertFalse(NotificationManager.hasUnreadRemoteSignals(store: store))
+        store.flushPendingWrites()
+    }
+
+    @MainActor
+    func testRemoteReadMarkerSurvivesStoreUpdate() {
+        // update() prunes readIDs down to local alert ids; remote read
+        // markers must live in their own set so they are not dropped.
+        NotificationManager.setRemoteSignalsForTests(testSignals())
+        defer { NotificationManager.setRemoteSignalsForTests([]) }
+        let (store, file) = tempStore()
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertTrue(store.update { $0.readSignalIDs.insert("s1") })
+        XCTAssertTrue(store.update { $0.gold = 5 })
+        XCTAssertTrue(store.data.readSignalIDs.contains("s1"))
+        store.flushPendingWrites()
+    }
+
+    func testSignalReadStateDefaultsEmptyAndRoundTrips() throws {
+        let old = #"{"readIDs":[]}"#
+        let data = try JSONDecoder().decode(HUDData.self, from: Data(old.utf8))
+        XCTAssertTrue(data.readSignalIDs.isEmpty)
+        XCTAssertTrue(data.dismissedSignalIDs.isEmpty)
+        var changed = data
+        changed.readSignalIDs.insert("s1")
+        changed.dismissedSignalIDs.insert("s2")
+        let encoded = try JSONEncoder().encode(changed)
+        let roundTripped = try JSONDecoder().decode(HUDData.self, from: encoded)
+        XCTAssertEqual(roundTripped.readSignalIDs, ["s1"])
+        XCTAssertEqual(roundTripped.dismissedSignalIDs, ["s2"])
+    }
 }
