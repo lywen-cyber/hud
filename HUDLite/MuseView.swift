@@ -125,28 +125,28 @@ struct MuseView: View {
                 Text("不用先整理成任务，直接聊：把想法聊透、拆开、起草，马上动手。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Section("HUD AI Worker（当前路线）") {
+            Section("聊天与任务整理") {
                 NavigationLink { ChatWorkerSettings() } label: {
-                    Label("Worker 地址与访问令牌", systemImage: "link")
+                    Label("聊天连接设置", systemImage: "link")
                 }
-                Text("聊天和一句话整理任务都发到你自己的 Cloudflare Worker。OpenRouter 密钥只放在 Worker 上，手机不再保存它。")
+                Text("点上方「和 AI 对话」开始聊天；一句话整理任务可在主线编辑页使用。需要调整连接时，打开聊天连接设置。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section("连接 Muse（文件桥）") {
                 Button(bookmark.isEmpty ? "选择共享文件夹" : "更换共享文件夹") { choosingFolder = true }
-                Text("与 Mac 上的 Muse 协作的通道：通过 iCloud Drive 文件夹交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
+                Text("通过 iCloud Drive 文件夹与 Mac 上的 Muse 交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
                     .font(.footnote).foregroundStyle(.secondary)
                 ShareLink(item: Self.museInstructions) {
                     Label("把接入说明发给 Muse", systemImage: "square.and.arrow.up")
                 }
             }
-            Section("AI 后台（以后再说，尚未部署）") {
+            Section("定时汇报") {
                 NavigationLink {
                     BackendView()
                 } label: {
                     Label("连接私人 AI 服务", systemImage: "server.rack")
                 }
-                Text("私人 Python 后台尚未部署。当前聊天和任务整理走上面的 Cloudflare Worker；这个入口留给以后的定时汇报服务。")
+                Text("连接服务后，提交主线即可生成汇报；也可开启定期汇报，并在这里查看后续结果。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section("交给 Muse") {
@@ -202,7 +202,7 @@ struct MuseView: View {
         .sheet(isPresented: $showingChat) {
             NavigationStack { ChatView(openingText: nil) }
         }
-        .navigationTitle("Muse 协作")
+        .navigationTitle("AI 与同步")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("关闭") { dismiss() } }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in

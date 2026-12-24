@@ -38,7 +38,7 @@ struct TodayView: View {
                             .frame(width: 44, height: 44)
                             .foregroundStyle(ExpeditionStyle.mint)
                             .background(ExpeditionStyle.panel, in: Circle())
-                    }.accessibilityLabel("Muse 协作")
+                    }.accessibilityLabel("AI 与同步")
                 }
                 // Restored HUD Lite board: wallet strip + day progress
                 HUDWalletStrip(sheet: $sheet, now: today)

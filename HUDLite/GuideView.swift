@@ -21,7 +21,6 @@ private struct ChapterDesign {
 }
 
 struct GuideView: View {
-    @AppStorage("starter.complete") private var starterComplete = false
     private let chapters = SurvivalGuide.chapters
     @AppStorage("guide.readChapters") private var readRaw = ""
     @AppStorage("guide.lastChapter") private var lastChapter = -1
@@ -192,31 +191,8 @@ struct GuideView: View {
                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             Text("看通关条件 → 算倒计时 → 锁定卡点 → 分工开团 → 战后复盘")
                 .font(.subheadline).lineSpacing(4).foregroundStyle(ExpeditionStyle.muted)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 18) {
-                    starterLink
-                    Spacer()
-                    quickReadLink
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    starterLink
-                    quickReadLink
-                }
-            }
+            quickReadLink
         }.padding(16).expeditionPanel()
-    }
-
-    private var starterLink: some View {
-        NavigationLink {
-            StarterQuestView()
-        } label: {
-            Label(starterComplete ? "新手任务 · 已完成" : "新手任务",
-                  systemImage: starterComplete ? "checkmark.circle.fill" : "flag.fill")
-                .font(.subheadline.bold())
-                .foregroundStyle(ExpeditionStyle.mint)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
     }
 
     private var quickReadLink: some View {
@@ -293,7 +269,6 @@ private struct ChapterTile: View {
 }
 
 private struct GuideChapterView: View {
-    @AppStorage("starter.complete") private var starterComplete = false
     let chapter: GuideChapter
     let design: ChapterDesign
     let index: Int
@@ -319,16 +294,6 @@ private struct GuideChapterView: View {
                 Rectangle().fill(design.color.opacity(0.5)).frame(height: 2)
                 ForEach(Array(chapter.paragraphs.enumerated()), id: \.offset) { _, paragraph in
                     passage(paragraph)
-                }
-                if index == 0 {
-                    NavigationLink {
-                        StarterQuestView()
-                    } label: {
-                        Label(starterComplete ? "查看新手规划" : "开始新手任务", systemImage: "arrow.right")
-                            .font(.headline).foregroundStyle(ExpeditionStyle.background)
-                            .padding(16).frame(maxWidth: .infinity, minHeight: 44)
-                            .background(ExpeditionStyle.mint, in: RoundedRectangle(cornerRadius: 15))
-                    }
                 }
                 if index + 1 < chapters.count {
                     NavigationLink {
