@@ -437,6 +437,12 @@ final class VoiceCallController: ObservableObject {
         let audioEngine = AVAudioEngine()
         let input = audioEngine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
+        // No usable mic input (e.g. Simulator): installTap would raise
+        // an NSException and crash the app. Skip mic capture; the call
+        // is still live for TTS playback and the sockets stay up.
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+            return
+        }
         guard let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                        sampleRate: inputFormat.sampleRate,
                                        channels: 1,
