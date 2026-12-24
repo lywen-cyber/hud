@@ -15,27 +15,27 @@ enum ExpeditionStyle {
         })
     }
 
-    static let background = adaptive("F3F6F8", "0B121B")
-    static let panel = adaptive("FFFFFF", "142230")
-    static let line = adaptive("D8E2E8", "26394A")
-    static let ink = adaptive("182C38", "EAF2F4")
-    static let muted = adaptive("526878", "95AABB")
-    static let mint = adaptive("08785F", "69E6BC")
-    /// Text on a mint fill: white on the dark mint (light mode), dark ink
-    /// on the pale mint (dark mode).
-    static let onMint = adaptive("FFFFFF", "182C38")
+    static let background = adaptive("F7F2E9", "171310")
+    static let panel = adaptive("FDFBF6", "221C16")
+    static let line = adaptive("E7DFD2", "33291F")
+    static let ink = adaptive("2A251D", "F2EBDD")
+    static let muted = adaptive("8B8378", "A89E8D")
+    static let mint = adaptive("C96F4A", "E08A68")
+    /// Text on a terracotta fill: white on terracotta (light mode), dark
+    /// warm ink on the pale terracotta (dark mode).
+    static let onMint = adaptive("FFFFFF", "171310")
     static let gold = adaptive("88570C", "F3C878")
     /// Alert red (unread dot, destructive text). The single red.
     static let danger = adaptive("B42318", "FF8A7A")
-    /// Sky blue: diamond numbers + the fitness card accent. The only
-    /// blue in the token set (pastel card gradients are gone; blue
-    /// survives only as a title-row accent).
-    static let sky = adaptive("0369A1", "8FD8FF")
-    static let sceneTop = adaptive("E0F3F1", "183A45")
-    static let sceneBottom = adaptive("CBE3EE", "101D2C")
-    static let sceneShade = adaptive("E0F3F1", "102631")
-    static let sceneInk = adaptive("183642", "FFFFFF")
-    static let sceneMuted = adaptive("395B68", "C5D8DE")
+    /// Warm umber: diamond numbers + the fitness card accent. A muted
+    /// terracotta-family brown, so the secondary accent stays warm
+    /// (no blue, no green in the token set).
+    static let sky = adaptive("9C6B4F", "C49A7A")
+    static let sceneTop = adaptive("F3EAD9", "2C2318")
+    static let sceneBottom = adaptive("E4D9C4", "1D1712")
+    static let sceneShade = adaptive("F3EAD9", "241B13")
+    static let sceneInk = adaptive("2E241A", "F2EBDD")
+    static let sceneMuted = adaptive("7C7266", "CFC3B0")
 }
 
 struct ExpeditionArt: View {
@@ -81,9 +81,9 @@ struct ExpeditionArt: View {
                 shape.addLines(pts)
                 shape.addLine(to: point(1,1)); shape.addLine(to: point(0,1)); shape.closeSubpath()
                 let base = [
-                    ExpeditionStyle.adaptive("B6D9DA", "173B45"),
-                    ExpeditionStyle.adaptive("A4CCD1", "14303A"),
-                    ExpeditionStyle.adaptive("91BBC5", "102530")
+                    ExpeditionStyle.adaptive("E8DCC8", "3A2E20"),
+                    ExpeditionStyle.adaptive("DCCBB2", "33281C"),
+                    ExpeditionStyle.adaptive("CBB797", "2B2216")
                 ][j]
                 context.fill(shape, with: .color(base))
                 line(pts, color: tint.opacity(0.58 - Double(j)*0.12))
@@ -228,8 +228,9 @@ struct AppearanceView: View {
 //
 // Structure borrowed from swiftui-flx (Card + Form Field + Item —
 // shadcn/ui for SwiftUI, copy-paste, no dependency), re-skinned with
-// Expedition tokens (mint primary, paper background, white cards, dark
-// ink). One definition; every secondary/tertiary form page uses these
+// Expedition tokens (terracotta primary, warm paper background,
+// warm-white cards, warm charcoal ink). One definition; every
+// secondary/tertiary form page uses these
 // pieces instead of native Form/List, so no page hand-styles its rows.
 //
 // Spacing rhythm (flx, adapted): field internals 8, label-to-control 4,
@@ -327,8 +328,8 @@ extension View {
     func expeditionInput() -> some View { modifier(ExpeditionInput()) }
 }
 
-/// Mint capsule primary button (flx Button, primary). Full-width, mint
-/// fill, on-mint text, pressed state dims to 0.7. The label is inset
+/// Terracotta capsule primary button (flx Button, primary). Full-width,
+/// terracotta fill, on-terracotta text, pressed state dims to 0.7. The label is inset
 /// horizontally so its content never touches the capsule's rounded
 /// ends — a full-width label (the training button's trailing count)
 /// was being clipped by the curve.
