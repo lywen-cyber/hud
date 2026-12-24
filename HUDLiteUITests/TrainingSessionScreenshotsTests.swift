@@ -5,7 +5,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
-        let messages = app.buttons["消息"]
+        let messages = app.buttons["对话"]
         XCTAssertTrue(messages.waitForExistence(timeout: 20))
         messages.tap()
         let memory = app.buttons["记忆"]
@@ -19,7 +19,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
-        app.buttons["消息"].tap()
+        app.buttons["对话"].tap()
         let input = app.textFields["按住说话，点按打字"]
         XCTAssertTrue(input.waitForExistence(timeout: 10))
         input.tap()
@@ -73,6 +73,35 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
 
         skip.tap()
         app.buttons["关闭"].tap()
+    }
+
+    /// Final tab structure (2026-12-24): 今日 / 对话 / 灵感 / 工具.
+    /// Guide lives in Tools and opens as a sheet; chat history is
+    /// the one persistent history shared by all entries.
+    func testFourTabsAndGuideFromTools() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+
+        XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today tab did not appear")
+
+        app.buttons["对话"].tap()
+        XCTAssertTrue(app.textFields["按住说话，点按打字"].waitForExistence(timeout: 10), "Chat tab did not appear")
+
+        app.buttons["灵感"].tap()
+        XCTAssertTrue(app.textFields["记一个灵感"].waitForExistence(timeout: 10), "Inspiration tab did not appear")
+
+        app.buttons["工具"].tap()
+        XCTAssertTrue(app.staticTexts["工具"].firstMatch.waitForExistence(timeout: 10), "Tools tab did not appear")
+        let guide = app.buttons["生存指南"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 10), "Guide entry is missing from Tools")
+        guide.tap()
+        XCTAssertTrue(app.staticTexts["生存地图"].waitForExistence(timeout: 10), "Guide did not open from Tools")
+        app.buttons["关闭"].tap()
+        XCTAssertTrue(app.staticTexts["工具"].firstMatch.waitForExistence(timeout: 10), "Did not return to Tools after closing guide")
+
+        app.buttons["今日"].tap()
+        XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 10), "Could not return to Today")
     }
 
     private func attachScreenshot(_ app: XCUIApplication, named name: String) {

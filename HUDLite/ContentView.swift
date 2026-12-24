@@ -2,14 +2,13 @@ import SwiftUI
 import UIKit
 
 enum Tab: String, CaseIterable {
-    case today, guide, inspiration, messages, tools
+    case today, dialogue, inspiration, tools
 
     var title: String {
         switch self {
         case .today: return "今日"
-        case .guide: return "指南"
+        case .dialogue: return "对话"
         case .inspiration: return "灵感"
-        case .messages: return "消息"
         case .tools: return "工具"
         }
     }
@@ -17,9 +16,8 @@ enum Tab: String, CaseIterable {
     var icon: String {
         switch self {
         case .today: return "house.fill"
-        case .guide: return "book.closed.fill"
+        case .dialogue: return "message.fill"
         case .inspiration: return "lightbulb.fill"
-        case .messages: return "envelope.fill"
         case .tools: return "square.grid.2x2.fill"
         }
     }
@@ -42,13 +40,12 @@ struct ContentView: View {
             // selected tab is visible, tappable and exposed to VoiceOver.
             ZStack {
                 tabPage(.today) {
-                    TodayView(openGuide: { tab = .guide })
+                    TodayView()
                 }
-                tabPage(.guide) { GuideView() }
                 tabPage(.inspiration) { InspirationView() }
-                tabPage(.messages) { MessagesView { tab = .today } }
+                tabPage(.dialogue) { MessagesView { tab = .today } }
                 tabPage(.tools) {
-                    TodayView(openGuide: { tab = .guide }, toolsMode: true)
+                    TodayView(toolsMode: true)
                 }
             }
             // Reserve exactly the tab bar's footprint (its measured
@@ -62,7 +59,7 @@ struct ContentView: View {
                 Color.clear.frame(height: max(0, tabBarHeight
                     - proxy.safeAreaInsets.bottom + 6))
             }
-            // Embedded chat (消息 tab) lives inside a NavigationStack and
+            // Embedded chat (对话 tab) lives inside a NavigationStack and
             // does not get the inset above; hand it the bar's footprint
             // measured from the physical bottom so its input bar can sit
             // above the tab bar.
@@ -76,8 +73,8 @@ struct ContentView: View {
             }
             .onChange(of: store.chatOpeningRequest) { _, request in
                 // An idea or the Muse page asked to open the chat: switch
-                // to the Messages tab; ChatView consumes the request.
-                if request != nil { tab = .messages }
+                // to the 对话 tab; ChatView consumes the request.
+                if request != nil { tab = .dialogue }
             }
 
             // Floating frosted-glass capsule nav (HUD Lite style).
@@ -128,7 +125,7 @@ struct ContentView: View {
     private var floatingTabBar: some View {
         HStack(spacing: 0) {
             ForEach(Tab.allCases, id: \.self) { item in
-                let hasUnread = item == .messages
+                let hasUnread = item == .dialogue
                     && (store.data.feed.contains(where: \.unread)
                         || store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) }))
                 Button {

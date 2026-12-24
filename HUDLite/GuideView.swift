@@ -21,6 +21,11 @@ private struct ChapterDesign {
 }
 
 struct GuideView: View {
+    /// When presented as a sheet (from Tools), show a close button:
+    /// the root hides its navigation bar, so there is no back/close
+    /// affordance otherwise. As a tab page it stays false.
+    var showsCloseButton = false
+    @Environment(\.dismiss) private var dismiss
     private let chapters = SurvivalGuide.chapters
     @AppStorage("guide.readChapters") private var readRaw = ""
     @AppStorage("guide.lastChapter") private var lastChapter = -1
@@ -144,6 +149,22 @@ struct GuideView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(ExpeditionStyle.background)
             .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .topTrailing) {
+                // Root-only close: pushed chapters replace this
+                // ScrollView, so the button never floats over them.
+                if showsCloseButton {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.headline)
+                            .foregroundStyle(ExpeditionStyle.ink)
+                            .frame(width: 44, height: 44)
+                            .background(.regularMaterial, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭")
+                    .padding(12)
+                }
+            }
         }
     }
 

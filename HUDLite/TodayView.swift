@@ -2,11 +2,11 @@ import Combine
 import SwiftUI
 
 struct TodayView: View {
-    let openGuide: () -> Void
     var toolsMode = false
     @EnvironmentObject private var store: HUDStore
     @State private var today = Date()
     @State private var sheet: Panel?
+    @State private var showingGuide = false
     @AppStorage("starter.complete") private var starterComplete = false
     private let timer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
@@ -53,6 +53,13 @@ struct TodayView: View {
                 case .appearance: AppearanceView()
                 }
             }
+        }
+        // GuideView brings its own NavigationStack, so it gets its own
+        // sheet instead of the NavigationStack-wrapped panel sheet.
+        .sheet(isPresented: $showingGuide) {
+            GuideView(showsCloseButton: true)
+                // A sheet has no floating tab bar, so no clearance.
+                .environment(\.hudTabBarClearance, 0)
         }
     }
 
@@ -223,30 +230,31 @@ struct TodayView: View {
                     Image(systemName: "sparkles").frame(width: 44, height: 44)
                 }.accessibilityLabel("AI 与同步")
             }
-            Text("新手")
-                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
-            Button(starterComplete ? "查看新手规划" : "新手任务") { sheet = .starter }
-                .frame(minHeight: 44)
-            Text("财务")
+            Text("钱包")
                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             HUDWalletStrip(sheet: $sheet, now: today)
             miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled",
                       color: ExpeditionStyle.gold) { sheet = .finance }
-            Text("状态")
+            Text("指南")
+                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            Button("生存指南") { showingGuide = true }.frame(minHeight: 44)
+            Button(starterComplete ? "查看新手规划" : "新手任务") { sheet = .starter }
+                .frame(minHeight: 44)
+            Button("今日锦囊") { sheet = .tip }.frame(minHeight: 44)
+            Text("书目")
+                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            CognitionBoardCard(sheet: $sheet)
+            Text("角色")
                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             HUDProgressBar(now: today)
             statusPanel
             Text("训练")
                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             Button("训练打卡") { sheet = .fitness }.frame(minHeight: 44)
-            Text("记录")
+            Text("历史")
                 .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill",
                       color: ExpeditionStyle.mint) { sheet = .history }
-            Text("指南")
-                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
-            Button("生存指南", action: openGuide).frame(minHeight: 44)
-            Button("今日锦囊") { sheet = .tip }.frame(minHeight: 44)
         }
     }
 

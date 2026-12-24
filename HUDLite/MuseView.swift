@@ -142,6 +142,19 @@ struct MuseView: View {
         }
     }
 
+    /// Primary/backup label for the two reporting routes: the cloud
+    /// service (CF Worker, via 定时汇报) is the main route, the file
+    /// bridge is the backup. Labels only; no routing logic changes.
+    private func routeBadge(_ text: String, primary: Bool) -> some View {
+        Text(text)
+            .font(.caption2.bold())
+            .foregroundStyle(primary ? ExpeditionStyle.mint : ExpeditionStyle.muted)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background((primary ? ExpeditionStyle.mint : ExpeditionStyle.muted)
+                .opacity(0.14), in: Capsule())
+    }
+
     private var exportDisabledReason: String? {
         if bookmark.isEmpty { return "先在上方选择共享文件夹。" }
         if note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -200,10 +213,14 @@ struct MuseView: View {
             }
             .onAppear { refreshSignalPermissions() }
             ExpeditionFormCard {
-                ExpeditionFormCardTitle("连接 Muse（文件桥）")
+                HStack {
+                    ExpeditionFormCardTitle("连接 Muse（文件桥）")
+                    Spacer()
+                    routeBadge("备用", primary: false)
+                }
                 Button(bookmark.isEmpty ? "选择共享文件夹" : "更换共享文件夹") { choosingFolder = true }
                     .expeditionPrimaryButton()
-                ExpeditionFormCardDescription("通过 iCloud Drive 文件夹与 Mac 上的 Muse 交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
+                ExpeditionFormCardDescription("备用：通过 iCloud Drive 文件夹与 Mac 上的 Muse 交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
                 ShareLink(item: Self.museInstructions) {
                     ExpeditionRow {
                         ExpeditionRowIcon("square.and.arrow.up")
@@ -214,7 +231,11 @@ struct MuseView: View {
                 }
             }
             ExpeditionFormCard {
-                ExpeditionFormCardTitle("定时汇报")
+                HStack {
+                    ExpeditionFormCardTitle("定时汇报")
+                    Spacer()
+                    routeBadge("主通道", primary: true)
+                }
                 NavigationLink {
                     BackendView()
                 } label: {
@@ -229,7 +250,7 @@ struct MuseView: View {
                         }
                     }
                 }
-                ExpeditionFormCardDescription("连接服务后，提交主线即可生成汇报；也可开启定期汇报，并在这里查看后续结果。")
+                ExpeditionFormCardDescription("主通道：连接服务后，提交主线即可生成汇报；也可开启定期汇报，并在这里查看后续结果。")
             }
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("交给 Muse")

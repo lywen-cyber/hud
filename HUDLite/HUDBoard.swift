@@ -389,32 +389,16 @@ struct HUDBoardSection: View {
     @EnvironmentObject private var store: HUDStore
     @Binding var sheet: TodayView.Panel?
     let now: Date
-    @State private var editingBook: CognitionBook?
-    @State private var deletingBook: CognitionBook?
     @State private var showingTrainingSession = false
 
     var body: some View {
         Group {
             willBanner
             fitnessCard
-            cognitionCard
-        }
-        .sheet(item: $editingBook) { book in
-            NavigationStack { CognitionEditor(book: book) }
         }
         .sheet(isPresented: $showingTrainingSession) {
             TrainingSessionView()
                 .environmentObject(store)
-        }
-        .confirmationDialog("删除这本书？", isPresented: Binding(
-            get: { deletingBook != nil },
-            set: { if !$0 { deletingBook = nil } }),
-            titleVisibility: .visible, presenting: deletingBook) { book in
-            Button("删除《\(book.title)》", role: .destructive) {
-                _ = store.update { $0.cognition.removeAll { $0.id == book.id } }
-                deletingBook = nil
-            }
-            Button("取消", role: .cancel) { deletingBook = nil }
         }
     }
 
@@ -502,31 +486,6 @@ struct HUDBoardSection: View {
         .expeditionPanel()
     }
 
-    /// Title-row accent only: a small 40pt badged icon in the card's
-    /// accent color (sky for fitness, mint for cognition). Pastel
-    /// survives nowhere else on the board.
-    private func cardTitleIcon(_ systemName: String, tint: Color) -> some View {
-        Image(systemName: systemName)
-            .font(.system(size: 18))
-            .foregroundStyle(tint)
-            .frame(width: 40, height: 40)
-            .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(tint.opacity(0.35), lineWidth: 1))
-            .accessibilityHidden(true)
-    }
-
-    /// Small inline count capsule (replaces PillBadge): caption2 bold,
-    /// ink text, line background.
-    private func countBadge(_ text: String) -> some View {
-        Text(text)
-            .font(.caption2.bold())
-            .foregroundColor(ExpeditionStyle.ink)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(ExpeditionStyle.line.opacity(0.35))
-            .clipShape(Capsule())
-    }
-
     /// Tapping a grid cell records one more set for today (capped at
     /// the board's display cap) without opening the editor.
     private func incrementExercise(_ name: String, cap: Int) {
@@ -607,8 +566,27 @@ struct HUDBoardSection: View {
         }
     }
 
-    // MARK: - Cognition card (user adds their own books on-device)
-    private var cognitionCard: some View {
+}
+
+// MARK: - Cognition card (user adds their own books on-device)
+// Stands alone so Tools can show it in its own 书目 group; Today
+// shows only will + fitness (see HUDBoardSection).
+struct CognitionBoardCard: View {
+    @EnvironmentObject private var store: HUDStore
+    @Binding var sheet: TodayView.Panel?
+    @State private var editingBook: CognitionBook?
+    @State private var deletingBook: CognitionBook?
+
+    /// Progress by tag: 已读 / 待读 / 重读.
+    private var progressLine: String {
+        let books = store.data.cognition
+        let read = books.filter { $0.tag == "已读" }.count
+        let todo = books.filter { $0.tag == "待读" }.count
+        let reread = books.filter { $0.tag == "重读" }.count
+        return "已读 \(read) · 待读 \(todo) · 重读 \(reread)"
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 cardTitleIcon("book.fill", tint: ExpeditionStyle.mint)
@@ -627,6 +605,9 @@ struct HUDBoardSection: View {
                     .accessibilityLabel("添加书目")
             }
             .foregroundColor(ExpeditionStyle.ink)
+            Text(progressLine)
+                .font(.caption)
+                .foregroundColor(ExpeditionStyle.muted)
             if store.data.cognition.isEmpty {
                 Text("还没有书目，点右上角添加。")
                     .font(.subheadline)
@@ -668,8 +649,45 @@ struct HUDBoardSection: View {
         }
         .padding(16)
         .expeditionPanel()
+        .sheet(item: $editingBook) { book in
+            NavigationStack { CognitionEditor(book: book) }
+        }
+        .confirmationDialog("删除这本书？", isPresented: Binding(
+            get: { deletingBook != nil },
+            set: { if !$0 { deletingBook = nil } }),
+            titleVisibility: .visible, presenting: deletingBook) { book in
+            Button("删除《\(book.title)》", role: .destructive) {
+                _ = store.update { $0.cognition.removeAll { $0.id == book.id } }
+                deletingBook = nil
+            }
+            Button("取消", role: .cancel) { deletingBook = nil }
+        }
     }
+}
 
+/// Title-row accent only: a small 40pt badged icon in the card's
+/// accent color (sky for fitness, mint for cognition). Pastel
+/// survives nowhere else on the board.
+private func cardTitleIcon(_ systemName: String, tint: Color) -> some View {
+    Image(systemName: systemName)
+        .font(.system(size: 18))
+        .foregroundStyle(tint)
+        .frame(width: 40, height: 40)
+        .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(tint.opacity(0.35), lineWidth: 1))
+        .accessibilityHidden(true)
+}
+
+/// Small inline count capsule (replaces PillBadge): caption2 bold,
+/// ink text, line background.
+private func countBadge(_ text: String) -> some View {
+    Text(text)
+        .font(.caption2.bold())
+        .foregroundColor(ExpeditionStyle.ink)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(ExpeditionStyle.line.opacity(0.35))
+        .clipShape(Capsule())
 }
 
 // MARK: - Wallet + will editor (user enters their own numbers on-device)
