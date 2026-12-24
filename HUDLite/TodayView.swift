@@ -206,7 +206,7 @@ struct TodayView: View {
                 }
             }
 
-            HUDBoardSection(sheet: $sheet, now: today, compactTraining: true)
+            HUDBoardSection(sheet: $sheet, now: today)
         }
     }
 
@@ -223,19 +223,28 @@ struct TodayView: View {
                     Image(systemName: "sparkles").frame(width: 44, height: 44)
                 }.accessibilityLabel("AI 与同步")
             }
-            HUDWalletStrip(sheet: $sheet, now: today)
-            HUDProgressBar(now: today)
+            Text("新手")
+                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             Button(starterComplete ? "查看新手规划" : "新手任务") { sheet = .starter }
                 .frame(minHeight: 44)
+            Text("财务")
+                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            HUDWalletStrip(sheet: $sheet, now: today)
+            miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled",
+                      color: ExpeditionStyle.gold) { sheet = .finance }
+            Text("状态")
+                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            HUDProgressBar(now: today)
             statusPanel
-            HUDBoardSection(sheet: $sheet, now: today, secondaryOnly: true)
+            Text("训练")
+                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             Button("训练打卡") { sheet = .fitness }.frame(minHeight: 44)
-            HStack(spacing: 12) {
-                miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled",
-                          color: ExpeditionStyle.gold) { sheet = .finance }
-                miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill",
-                          color: ExpeditionStyle.mint) { sheet = .history }
-            }
+            Text("记录")
+                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
+            miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill",
+                      color: ExpeditionStyle.mint) { sheet = .history }
+            Text("指南")
+                .font(.headline).foregroundStyle(ExpeditionStyle.ink)
             Button("生存指南", action: openGuide).frame(minHeight: 44)
             Button("今日锦囊") { sheet = .tip }.frame(minHeight: 44)
         }
@@ -371,7 +380,7 @@ struct MissionEditor: View {
                         else { Task { await organizePreview() } }
                     } label: {
                         if busy { ProgressView() }
-                        else { Label("GPT-4o mini 整理预览", systemImage: "sparkles") }
+                        else { Label("AI 整理预览", systemImage: "sparkles") }
                     }
                     .disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Text("AI 会通过你的 Cloudflare Worker 整理下一步和验收条件，结果先预览确认，不会覆盖你已填的内容。也可以直接保存。")
