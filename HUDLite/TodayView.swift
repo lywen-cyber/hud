@@ -351,16 +351,20 @@ struct MissionEditor: View {
     }
 
     var body: some View {
-        Form {
+        ExpeditionFormPage {
             if previewText == nil {
-            Section(isNew ? "一次写完" : "主线（一次写完）") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle(isNew ? "一次写完" : "主线（一次写完）")
                 Text("注意项：目标、今天的下一步、怎样算通过 / 谁验收、共同前提；卡住时写卡点，收尾时写复盘。可以分行标注，也可以写成一段，第一行作为标题。")
                     .font(.footnote).foregroundStyle(.secondary)
-                TextEditor(text: $text)
-                    .frame(minHeight: 160)
-                    .disabled(busy)
-                    .accessibilityLabel("任务内容，一次写完")
-                    .accessibilityHint("注意写清目标、下一步、验收和共同前提")
+                ExpeditionField("任务内容") {
+                    TextEditor(text: $text)
+                        .frame(minHeight: 160)
+                        .expeditionInput()
+                        .disabled(busy)
+                        .accessibilityLabel("任务内容，一次写完")
+                        .accessibilityHint("注意写清目标、下一步、验收和共同前提")
+                }
                 if isNew {
                     Button {
                         if !ChatWorkerConfig.isConfigured { settings = true }
@@ -376,25 +380,33 @@ struct MissionEditor: View {
                 if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(scheme == .dark ? Color.red : Color(hex: "B42318")) }
             }
             } else {
-                Section("原文") {
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle("原文")
                     Text(text).font(.footnote).foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
-                Section("AI 整理预览") {
-                    TextEditor(text: Binding(get: { previewText ?? "" },
-                                             set: { previewText = $0 }))
-                        .frame(minHeight: 140)
-                        .accessibilityLabel("AI 整理预览，一次改完")
-                        .accessibilityHint("注意目标、下一步、验收和共同前提")
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle("AI 整理预览")
+                    ExpeditionField("AI 整理预览") {
+                        TextEditor(text: Binding(get: { previewText ?? "" },
+                                                 set: { previewText = $0 }))
+                            .frame(minHeight: 140)
+                            .expeditionInput()
+                            .accessibilityLabel("AI 整理预览，一次改完")
+                            .accessibilityHint("注意目标、下一步、验收和共同前提")
+                    }
                     Text("可以先改再采用。AI 留空的项不会覆盖你已填的内容；放弃预览则保留原文。")
                         .font(.footnote).foregroundStyle(.secondary)
                     if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(scheme == .dark ? Color.red : Color(hex: "B42318")) }
                     Button("采用预览并保存") { adoptPreview() }.disabled(busy)
+                        .expeditionPrimaryButton()
                     Button("放弃预览", role: .destructive) { previewText = nil }
                         .disabled(busy)
+                        .foregroundStyle(.red)
                 }
             }
-            Section("状态与截止") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("状态与截止")
                 if let invalidReason {
                     Text(invalidReason).font(.footnote).foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
                 }
@@ -413,7 +425,8 @@ struct MissionEditor: View {
                 }
             }
             if draft.status == .passed || draft.status == .closed {
-                Section("收尾收获") {
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle("收尾收获")
                     Text("这次拿到了哪几种经验？会记入任务日志的三种经验计数。")
                         .font(.footnote).foregroundStyle(.secondary)
                     ForEach(Mission.Gain.allCases) { gain in
@@ -428,7 +441,6 @@ struct MissionEditor: View {
                 }
             }
         }
-        .expeditionForm()
         .navigationTitle(isNew ? "新任务" : "编辑主线")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(busy) }
@@ -566,39 +578,55 @@ struct MissionHistory: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List {
-            Section("三种经验") {
-                ForEach(Mission.Gain.allCases) { gain in
-                    LabeledContent(gain.rawValue, value: "\(store.data.missions.filter { $0.finishedAt != nil && $0.gains.contains(gain) }.count)")
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("三种经验")
+                ExpeditionRowGroup {
+                    ForEach(Mission.Gain.allCases) { gain in
+                        LabeledContent(gain.rawValue, value: "\(store.data.missions.filter { $0.finishedAt != nil && $0.gains.contains(gain) }.count)")
+                    }
                 }
             }
-            Section("任务") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("任务")
                 if store.data.missions.isEmpty {
                     Text("还没有任务记录，设定第一条主线后会出现在这里。")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                ForEach(store.data.missions) { mission in
-                    NavigationLink {
-                        MissionEditor(draft: mission, isNew: false)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(mission.title)
-                            Text(mission.status.rawValue).font(.caption).foregroundStyle(.secondary)
-                            if !mission.reflection.isEmpty {
-                                Text(mission.reflection).font(.subheadline).lineLimit(2)
+                ExpeditionRowGroup {
+                    ForEach(store.data.missions) { mission in
+                        ExpeditionRow {
+                            NavigationLink {
+                                MissionEditor(draft: mission, isNew: false)
+                            } label: {
+                                ExpeditionRowContent {
+                                    ExpeditionRowTitle(mission.title)
+                                    ExpeditionRowDescription(mission.status.rawValue)
+                                    if !mission.reflection.isEmpty {
+                                        ExpeditionRowDescription(mission.reflection)
+                                    }
+                                }
+                            }
+                            ExpeditionRowActions {
+                                Button("置为主线") {
+                                    if store.update({ $0.selectedMissionID = mission.id }) { dismiss() }
+                                }
                             }
                         }
                     }
-                    .swipeActions {
-                        Button("置为主线") {
-                            if store.update({ $0.selectedMissionID = mission.id }) { dismiss() }
-                        }.tint(.blue)
+                    NavigationLink {
+                        MissionEditor(draft: Mission(), isNew: true)
+                    } label: {
+                        ExpeditionRow {
+                            ExpeditionRowIcon("plus")
+                            ExpeditionRowContent {
+                                ExpeditionRowTitle("新建主线")
+                            }
+                        }
                     }
                 }
-                NavigationLink("新建主线") { MissionEditor(draft: Mission(), isNew: true) }
             }
         }
-        .expeditionForm()
         .navigationTitle("任务日志")
         .toolbar { Button("关闭") { dismiss() } }
     }
@@ -611,13 +639,15 @@ private struct CheckEditor: View {
     @State var draft: DailyCheck
 
     var body: some View {
-        Form {
-            Section("自评") {
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("自评")
                 Stepper("生命 \(draft.health)/5", value: $draft.health, in: 1...5)
                 Stepper("体力 \(draft.energy)/5", value: $draft.energy, in: 1...5)
                 Stepper("精神 \(draft.focus)/5", value: $draft.focus, in: 1...5)
             }
-            Section("训练与恢复") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("训练与恢复")
                 Picker("计划", selection: $draft.plan) {
                     ForEach(DailyCheck.Plan.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -634,22 +664,27 @@ private struct CheckEditor: View {
                                 in: 0...exercise.sets)
                     }
                 }
-                TextField("今天做了什么？", text: $draft.training, axis: .vertical)
+                ExpeditionField("今天做了什么？") {
+                    TextField("今天做了什么？", text: $draft.training, axis: .vertical)
+                        .expeditionInput()
+                }
             }
-            Section("最近七天") {
-                // Walk back from the window day, not the calendar day:
-                // at 01:00 the row labeled "昨天" must show yesterday's
-                // window record, not the one filed under today.
-                ForEach(0..<7) { offset in
-                    if let date = Calendar.current.date(byAdding: .day, value: -offset, to: HUDStore.dayDate(day)) {
-                        let previous = store.data.days[HUDStore.dayKey(date)]
-                        LabeledContent(date.formatted(.dateTime.month().day()),
-                                       value: previous?.plan.rawValue ?? "未记录")
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("最近七天")
+                ExpeditionRowGroup {
+                    // Walk back from the window day, not the calendar day:
+                    // at 01:00 the row labeled "昨天" must show yesterday's
+                    // window record, not the one filed under today.
+                    ForEach(0..<7) { offset in
+                        if let date = Calendar.current.date(byAdding: .day, value: -offset, to: HUDStore.dayDate(day)) {
+                            let previous = store.data.days[HUDStore.dayKey(date)]
+                            LabeledContent(date.formatted(.dateTime.month().day().locale(Locale(identifier: "zh_CN"))),
+                                           value: previous?.plan.rawValue ?? "未记录")
+                        }
                     }
                 }
             }
         }
-        .expeditionForm()
         .navigationTitle("角色状态")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -684,14 +719,18 @@ private struct FinanceEditor: View {
     private var amounts: (reserve: Double, cost: Double)? { AmountPair.parse(text) }
 
     var body: some View {
-        Form {
-            Section("保命垫（一次写完）") {
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("保命垫（一次写完）")
                 Text("注意项：可用储备、每月基本开销，用同一种货币，写成「储备 / 月开销」，例如 12000 / 3000。")
                     .font(.footnote).foregroundStyle(.secondary)
-                TextField("12000 / 3000", text: $text)
-                    .keyboardType(.numbersAndPunctuation)
-                    .accessibilityLabel("可用储备除以每月基本开销")
-                    .accessibilityHint("格式：储备斜杠月开销，例如 12000 斜杠 3000")
+                ExpeditionField("可用储备 / 每月基本开销") {
+                    TextField("12000 / 3000", text: $text)
+                        .keyboardType(.numbersAndPunctuation)
+                        .expeditionInput()
+                        .accessibilityLabel("可用储备除以每月基本开销")
+                        .accessibilityHint("格式：储备斜杠月开销，例如 12000 斜杠 3000")
+                }
                 if amounts == nil,
                    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Label("格式应为：可用储备 / 每月基本开销，例如 12000 / 3000",
@@ -701,11 +740,12 @@ private struct FinanceEditor: View {
                 }
             }
             if let amounts, amounts.cost > 0 {
-                LabeledContent("保命垫", value: (amounts.reserve / amounts.cost)
-                    .formatted(.number.precision(.fractionLength(1))) + " 个月")
+                ExpeditionFormCard {
+                    LabeledContent("保命垫", value: (amounts.reserve / amounts.cost)
+                        .formatted(.number.precision(.fractionLength(1))) + " 个月")
+                }
             }
         }
-        .expeditionForm()
         .navigationTitle("保命垫")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -727,28 +767,40 @@ struct CrewList: View {
     let mission: Mission
 
     var body: some View {
-        List {
-            Section {
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle(mission.title)
+                ExpeditionFormCardDescription("状态由你更新。可附上 Agent 会话、PR 或 CI 结果链接。")
                 if store.data.crew.filter({ $0.missionID == mission.id }).isEmpty {
                     Text("还没有协战任务，点下方添加。")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                ForEach(store.data.crew.filter { $0.missionID == mission.id }) { item in
+                ExpeditionRowGroup {
+                    ForEach(store.data.crew.filter { $0.missionID == mission.id }) { item in
+                        NavigationLink {
+                            CrewEditor(draft: item)
+                        } label: {
+                            ExpeditionRow {
+                                ExpeditionRowContent {
+                                    ExpeditionRowTitle(item.title)
+                                    ExpeditionRowDescription([item.owner, item.state.rawValue].filter { !$0.isEmpty }.joined(separator: " · "))
+                                }
+                            }
+                        }
+                    }
                     NavigationLink {
-                        CrewEditor(draft: item)
+                        CrewEditor(draft: CrewTask(missionID: mission.id))
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.title)
-                            Text([item.owner, item.state.rawValue].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(.secondary)
+                        ExpeditionRow {
+                            ExpeditionRowIcon("plus")
+                            ExpeditionRowContent {
+                                ExpeditionRowTitle("添加协战任务")
+                            }
                         }
                     }
                 }
-                NavigationLink("添加协战任务") { CrewEditor(draft: CrewTask(missionID: mission.id)) }
-            } header: { Text(mission.title) }
-            footer: { Text("状态由你更新。可附上 Agent 会话、PR 或 CI 结果链接。") }
+            }
         }
-        .expeditionForm()
         .navigationTitle("协战")
         .toolbar { Button("关闭") { dismiss() } }
     }
@@ -797,16 +849,21 @@ private struct CrewEditor: View {
     }
 
     var body: some View {
-        Form {
-            Section("协战任务（一次写完）") {
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("协战任务（一次写完）")
                 Text("注意项：子任务、负责人（Agent 或协作者）、成果链接（选填，https）。第一行作为子任务标题。")
                     .font(.footnote).foregroundStyle(.secondary)
-                TextEditor(text: $text)
-                    .frame(minHeight: 120)
-                    .accessibilityLabel("协战任务，一次写完")
-                    .accessibilityHint("注意写清子任务、负责人和成果链接")
+                ExpeditionField("协战任务") {
+                    TextEditor(text: $text)
+                        .frame(minHeight: 120)
+                        .expeditionInput()
+                        .accessibilityLabel("协战任务，一次写完")
+                        .accessibilityHint("注意写清子任务、负责人和成果链接")
+                }
             }
-            Section("状态") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("状态")
                 Picker("状态", selection: $draft.state) {
                     ForEach(CrewTask.State.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -824,7 +881,6 @@ private struct CrewEditor: View {
                 }
             }
         }
-        .expeditionForm()
         .navigationTitle("协战任务")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

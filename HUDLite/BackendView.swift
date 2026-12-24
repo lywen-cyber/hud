@@ -233,29 +233,33 @@ struct BackendView: View {
     }
 
     var body: some View {
-        Form {
-            Section("私人 AI 服务") {
-                Text("连接服务后，提交主线并生成汇报。需要持续跟进时，可开启定期汇报。")
-                    .font(.footnote)
-                Text("提交后可在此查看结果、同步主线、立即运行或停止任务。")
-                    .font(.footnote).foregroundStyle(.secondary)
-                TextField("HTTPS 服务地址", text: $draftAddress)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .accessibilityLabel("HTTPS 服务地址")
-                SecureField("服务访问令牌", text: $token)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .textContentType(.password)
-                    .accessibilityLabel("服务访问令牌")
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("私人 AI 服务")
+                ExpeditionFormCardDescription("连接服务后，提交主线并生成汇报。需要持续跟进时，可开启定期汇报。")
+                ExpeditionFormCardDescription("提交后可在此查看结果、同步主线、立即运行或停止任务。")
+                ExpeditionField("HTTPS 服务地址") {
+                    TextField("HTTPS 服务地址", text: $draftAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                        .accessibilityLabel("HTTPS 服务地址")
+                        .expeditionInput()
+                }
+                ExpeditionField("服务访问令牌") {
+                    SecureField("服务访问令牌", text: $token)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .textContentType(.password)
+                        .accessibilityLabel("服务访问令牌")
+                        .expeditionInput()
+                }
                 HStack {
                     Button("测试连接") { Task { await testConnection() } }
-                        .buttonStyle(.borderless).disabled(busy)
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                    Spacer()
+                        .expeditionPrimaryButton()
+                        .disabled(busy)
                     Button("保存连接") { saveConnection() }
-                        .buttonStyle(.borderless).disabled(busy || active)
-                        .frame(minHeight: 44).contentShape(Rectangle())
+                        .expeditionPrimaryButton()
+                        .disabled(busy || active)
                 }
                 if active {
                     Text("有任务在跟踪中：可以先改地址/令牌并测试连接，但保存新连接前要先在下方放弃本机跟踪，避免跟踪被新服务误清。")
@@ -265,13 +269,19 @@ struct BackendView: View {
             // Feedback sits right under the connection controls that
             // produce it, not at the bottom of the form.
             if !message.isEmpty {
-                Section { Text(message).font(.footnote) }
+                ExpeditionFormCard {
+                    Text(message).font(.footnote)
+                }
             }
-            Section("提交主线") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("提交主线")
                 if let mission = store.current, mission.finishedAt == nil {
                     longValue("主线", mission.title)
-                    TextField("希望 AI 分析什么", text: $note, axis: .vertical)
-                        .lineLimit(1...6)
+                    ExpeditionField("希望 AI 分析什么") {
+                        TextField("希望 AI 分析什么", text: $note, axis: .vertical)
+                            .lineLimit(1...6)
+                            .expeditionInput()
+                    }
                     Text("\(note.count)/3000")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(note.count > 3000 ? errorColor : .secondary)
@@ -288,13 +298,13 @@ struct BackendView: View {
                         }
                     }
                     Button("发送并生成汇报") { Task { await submit(mission) } }
+                        .expeditionPrimaryButton()
                         .disabled(active || busy || address.isEmpty || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || note.count > 3000)
                     if let submitDisabledReason {
                         Text(submitDisabledReason)
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Text("提交会将主线、进展和协战链接发送给已配置的服务及模型。")
-                        .font(.footnote)
+                    ExpeditionFormCardDescription("提交会将主线、进展和协战链接发送给已配置的服务及模型。")
                 } else {
                     Text(store.current == nil
                          ? "还没有主线，先设定一条再提交。"
@@ -302,10 +312,12 @@ struct BackendView: View {
                     Button(store.current == nil ? "设定主线" : "设定下一条主线") {
                         showNewMission = true
                     }
+                    .expeditionPrimaryButton()
                 }
             }
             if let request = store.data.backendRequest {
-                Section("服务任务") {
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle("服务任务")
                     if let job {
                         LabeledContent("状态", value: stateLabel(job.state))
                         if job.enabled, let next = job.nextRunAt {
@@ -335,6 +347,7 @@ struct BackendView: View {
                             if store.data.museAppliedIDs?.contains(result.responseID) != true,
                                result.hasAdoptableSuggestion {
                                 Button("采纳到主线") { apply(result, request: request) }
+                                    .expeditionPrimaryButton()
                             }
                         }
                     }
@@ -348,7 +361,9 @@ struct BackendView: View {
                     if let job, ["failed", "stopped", "completed"].contains(job.state) {
                         Button(job.intervalSeconds > 0 ? "立即运行" : "立即重试") {
                             Task { await retry() }
-                        }.disabled(busy)
+                        }
+                        .expeditionPrimaryButton()
+                        .disabled(busy)
                         if job.state == "stopped", job.intervalSeconds > 0 {
                             Text("立即运行会恢复定期汇报并马上跑一次。").font(.footnote)
                         }
@@ -368,7 +383,6 @@ struct BackendView: View {
                 }
             }
         }
-        .expeditionForm()
         .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showNewMission) {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }

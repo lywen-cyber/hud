@@ -153,71 +153,104 @@ struct MuseView: View {
     }
 
     var body: some View {
-        Form {
+        ExpeditionFormPage {
             if !message.isEmpty {
-                Section { Text(message).font(.footnote) }
+                ExpeditionFormCard {
+                    Text(message).font(.footnote)
+                }
             }
-            Section("直接对话") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("直接对话")
                 Button { showingChat = true } label: {
                     Label("和 AI 对话", systemImage: "message.fill")
-                        .frame(minHeight: 44)
                 }
-                Text("不用先整理成任务，直接聊：把想法聊透、拆开、起草，马上动手。")
-                    .font(.footnote).foregroundStyle(.secondary)
+                .expeditionPrimaryButton()
+                ExpeditionFormCardDescription("不用先整理成任务，直接聊：把想法聊透、拆开、起草，马上动手。")
             }
-            Section("聊天与任务整理") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("聊天与任务整理")
                 NavigationLink { ChatWorkerSettings() } label: {
-                    Label("聊天连接设置", systemImage: "link")
+                    ExpeditionRow {
+                        ExpeditionRowIcon("link")
+                        ExpeditionRowContent {
+                            ExpeditionRowTitle("聊天连接设置")
+                        }
+                        ExpeditionRowActions {
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(ExpeditionStyle.muted)
+                        }
+                    }
                 }
-                Text("点上方「和 AI 对话」开始聊天；一句话整理任务可在主线编辑页使用。需要调整连接时，打开聊天连接设置。")
-                    .font(.footnote).foregroundStyle(.secondary)
+                ExpeditionFormCardDescription("点上方「和 AI 对话」开始聊天；一句话整理任务可在主线编辑页使用。需要调整连接时，打开聊天连接设置。")
             }
-            Section("信号来源") {
-                signalRow(title: "日历", status: calendarPermission) {
-                    connectCalendar()
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("信号来源")
+                ExpeditionRowGroup {
+                    signalRow(title: "日历", status: calendarPermission) {
+                        connectCalendar()
+                    }
+                    ExpeditionRowSeparator()
+                    signalRow(title: "健康", status: healthPermission) {
+                        connectHealth()
+                    }
                 }
-                signalRow(title: "健康", status: healthPermission) {
-                    connectHealth()
-                }
-                Text("接上后，助理做计划时会参考你的日程和身体状态；不接也不影响其他功能。")
-                    .font(.footnote).foregroundStyle(.secondary)
+                ExpeditionFormCardDescription("接上后，助理做计划时会参考你的日程和身体状态；不接也不影响其他功能。")
             }
             .onAppear { refreshSignalPermissions() }
-            Section("连接 Muse（文件桥）") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("连接 Muse（文件桥）")
                 Button(bookmark.isEmpty ? "选择共享文件夹" : "更换共享文件夹") { choosingFolder = true }
-                Text("通过 iCloud Drive 文件夹与 Mac 上的 Muse 交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .expeditionPrimaryButton()
+                ExpeditionFormCardDescription("通过 iCloud Drive 文件夹与 Mac 上的 Muse 交换请求和汇报。请选择 Mac 和 iPhone 都能打开的文件夹。")
                 ShareLink(item: Self.museInstructions) {
-                    Label("把接入说明发给 Muse", systemImage: "square.and.arrow.up")
+                    ExpeditionRow {
+                        ExpeditionRowIcon("square.and.arrow.up")
+                        ExpeditionRowContent {
+                            ExpeditionRowTitle("把接入说明发给 Muse")
+                        }
+                    }
                 }
             }
-            Section("定时汇报") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("定时汇报")
                 NavigationLink {
                     BackendView()
                 } label: {
-                    Label("连接私人 AI 服务", systemImage: "server.rack")
+                    ExpeditionRow {
+                        ExpeditionRowIcon("server.rack")
+                        ExpeditionRowContent {
+                            ExpeditionRowTitle("连接私人 AI 服务")
+                        }
+                        ExpeditionRowActions {
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(ExpeditionStyle.muted)
+                        }
+                    }
                 }
-                Text("连接服务后，提交主线即可生成汇报；也可开启定期汇报，并在这里查看后续结果。")
-                    .font(.footnote).foregroundStyle(.secondary)
+                ExpeditionFormCardDescription("连接服务后，提交主线即可生成汇报；也可开启定期汇报，并在这里查看后续结果。")
             }
-            Section("交给 Muse") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("交给 Muse")
                 if let mission = store.current, mission.finishedAt == nil {
                     longValue("当前主线", mission.title)
-                    TextField("说一句进展，或请 Muse 汇总协战", text: $note, axis: .vertical)
-                        .lineLimit(1...6)
+                    ExpeditionField("说一句进展，或请 Muse 汇总协战") {
+                        TextField("说一句进展，或请 Muse 汇总协战", text: $note, axis: .vertical)
+                            .lineLimit(1...6)
+                            .expeditionInput()
+                    }
                     Text("\(note.count)/3000")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .accessibilityLabel("已输入 \(note.count) 字，上限 3000 字")
                     Button("写入共享文件夹") { export(mission) }
+                        .expeditionPrimaryButton()
                         .disabled(bookmark.isEmpty || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || note.count > 3000)
                     if let exportDisabledReason {
                         Text(exportDisabledReason)
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    Text("发送主线、验收条件及此主线的协战成果链接。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    ExpeditionFormCardDescription("发送主线、验收条件及此主线的协战成果链接。")
                 } else {
                     Text(store.current == nil
                          ? "还没有主线，先设定一条再交给 Muse。"
@@ -225,6 +258,7 @@ struct MuseView: View {
                     Button(store.current == nil ? "设定主线" : "设定下一条主线") {
                         showNewMission = true
                     }
+                    .expeditionPrimaryButton()
                 }
                 if store.data.museRequest != nil {
                     Button("读取最新汇报") { refresh(quiet: false) }
@@ -232,7 +266,8 @@ struct MuseView: View {
                 }
             }
             if let reply {
-                Section("Muse 汇报") {
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle("Muse 汇报")
                     Text(reply.summary)
                     if let next = reply.next { longValue("建议下一步", next) }
                     if let obstacle = reply.obstacle { longValue("卡点", obstacle) }
@@ -241,11 +276,11 @@ struct MuseView: View {
                         Label("已采纳", systemImage: "checkmark")
                     } else if reply.hasAdoptableSuggestion {
                         Button("采纳到主线") { apply(reply) }
+                            .expeditionPrimaryButton()
                     }
                 }
             }
         }
-        .expeditionForm()
         .scrollDismissesKeyboard(.interactively)
         .sheet(isPresented: $showNewMission) {
             NavigationStack { MissionEditor(draft: Mission(), isNew: true) }
@@ -269,19 +304,21 @@ struct MuseView: View {
         }
         .sheet(isPresented: $showPaste) {
             NavigationStack {
-                Form {
-                    TextEditor(text: $pastedReply)
-                        .frame(minHeight: 180)
-                        .accessibilityLabel("Muse 返回的 JSON")
-                    if !pasteError.isEmpty {
-                        Section {
+                ExpeditionFormPage {
+                    ExpeditionFormCard {
+                        ExpeditionField("Muse 返回的 JSON") {
+                            TextEditor(text: $pastedReply)
+                                .frame(minHeight: 180)
+                                .expeditionInput()
+                                .accessibilityLabel("Muse 返回的 JSON")
+                        }
+                        if !pasteError.isEmpty {
                             Label(pasteError, systemImage: "exclamationmark.triangle.fill")
                                 .font(.footnote)
                                 .foregroundStyle(scheme == .dark ? Color.red : Color(hex: "B42318"))
                         }
                     }
                 }
-                .expeditionForm()
                 .navigationTitle("粘贴汇报")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("取消") { showPaste = false } }

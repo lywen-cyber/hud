@@ -706,25 +706,23 @@ struct WalletEditor: View {
     }
 
     var body: some View {
-        Form {
-            Section("钱包（一次写完）") {
-                Text("注意项：金币、钻石，写成「金币 / 钻石」，例如 1200 / 30。")
-                    .font(.footnote).foregroundStyle(.secondary)
-                TextField("1200 / 30", text: $text)
-                    .keyboardType(.numbersAndPunctuation)
-                    .accessibilityLabel("金币除以钻石")
-                    .accessibilityHint("格式：金币斜杠钻石，例如 1200 斜杠 30")
-                if let invalidReason {
-                    Label(invalidReason, systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("钱包（一次写完）")
+                ExpeditionFormCardDescription("注意项：金币、钻石，写成「金币 / 钻石」，例如 1200 / 30。")
+                ExpeditionField("金币 / 钻石", error: invalidReason) {
+                    TextField("1200 / 30", text: $text)
+                        .keyboardType(.numbersAndPunctuation)
+                        .accessibilityLabel("金币除以钻石")
+                        .accessibilityHint("格式：金币斜杠钻石，例如 1200 斜杠 30")
+                        .expeditionInput()
                 }
             }
-            Section("意志") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("意志")
                 Stepper("意志充能 \(will)/5", value: $will, in: 0...5)
             }
         }
-        .expeditionForm()
         .navigationTitle("钱包与意志")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -766,19 +764,25 @@ struct CognitionEditor: View {
     }
 
     var body: some View {
-        Form {
-            TextField("书名", text: $title)
-                .accessibilityLabel("书名")
-            Picker("状态", selection: $tag) {
-                ForEach(tagOptions, id: \.self) { Text($0).tag($0) }
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionField("书名") {
+                    TextField("书名", text: $title)
+                        .accessibilityLabel("书名")
+                        .expeditionInput()
+                }
+                ExpeditionField("状态") {
+                    Picker("状态", selection: $tag) {
+                        ForEach(tagOptions, id: \.self) { Text($0).tag($0) }
+                    }
+                }
             }
             if book != nil {
-                Section {
+                ExpeditionFormCard {
                     Button("删除这本书", role: .destructive) { confirmDelete = true }
                 }
             }
         }
-        .expeditionForm()
         .navigationTitle(book == nil ? "添加书目" : "编辑书目")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }

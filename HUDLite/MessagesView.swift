@@ -37,15 +37,17 @@ struct MessagesView: View {
     private var inboxSheet: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let alerts = store.alerts(on: context.date)
-            List {
+            ExpeditionFormPage {
                 if !MorningBrief.cached.isEmpty {
-                    Section("晨间简报") {
+                    ExpeditionFormCard {
+                        ExpeditionFormCardTitle("晨间简报")
                         Text(MorningBrief.cached)
                             .font(.subheadline)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Section("今日派遣") {
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle("今日派遣")
                     Text(dispatchTitle).font(.headline)
                     Text(dispatchDetail).font(.subheadline).foregroundStyle(.secondary)
                     if store.current?.finishedAt != nil || store.current == nil {
@@ -59,28 +61,34 @@ struct MessagesView: View {
                         openToday()
                     }
                 }
-                Section("待处理信号") {
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle("待处理信号")
                     if alerts.isEmpty {
                         Text("暂无待处理信号").foregroundStyle(.secondary)
                     } else {
-                        ForEach(alerts) { alert in
-                            Button {
-                                let mission = store.data.missions.first { $0.id == alert.missionID }
-                                guard store.update({
-                                    $0.readIDs.insert(alert.id)
-                                    $0.selectedMissionID = alert.missionID
-                                }) else { return }
-                                showInbox = false
-                                if alert.isCrewReview, let mission {
-                                    crewMission = mission
-                                } else {
-                                    openToday()
+                        ExpeditionRowGroup {
+                            ForEach(alerts) { alert in
+                                Button {
+                                    let mission = store.data.missions.first { $0.id == alert.missionID }
+                                    guard store.update({
+                                        $0.readIDs.insert(alert.id)
+                                        $0.selectedMissionID = alert.missionID
+                                    }) else { return }
+                                    showInbox = false
+                                    if alert.isCrewReview, let mission {
+                                        crewMission = mission
+                                    } else {
+                                        openToday()
+                                    }
+                                } label: {
+                                    ExpeditionRow {
+                                        ExpeditionRowContent {
+                                            ExpeditionRowTitle(alert.title)
+                                            ExpeditionRowDescription(alert.detail)
+                                        }
+                                    }
                                 }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(alert.title)
-                                    Text(alert.detail).font(.caption).foregroundStyle(.secondary)
-                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }

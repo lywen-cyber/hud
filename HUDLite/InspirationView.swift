@@ -152,18 +152,20 @@ private struct IdeaEditor: View {
     }
 
     var body: some View {
-        Form {
-            Section("灵感（一次写完）") {
-                TextEditor(text: $text)
-                    .frame(minHeight: 120)
-                    .accessibilityLabel("灵感内容，一次写完")
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("灵感（一次写完）")
+                ExpeditionField("灵感") {
+                    TextEditor(text: $text)
+                        .frame(minHeight: 120)
+                        .expeditionInput()
+                        .accessibilityLabel("灵感内容，一次写完")
+                }
                 if idea.trialID != nil {
-                    Text("只改灵感本身，已转出的任务标题不变。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    ExpeditionFormCardDescription("只改灵感本身，已转出的任务标题不变。")
                 }
             }
         }
-        .expeditionForm()
         .navigationTitle("编辑灵感")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {

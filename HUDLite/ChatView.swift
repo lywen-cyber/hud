@@ -265,22 +265,15 @@ struct ChatView: View {
         }
         .sheet(item: $pendingAction, onDismiss: { pendingMessageID = nil }) { proposed in
             NavigationStack {
-                Form {
-                    Section("将要\(label(for: proposed.kind))") {
+                ExpeditionFormPage {
+                    ExpeditionFormCard {
+                        ExpeditionFormCardTitle("将要\(label(for: proposed.kind))")
                         if let title = proposed.title { Text("目标：\(title)") }
                         if !proposed.text.isEmpty { Text(proposed.text) }
                         if proposed.kind == .setReminder {
                             DatePicker("提醒时间", selection: $reminderDate,
                                        in: Date()..., displayedComponents: [.date, .hourAndMinute])
                         }
-                    }
-                }
-                .navigationTitle("确认动作")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("取消") { pendingAction = nil }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
                         Button("确认执行") {
                             if let id = pendingMessageID {
                                 var action = proposed
@@ -289,8 +282,13 @@ struct ChatView: View {
                             }
                             pendingAction = nil
                         }
+                        .expeditionPrimaryButton()
+                        Button("取消") { pendingAction = nil }
+                            .foregroundStyle(ExpeditionStyle.muted)
+                            .frame(maxWidth: .infinity)
                     }
                 }
+                .navigationTitle("确认动作")
             }
         }
         .onAppear {
@@ -603,69 +601,91 @@ private struct AssistantMemoryView: View {
     @State private var kind: AssistantMemory.Kind = .fact
 
     var body: some View {
-        Form {
+        ExpeditionFormPage {
             if let error = memories.error {
-                Section { Text(error).foregroundStyle(.red) }
+                ExpeditionFormCard {
+                    Text(error).foregroundStyle(.red)
+                }
             }
-            Section("学习") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("学习")
                 Toggle("暂停学习新记忆", isOn: Binding(
                     get: { memories.value.paused },
                     set: { paused in _ = memories.update { $0.paused = paused } }))
-                Text("已确认的记忆仍可用于对话。聊天提出的新记忆要你确认后才生效。")
-                    .font(.footnote)
+                ExpeditionFormCardDescription("已确认的记忆仍可用于对话。聊天提出的新记忆要你确认后才生效。")
             }
-            Section("手工记一条") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("手工记一条")
                 Picker("类型", selection: $kind) {
                     ForEach(AssistantMemory.Kind.allCases) { kind in
                         Text(kind.rawValue).tag(kind)
                     }
                 }
-                TextField("一次写完要记住的内容", text: $text, axis: .vertical)
-                    .lineLimit(2...5)
+                ExpeditionField("内容") {
+                    TextField("一次写完要记住的内容", text: $text, axis: .vertical)
+                        .lineLimit(2...5)
+                        .expeditionInput()
+                }
                 Button("加入待确认") {
                     memories.propose(text, kind: kind, source: .manual)
                     text = ""
                 }
+                .expeditionPrimaryButton()
                 .disabled(memories.value.paused || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             ForEach(AssistantMemory.Kind.allCases) { sectionKind in
-                Section(sectionKind.rawValue) {
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle(sectionKind.rawValue)
                     let items = memories.value.entries.filter { $0.kind == sectionKind }
-                    if items.isEmpty { Text("暂无记录").foregroundStyle(.secondary) }
-                    ForEach(items) { item in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(item.content)
-                            Text("\(item.source.rawValue) · \(item.date.formatted(date: .abbreviated, time: .omitted)) · \(item.confirmed ? "已确认" : "待确认")")
-                                .font(.caption).foregroundStyle(.secondary)
-                            HStack {
-                                if !item.confirmed {
-                                    Button("确认记住") {
-                                        _ = memories.update { file in
-                                            if let index = file.entries.firstIndex(where: { $0.id == item.id }) {
-                                                file.entries[index].confirmed = true
+                    if items.isEmpty {
+                        Text("暂无记录").foregroundStyle(.secondary)
+                    } else {
+                        ExpeditionRowGroup {
+                            ForEach(items) { item in
+                                ExpeditionRow(variant: .outline) {
+                                    ExpeditionRowContent {
+                                        Text(item.content)
+                                        Text("\(item.source.rawValue) · \(item.date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Locale(identifier: "zh_CN")))) · \(item.confirmed ? "已确认" : "待确认")")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    ExpeditionRowActions {
+                                        if !item.confirmed {
+                                            Button("确认记住") {
+                                                _ = memories.update { file in
+                                                    if let index = file.entries.firstIndex(where: { $0.id == item.id }) {
+                                                        file.entries[index].confirmed = true
+                                                    }
+                                                }
                                             }
+                                            .disabled(memories.value.paused)
+                                        }
+                                        Button(item.confirmed ? "删除" : "否掉", role: .destructive) {
+                                            _ = memories.update { $0.entries.removeAll { $0.id == item.id } }
                                         }
                                     }
-                                    .disabled(memories.value.paused)
-                                }
-                                Button(item.confirmed ? "删除" : "否掉", role: .destructive) {
-                                    _ = memories.update { $0.entries.removeAll { $0.id == item.id } }
+                                    .buttonStyle(.borderless)
+                                    .layoutPriority(1)
                                 }
                             }
-                            .buttonStyle(.borderless)
                         }
                     }
                 }
             }
-            Section("助理动作记录") {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("助理动作记录")
                 if memories.value.actions.isEmpty {
                     Text("暂无动作").foregroundStyle(.secondary)
-                }
-                ForEach(memories.value.actions) { action in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(action.kind)：\(action.summary)")
-                        Text(action.date.formatted(date: .abbreviated, time: .shortened))
-                            .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ExpeditionRowGroup {
+                        ForEach(memories.value.actions) { action in
+                            ExpeditionRow(variant: .outline) {
+                                ExpeditionRowContent {
+                                    Text("\(action.kind)：\(action.summary)")
+                                    Text(action.date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: "zh_CN"))))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     }
                 }
             }
