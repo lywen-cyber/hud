@@ -894,6 +894,7 @@ async function handleChat(
   const payload = {
     model,
     max_tokens: CHAT_MAX_TOKENS,
+    plugins: [{ id: "web" }],
     messages: [
       { role: "system", content: chatSystemPrompt(mission, context) },
       ...messages,
