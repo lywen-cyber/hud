@@ -15,12 +15,12 @@ enum ExpeditionStyle {
         })
     }
 
-    static let background = adaptive("F7F2E9", "171310")
-    static let panel = adaptive("FDFBF6", "221C16")
+    static let background = adaptive("FBF8F1", "171310")
+    static let panel = adaptive("FEFCF8", "221C16")
     static let line = adaptive("E7DFD2", "33291F")
     static let ink = adaptive("2A251D", "F2EBDD")
     static let muted = adaptive("6F6960", "A89E8D")
-    /// Terracotta accent, the logo colour (ou-masa-08, sampled
+    /// Terracotta accent, the Blob bright terracotta orange (ou-masa-08, sampled
     /// #D85E2C): unread dots, icons, decorative fills. The warm
     /// design darkened this to #A1593B for 4.5:1 text contrast
     /// (401002d); the user said the theme looked too dark and
