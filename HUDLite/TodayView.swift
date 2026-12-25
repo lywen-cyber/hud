@@ -9,6 +9,7 @@ struct TodayView: View {
     @State private var sheet: Panel?
     @State private var showingGuide = false
     @State private var showAllSignals = false
+    @State private var missionChat: Mission?
     @AppStorage("starter.complete") private var starterComplete = false
     /// The signed-in Apple account, for the top-bar avatar. Loaded
     /// from the Keychain on appear and whenever a sheet closes
@@ -82,6 +83,9 @@ struct TodayView: View {
             GuideView(showsCloseButton: true)
                 // A sheet has no floating tab bar, so no clearance.
                 .environment(\.hudTabBarClearance, 0)
+        }
+        .sheet(item: $missionChat) { mission in
+            NavigationStack { ChatView(missionID: mission.id) }
         }
         .sheet(isPresented: $showAllSignals) {
             NavigationStack { AllSignalsView() }
@@ -194,6 +198,16 @@ struct TodayView: View {
         .expeditionPanel()
     }
 
+    private func stepIcon(_ state: MissionStep.State) -> String {
+        switch state {
+        case .pending: return "circle"
+        case .running: return "play.circle.fill"
+        case .waitingConfirm: return "hand.raised.circle.fill"
+        case .done: return "checkmark.circle.fill"
+        case .blocked: return "exclamationmark.circle.fill"
+        }
+    }
+
     private var todayContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("现在该看什么")
@@ -232,6 +246,50 @@ struct TodayView: View {
             .accessibilityIdentifier("today-next-action")
 
             briefCard
+
+            if let mission = store.current, !mission.steps.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("任务链 · \(mission.title)", systemImage: "list.number")
+                            .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.ink)
+                        Spacer()
+                        Text("\(mission.doneStepCount)/\(mission.steps.count)")
+                            .font(.caption.monospacedDigit()).foregroundStyle(ExpeditionStyle.muted)
+                    }
+                    ProgressView(value: Double(mission.doneStepCount),
+                                 total: Double(max(1, mission.steps.count)))
+                        .tint(ExpeditionStyle.mint)
+                    ForEach(Array(mission.steps.enumerated()), id: \.element.id) { index, step in
+                        HStack(spacing: 8) {
+                            Image(systemName: stepIcon(step.state))
+                                .font(.caption)
+                                .foregroundStyle(step.state == .blocked ? Color.red : ExpeditionStyle.mint)
+                            Text("\(index + 1). \(step.title)")
+                                .font(.caption)
+                                .foregroundStyle(step.state == .done
+                                                 ? ExpeditionStyle.muted : ExpeditionStyle.ink)
+                                .strikethrough(step.state == .done)
+                            Spacer()
+                            Text(step.state.rawValue)
+                                .font(.caption2).foregroundStyle(ExpeditionStyle.muted)
+                        }
+                    }
+                    if let source = store.data.ideas.first(where: { $0.id == mission.sourceIdeaID }) {
+                        Text("来自灵感：\(source.text.prefix(40))")
+                            .font(.caption2).foregroundStyle(ExpeditionStyle.muted)
+                    }
+                    Button {
+                        missionChat = mission
+                    } label: {
+                        Label("进任务对话", systemImage: "bubble.left.and.bubble.right")
+                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mint)
+                            .frame(minHeight: 44)
+                    }
+                }
+                .padding(16)
+                .expeditionPanel()
+                .accessibilityIdentifier("today-mission-chain")
+            }
 
             if !priorityItems.isEmpty {
                 GroupHeader(title: "待处理 · 按紧急程度", dot: ExpeditionStyle.mint,
