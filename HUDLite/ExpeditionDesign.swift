@@ -510,16 +510,16 @@ extension View {
 // MARK: - Top bar
 //
 // One top-bar set for the whole app: a round button for back/close, a
-// centered inline title, capsules for text actions. Round buttons and
-// capsules share the same warm-white fill (panel), the same 1pt warm
-// line, and the same ink text/glyph -- never the system blue. Sizes
+// centered inline title, capsules for text actions. The buttons
+// are bare ink glyphs/text with no custom fill or border; the native
+// toolbar glass is the frame -- never the system blue. Sizes
 // are fixed (36pt circle, 34pt capsule) so a long title cannot squeeze
 // the buttons and a long label cannot push the title out.
 
 /// Round top-bar button: back (chevron.left), close (xmark), or one
-/// icon action (new chat, inbox). 36pt circle, panel fill, 1pt line
-/// border, ink glyph; hit area is 44x44 (transparent padding around
-/// the 36pt circle). `label` is the VoiceOver / UI-test label: it
+/// icon action (new chat, inbox). Bare 15pt ink glyph in a 36pt box;
+/// no custom fill/border; hit area is 44x44 (transparent padding
+/// around the 36pt box). `label` is the VoiceOver / UI-test label: it
 /// keeps the word the old text button used (关闭 / 完成 / 新会话 …),
 /// so existing UI tests keep finding the button.
 struct TopBarCircleButton: View {
@@ -534,8 +534,6 @@ struct TopBarCircleButton: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ExpeditionStyle.ink)
                 .frame(width: 36, height: 36)
-                .background(ExpeditionStyle.panel, in: Circle())
-                .overlay(Circle().stroke(ExpeditionStyle.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
         // 44pt hit area: the visual circle stays 36pt, the frame
@@ -604,7 +602,7 @@ struct AvatarTopBarButton: View {
 /// is squeezed to icon width and shows only its first character
 /// (screenshot proof: 取消 -> 取, 连接 -> 连), while the same capsule
 /// trailing renders perfectly. The leading slot always takes a round
-/// button instead. 34pt tall, panel fill, 1pt line border, ink text.
+/// button instead. 34pt tall bare ink text, no custom fill/border.
 /// Hit area is at least 44pt tall (transparent padding around the
 /// 34pt capsule).
 /// Disabled actions dim instead of disappearing, so the range of
@@ -621,8 +619,6 @@ struct TopBarCapsuleButton: View {
                 .foregroundStyle(ExpeditionStyle.ink)
                 .padding(.horizontal, 14)
                 .frame(height: 34)
-                .background(ExpeditionStyle.panel, in: Capsule())
-                .overlay(Capsule().stroke(ExpeditionStyle.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
         // 44pt hit area: the visual capsule stays 34pt tall, the
