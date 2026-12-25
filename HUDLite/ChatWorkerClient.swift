@@ -258,6 +258,93 @@ struct ChatWorkerClient {
         return AssistantReply(reply: reply, actions: decoded.actions ?? [])
     }
 
+    /// Streaming chat: POST /v1/chat with `Accept: text/event-stream`.
+    /// The Worker answers with SSE events (`data: {"delta": "..."}` per
+    /// fragment, ending with `data: {"done": true, "reply": "...",
+    /// "actions": [...]}`). Each delta is appended to the reply in
+    /// order; `onDelta` is called as fragments arrive so the UI can
+    /// grow the bubble instead of waiting for the whole reply. The
+    /// returned reply is the `done` event's full text (trimmed), which
+    /// wins over the accumulated deltas.
+    /// - If the Worker answers plain JSON instead of SSE (an older
+    ///   deployment), the buffered body decodes as a normal reply.
+    /// - A mid-stream `{"error": ...}` event, or a stream that ends
+    ///   without `done`, throws `.failed`. Deltas already delivered
+    ///   stay delivered — the caller keeps the partial text.
+    func chatStream(messages: [ChatTurn], context: AssistantContext?, webSearch: Bool = true,
+                    onDelta: @escaping (String) -> Void) async throws -> AssistantReply {
+        struct Body: Encodable {
+            let messages: [Payload]
+            let mission: ChatMissionContext?
+            let context: AssistantContext?
+            let webSearch: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case messages, mission, context
+                case webSearch = "web_search"
+            }
+            struct Payload: Encodable {
+                let role: String
+                let content: String
+            }
+        }
+        struct Reply: Decodable {
+            let reply: String
+            let actions: [ProposedAction]?
+        }
+        let body = Body(
+            messages: messages.map { .init(role: $0.role.rawValue, content: $0.content) },
+            mission: context?.mission,
+            context: context,
+            webSearch: webSearch
+        )
+        var url = base
+        url.appendPathComponent("v1")
+        url.appendPathComponent("chat")
+        var request = URLRequest(url: url, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw ChatWorkerError.failed }
+        if http.statusCode == 401 || http.statusCode == 403 { throw ChatWorkerError.unauthorized }
+        guard (200..<300).contains(http.statusCode) else { throw ChatWorkerError.failed }
+        let isSSE = (http.value(forHTTPHeaderField: "Content-Type") ?? "")
+            .contains("text/event-stream")
+        if !isSSE {
+            // Older Worker without streaming: whole JSON body, same
+            // shape as chat().
+            var data = Data()
+            for try await byte in bytes { data.append(byte) }
+            guard data.count < 65_536,
+                  let decoded = try? JSONDecoder().decode(Reply.self, from: data) else {
+                throw ChatWorkerError.failed
+            }
+            let reply = decoded.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !reply.isEmpty else { throw ChatWorkerError.failed }
+            return AssistantReply(reply: reply, actions: decoded.actions ?? [])
+        }
+        var parser = ChatSSEParser()
+        var finished: AssistantReply?
+        for try await line in bytes.lines {
+            guard let event = parser.feed(line) else { continue }
+            switch event {
+            case .delta(let fragment):
+                if finished == nil { onDelta(fragment) }
+            case .done(let reply, let actions):
+                finished = AssistantReply(
+                    reply: reply.trimmingCharacters(in: .whitespacesAndNewlines),
+                    actions: actions)
+            case .error:
+                throw ChatWorkerError.failed
+            }
+        }
+        guard let finished, !finished.reply.isEmpty else { throw ChatWorkerError.failed }
+        return finished
+    }
+
     /// Signals written by masa to the Worker (GET /v1/signals).
     /// The app only reads; expired signals are filtered server-side.
     func fetchSignals() async throws -> [RemoteSignal] {
@@ -343,6 +430,44 @@ struct ChatWorkerClient {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw ChatWorkerError.failed }
         return (data, http.statusCode)
+    }
+}
+
+/// One event from the Worker's SSE chat stream (`data: {...}` lines).
+enum ChatStreamEvent {
+    case delta(String)
+    case done(reply: String, actions: [ProposedAction])
+    case error(String)
+}
+
+/// Incremental parser for the Worker's SSE chat stream. Feed it one
+/// line at a time (blank lines and non-`data:` lines are ignored); it
+/// returns an event when a complete `data:` line decodes, nil
+/// otherwise. A malformed line is skipped, never fatal: one broken
+/// delta must not kill the rest of the stream. The upstream `[DONE]`
+/// marker never reaches the app (the Worker swallows it), but it is
+/// tolerated here all the same.
+struct ChatSSEParser {
+    private struct Event: Decodable {
+        let delta: String?
+        let done: Bool?
+        let reply: String?
+        let actions: [ProposedAction]?
+        let error: String?
+    }
+
+    mutating func feed(_ line: String) -> ChatStreamEvent? {
+        guard line.hasPrefix("data:") else { return nil }
+        let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        guard !payload.isEmpty, payload != "[DONE]",
+              let data = payload.data(using: .utf8),
+              let event = try? JSONDecoder().decode(Event.self, from: data) else { return nil }
+        if let error = event.error { return .error(error) }
+        if event.done == true, let reply = event.reply {
+            return .done(reply: reply, actions: event.actions ?? [])
+        }
+        if let delta = event.delta { return .delta(delta) }
+        return nil
     }
 }
 

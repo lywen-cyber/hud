@@ -71,14 +71,27 @@ enum OpenRouterClient {
     }
 
     static func chat(messages: [ChatMessage], context: AssistantContext?, webSearch: Bool = true) async throws -> AssistantReply {
-        let turns = wireHistory(messages).compactMap { message -> ChatTurn? in
+        try await ChatWorkerClient.stored().chat(messages: wireTurns(messages), context: context, webSearch: webSearch)
+    }
+
+    /// Streaming chat: same request as chat(), but the reply arrives
+    /// in fragments — `onDelta` is called with each fragment as it
+    /// lands, so the UI can grow the bubble while the model is still
+    /// writing. The returned reply is the final full text.
+    static func chatStream(messages: [ChatMessage], context: AssistantContext?, webSearch: Bool = true,
+                           onDelta: @escaping (String) -> Void) async throws -> AssistantReply {
+        try await ChatWorkerClient.stored().chatStream(messages: wireTurns(messages), context: context,
+                                                      webSearch: webSearch, onDelta: onDelta)
+    }
+
+    private static func wireTurns(_ messages: [ChatMessage]) -> [ChatTurn] {
+        wireHistory(messages).compactMap { message -> ChatTurn? in
             switch message.role {
             case .user: return ChatTurn(id: message.id, role: .user, content: message.content)
             case .assistant: return ChatTurn(id: message.id, role: .assistant, content: message.content)
             case .system: return nil
             }
         }
-        return try await ChatWorkerClient.stored().chat(messages: turns, context: context, webSearch: webSearch)
     }
 
     static func organize(_ text: String) async throws -> RouterDraft {

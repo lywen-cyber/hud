@@ -40,6 +40,10 @@ struct ChatView: View {
     /// re-renders instead of leaving it to implicit state.
     @FocusState private var inputFocused: Bool
     @State private var isSending = false
+    /// The assistant bubble currently growing from stream deltas, if
+    /// any. While set, the typing indicator hides — the growing bubble
+    /// itself shows progress — and the list scrolls as it grows.
+    @State private var streamingReplyID: UUID?
     /// Web search toggle (lives in Settings, not on the chat page):
     /// defaults to on; read here so text chat sends the current value.
     @AppStorage("chat.webSearchEnabled") private var webSearchEnabled = true
@@ -188,6 +192,14 @@ struct ChatView: View {
                                         .transition(message.role == .user
                                             ? AnyTransition.move(edge: .bottom).combined(with: .opacity)
                                             : .identity)
+                                        // Stable handle for UI tests: the
+                                        // row's label aggregates the bubble
+                                        // text, so a test can watch one
+                                        // reply grow as stream deltas land
+                                        // without index-based lookups
+                                        // going stale mid-stream.
+                                        .accessibilityIdentifier(message.role == .assistant
+                                            ? "chat-assistant-message" : "chat-user-message")
                                     }
                                 }
                                 // A split voice call gets one action bar
@@ -219,7 +231,7 @@ struct ChatView: View {
                             VoiceCallCard(controller: voice)
                                 .id("voice-card")
                         }
-                        if isSending {
+                        if isSending && streamingReplyID == nil {
                             TypingIndicatorView()
                                 .id("waiting")
                         }
@@ -229,6 +241,14 @@ struct ChatView: View {
                 .onChange(of: messages.count) { _, _ in
                     if let group = messageGroups.last {
                         scrollToBottom(reader, id: group.id)
+                    }
+                }
+                .onChange(of: messages.first(where: { $0.id == streamingReplyID })?.content) { _, _ in
+                    // The streaming bubble grows in place (no count
+                    // change), so follow its content to keep the newest
+                    // text visible.
+                    if let id = streamingReplyID {
+                        scrollToBottom(reader, id: id)
                     }
                 }
                 .onChange(of: isSending) { _, sending in
@@ -860,19 +880,47 @@ struct ChatView: View {
         let context = AssistantContext.build(store: store, topic: topic)
         Task {
             // 发送失败重试一次：网络抖动很常见，用户不该为一次失败
-            // 就重打一遍。两次都失败才显示错误。
+            // 就重打一遍。两次都失败才显示错误。已经冒出文字的流
+            // 不重试——再发一次会在半截回复旁边多贴一个气泡。
             var succeeded = false
             var lastError: Error?
             for attempt in 0..<2 {
                 if Task.isCancelled { break }
+                let replyID = UUID()
+                var receivedDelta = false
+                var streamedText = ""
                 do {
-                    let result = try await OpenRouterClient.chat(messages: history, context: context, webSearch: webSearchEnabled)
-                    messages.append(ChatMessage(role: .assistant, content: result.reply))
+                    let result = try await OpenRouterClient.chatStream(
+                        messages: history, context: context, webSearch: webSearchEnabled
+                    ) { fragment in
+                        if !receivedDelta {
+                            receivedDelta = true
+                            streamingReplyID = replyID
+                            messages.append(ChatMessage(id: replyID, role: .assistant, content: ""))
+                        }
+                        streamedText += fragment
+                        if let index = messages.firstIndex(where: { $0.id == replyID }) {
+                            messages[index] = ChatMessage(id: replyID, role: .assistant,
+                                                          content: streamedText)
+                        }
+                    }
+                    // The done event's full text wins over the
+                    // accumulated deltas, so a trailing partial
+                    // fragment never sticks.
+                    if let index = messages.firstIndex(where: { $0.id == replyID }) {
+                        messages[index] = ChatMessage(id: replyID, role: .assistant,
+                                                      content: result.reply)
+                    } else {
+                        messages.append(ChatMessage(role: .assistant, content: result.reply))
+                    }
+                    streamingReplyID = nil
                     pendingActions = result.actions
                     succeeded = true
                     break
                 } catch {
                     lastError = error
+                    streamingReplyID = nil
+                    if receivedDelta { break }
                     if attempt == 0 {
                         try? await Task.sleep(nanoseconds: 1_000_000_000)
                     }
