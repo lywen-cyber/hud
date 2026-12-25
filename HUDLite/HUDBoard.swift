@@ -883,7 +883,11 @@ struct WalletEditor: View {
             }
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("意志")
-                Stepper("意志充能 \(will)/5", value: $will, in: 0...5)
+                HStack {
+                    Text("意志充能")
+                    Spacer()
+                    ScrubCapsule(value: $will, range: 0...5, label: "意志充能", unit: "/5")
+                }
             }
         }
         .navigationTitle("钱包与意志")

@@ -290,7 +290,11 @@ struct BackendView: View {
                         .accessibilityLabel("已输入 \(note.count) 字，上限 3000 字")
                     Toggle("定期生成汇报", isOn: $recurring)
                     if recurring {
-                        Stepper("每 \(intervalHours) 小时", value: $intervalHours, in: 1...168)
+                        HStack {
+                            Text("每")
+                            Spacer()
+                            ScrubCapsule(value: $intervalHours, range: 1...168, label: "汇报间隔小时数", unit: "小时")
+                        }
                         Text("服务将定期调用模型，可能产生费用。每次使用提交时的主线快照。")
                             .font(.footnote)
                         if store.data.backendRequest != nil {

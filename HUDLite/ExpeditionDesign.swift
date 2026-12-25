@@ -349,11 +349,15 @@ struct AppearanceView: View {
             }
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("今日窗口")
-                ExpeditionField("开始") {
-                    Stepper(String(format: "%02d:00", dayStart), value: $dayStart, in: 0...23)
-                }
-                ExpeditionField("结束") {
-                    Stepper(String(format: "%02d:00", dayEnd), value: $dayEnd, in: 0...23)
+                HStack(alignment: .top, spacing: 16) {
+                    ExpeditionField("开始") {
+                        WheelPicker(hour: $dayStart, label: "开始时间")
+                    }
+                    .frame(maxWidth: .infinity)
+                    ExpeditionField("结束") {
+                        WheelPicker(hour: $dayEnd, label: "结束时间")
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 ExpeditionFormCardDescription("当前窗口：\(DayWindow.describe(start: dayStart, end: dayEnd))。今日页的进度条按这个窗口计算；结束早于开始时按次日算（默认 12:00 到次日 04:00），结束晚于开始时按当日算（例如 09:00 到 17:00）。窗口开始前显示「窗口未开始」。改窗口不移动已有记录。")
             }
@@ -725,41 +729,196 @@ extension View {
 }
 
 
-/// Stepper that matches the Expedition tokens: a line-tinted capsule
-/// with − / + buttons (the system Stepper's light-gray pill does not
-/// belong to this design system). Disabled ends dim instead of
-/// disappearing, so the range stays visible.
-struct ExpeditionStepper: View {
+/// Hour wheel for the day-window start/end (Appearance page): the
+/// iPhone alarm-clock way of picking an hour. A native wheel Picker,
+/// 0-23, minutes fixed at 00; the selected row is terracotta, the
+/// rest warm grey. Replaces the bare system Stepper that used to sit
+/// here (light-grey pill, no tint at all).
+struct WheelPicker: View {
+    @Binding var hour: Int
+    /// Accessibility label, e.g. "开始时间".
+    let label: String
+
+    var body: some View {
+        Picker(label, selection: $hour) {
+            ForEach(0..<24, id: \.self) { h in
+                Text(String(format: "%02d:00", h))
+                    .font(.title3.monospacedDigit())
+                    .foregroundStyle(h == hour ? ExpeditionStyle.mintText : ExpeditionStyle.muted)
+                    .tag(h)
+            }
+        }
+        .pickerStyle(.wheel)
+        .frame(height: 132)
+        .clipped()
+        .accessibilityLabel(label)
+    }
+}
+
+/// Pure scrub math for ScrubCapsule, kept separate from the view so
+/// tests can cover it: every 14pt of (gain-scaled) horizontal travel
+/// is one step; the gain grows with drag distance, up to 4x. Short
+/// drags stay 1x so a small nudge is still exactly one step.
+enum ScrubMath {
+    /// Horizontal travel per step, in points.
+    static let pointsPerStep: CGFloat = 14
+    /// Speed gain: 1x for a short drag (under 100pt), up to 4x for a
+    /// long one.
+    static func gain(for travel: CGFloat) -> CGFloat {
+        1 + min(3, max(0, abs(travel) - 100) / 150)
+    }
+    /// Whole steps for a drag of `travel` points (truncates toward 0,
+    /// so a short wiggle either way is no step).
+    static func steps(for travel: CGFloat) -> Int {
+        Int(travel * gain(for: travel) / pointsPerStep)
+    }
+    static func clamped(_ value: Int, in range: ClosedRange<Int>) -> Int {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+}
+
+/// Scrub capsule (ScrubStepper style, no -/+ buttons): a terracotta
+/// outlined capsule on the warm panel, one big terracotta number.
+/// Three ways to change the value, none of them a plus/minus icon:
+/// tap the left third -1, tap the right third +1, drag sideways to
+/// scrub (14pt per step, speed gain up to 4x, a light tick per step),
+/// tap the number itself to type a value on the keyboard. Replaces
+/// every ExpeditionStepper and every bare system Stepper outside the
+/// day-window wheels.
+struct ScrubCapsule: View {
     @Binding var value: Int
     let range: ClosedRange<Int>
     /// For accessibility, e.g. "深蹲组数".
     let label: String
+    /// Small unit shown after the number, e.g. "天", "小时", "/5".
+    var unit: String = ""
+
+    @State private var isEditingText = false
+    @State private var draftText = ""
+    @FocusState private var textFocused: Bool
+    @State private var dragBase: Int?
+    @State private var capsuleWidth: CGFloat = 0
+    @State private var tickCount = 0
+    @State private var lastTick = Date.distantPast
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button { value = max(range.lowerBound, value - 1) } label: {
-                Image(systemName: "minus")
-                    .font(.body.bold())
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+        HStack(spacing: 4) {
+            if isEditingText {
+                TextField(label, text: $draftText)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.center)
+                    .font(.title3.bold().monospacedDigit())
+                    .foregroundStyle(ExpeditionStyle.mintText)
+                    .focused($textFocused)
+                    .frame(minWidth: 44)
+                    .onSubmit(commitText)
+                    .onChange(of: textFocused) { _, focused in
+                        if !focused { commitText() }
+                    }
+            } else {
+                Text("\(value)")
+                    .font(.title3.bold().monospacedDigit())
+                    .foregroundStyle(ExpeditionStyle.mintText)
+                    .contentTransition(.numericText())
             }
-            .disabled(value <= range.lowerBound)
-            .opacity(value <= range.lowerBound ? 0.35 : 1)
-            .accessibilityLabel("减少\(label)")
-            Divider()
-                .frame(height: 24)
-            Button { value = min(range.upperBound, value + 1) } label: {
-                Image(systemName: "plus")
-                    .font(.body.bold())
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            if !unit.isEmpty {
+                Text(unit)
+                    .font(.subheadline.bold())
+                    .foregroundStyle(ExpeditionStyle.muted)
             }
-            .disabled(value >= range.upperBound)
-            .opacity(value >= range.upperBound ? 0.35 : 1)
-            .accessibilityLabel("增加\(label)")
         }
-        .foregroundColor(ExpeditionStyle.ink)
-        .background(ExpeditionStyle.line.opacity(0.35), in: Capsule())
+        .frame(minWidth: 120, minHeight: 44)
+        .padding(.horizontal, 16)
+        .background(ExpeditionStyle.panel, in: Capsule())
+        .overlay(Capsule().stroke(ExpeditionStyle.mint, lineWidth: 1.5))
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { capsuleWidth = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, newWidth in capsuleWidth = newWidth }
+            }
+        )
+        .animation(.snappy(duration: 0.15), value: value)
+        .sensoryFeedback(.selection, trigger: tickCount)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(value)\(unit)")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: setValue(value + 1)
+            case .decrement: setValue(value - 1)
+            @unknown default: break
+            }
+        }
+        .simultaneousGesture(scrubGesture, including: isEditingText ? .none : .all)
+        .onChange(of: isEditingText) { _, editing in
+            if editing { textFocused = true }
+        }
+        .toolbar {
+            if isEditingText {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") { commitText() }
+                }
+            }
+        }
+    }
+
+    private var scrubGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { drag in
+                if dragBase == nil { dragBase = value }
+                let translation = drag.translation
+                // A mostly-vertical drag is the page scrolling, not a scrub.
+                guard abs(translation.width) >= abs(translation.height) else { return }
+                let steps = ScrubMath.steps(for: translation.width)
+                let next = ScrubMath.clamped((dragBase ?? value) + steps, in: range)
+                if next != value {
+                    value = next
+                    tick()
+                }
+            }
+            .onEnded { drag in
+                defer { dragBase = nil }
+                let translation = drag.translation
+                guard abs(translation.width) < 10, abs(translation.height) < 10 else { return }
+                // Tap: left third -1, right third +1, middle (the number)
+                // opens the keyboard for direct input.
+                let x = drag.location.x
+                if x < capsuleWidth / 3 {
+                    setValue(value - 1)
+                } else if x > capsuleWidth * 2 / 3 {
+                    setValue(value + 1)
+                } else {
+                    draftText = "\(value)"
+                    isEditingText = true
+                }
+            }
+    }
+
+    private func setValue(_ newValue: Int) {
+        let clamped = ScrubMath.clamped(newValue, in: range)
+        if clamped != value {
+            value = clamped
+            tick()
+        }
+    }
+
+    /// Light tick per step, at most one every 35ms while scrubbing fast.
+    private func tick() {
+        let now = Date()
+        guard now.timeIntervalSince(lastTick) >= 0.035 else { return }
+        lastTick = now
+        tickCount += 1
+    }
+
+    private func commitText() {
+        guard isEditingText else { return }
+        isEditingText = false
+        textFocused = false
+        if let number = Int(draftText.trimmingCharacters(in: .whitespaces)) {
+            setValue(number)
+        }
     }
 }
 
