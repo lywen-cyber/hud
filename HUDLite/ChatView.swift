@@ -222,10 +222,10 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                TopBarCircleButton(systemName: "link", label: "连接") { showSettings = true }
+                TopBarCircleButton(systemName: "gearshape", label: "连接") { showSettings = true }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                TopBarCapsuleButton(title: "记忆") { showMemory = true }
+                TopBarCircleButton(systemName: "brain.head.profile", label: "记忆") { showMemory = true }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 TopBarCircleButton(systemName: "square.and.pencil", label: "新会话",
