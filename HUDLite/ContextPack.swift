@@ -504,12 +504,24 @@ enum CloudMemoryStore {
         return MemoryRelevance.rank(contents: chronological.map(\.content), topic: topic, limit: limit)
     }
 
+    /// Last memory refresh failed while a connection is configured:
+    /// the cached memories may be stale, and the UI says so
+    /// ("远端没连上") instead of pretending there is nothing to remember.
+    @MainActor static var remoteUnreachable = false
+
     @MainActor
     static func refresh() async {
-        guard ChatWorkerConfig.isConfigured,
-              let entries = try? await ChatWorkerClient.stored().fetchMemory()
-        else { return }
-        save(entries)
+        guard ChatWorkerConfig.isConfigured else {
+            remoteUnreachable = false
+            return
+        }
+        do {
+            let entries = try await ChatWorkerClient.stored().fetchMemory()
+            save(entries)
+            remoteUnreachable = false
+        } catch {
+            remoteUnreachable = true
+        }
     }
 
     static func save(_ entries: [MemoryEntry]) {

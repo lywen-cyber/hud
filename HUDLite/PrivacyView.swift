@@ -289,6 +289,11 @@ struct MemoryView: View {
                 }
                 .accessibilityIdentifier("memory-not-configured")
             }
+            if CloudMemoryStore.remoteUnreachable, error == nil, !notConfigured, !isLoading {
+                ExpeditionFormCard {
+                    Text("远端没连上。").foregroundStyle(.secondary)
+                }
+            }
             if let error {
                 ExpeditionFormCard {
                     Text(error).foregroundStyle(.red)
@@ -359,6 +364,7 @@ struct MemoryView: View {
             let fetched = try await ChatWorkerClient.stored().fetchMemory()
             entries = fetched
             CloudMemoryStore.save(fetched)
+            CloudMemoryStore.remoteUnreachable = false
             error = nil
         } catch {
             self.error = error.localizedDescription

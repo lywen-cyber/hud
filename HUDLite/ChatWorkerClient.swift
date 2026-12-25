@@ -583,6 +583,8 @@ struct ChatWorkerSettings: View {
         .onAppear {
             address = ChatWorkerConfig.address
             configured = ChatWorkerConfig.isConfigured
+            // 钥匙框预填已有钥匙：只改地址不用重输一遍。
+            token = ChatWorkerCredential.read()
         }
         .task {
             // Fresh install: obtain a token for this phone instead
@@ -603,7 +605,8 @@ struct ChatWorkerSettings: View {
         do {
             try ChatWorkerConfig.save(address: address, token: token)
             configured = true
-            token = ""
+            // 保存后仍预填刚存好的钥匙，接着改地址不用重输。
+            token = ChatWorkerCredential.read()
             message = "已保存。"
         } catch {
             message = error.localizedDescription
