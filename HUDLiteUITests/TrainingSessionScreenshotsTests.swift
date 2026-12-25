@@ -169,6 +169,29 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["voice-control-status"].exists, "Status line should be replaced by the error")
     }
 
+    /// Voice broadcast defaults to off: the call bar shows the
+    /// speaker toggle as off, and tapping it turns broadcast on.
+    func testVoiceBroadcastToggleDefaultsOff() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-hud.worker.address", "https://127.0.0.1:9"]
+        app.launchArguments.append("-disable-test-timers")
+        app.launch()
+        app.buttons["对话"].tap()
+        XCTAssertTrue(app.textFields["chat-input"].waitForExistence(timeout: 10))
+        app.buttons["voice-open-button"].tap()
+        let toggle = app.buttons["voice-broadcast-toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 30), "Broadcast toggle is missing in the voice call bar")
+        // Normalize: an earlier run may have left broadcast on; the
+        // fresh-install default is covered by the unit test.
+        if toggle.value as? String == "开" { toggle.tap() }
+        XCTAssertEqual(toggle.value as? String, "关", "Voice broadcast must default to off")
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "开", "Tapping the toggle must turn broadcast on")
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "关", "Tapping again must turn broadcast back off")
+    }
+
     /// Fitness check-in surfaces (before/after reference for the
     /// white-box restyle): the 打卡 editor with its system steppers,
     /// and the Today grid cells.

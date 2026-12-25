@@ -34,6 +34,18 @@ enum VoiceChannelPreference {
     }
 }
 
+/// Whether voice-call replies are spoken aloud. Default off: the
+/// reply shows as text in the transcript, and the user taps the
+/// speaker (in the call bar, or on one AI turn) to hear it.
+enum VoiceBroadcastPreference {
+    static let key = "hud.voice.broadcast"
+
+    static var enabled: Bool {
+        get { UserDefaults.standard.object(forKey: key) as? Bool ?? false }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+}
+
 struct VoiceChannelInfo: Decodable, Sendable {
     let id: String
     let label: String

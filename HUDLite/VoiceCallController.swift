@@ -32,6 +32,30 @@ final class VoiceCallController: ObservableObject {
     /// This call's turns only, in order, for the inline transcript.
     @Published var turns: [ChatMessage] = []
     @Published var startedAt: Date?
+    /// Spoken replies in this call. Default off (see
+    /// VoiceBroadcastPreference): replies show as text in the
+    /// transcript; the user taps the speaker to hear them.
+    @Published var broadcastEnabled = VoiceBroadcastPreference.enabled
+
+    /// Flip spoken replies for this call (and remember the choice).
+    func toggleBroadcast() {
+        broadcastEnabled.toggle()
+        VoiceBroadcastPreference.enabled = broadcastEnabled
+    }
+
+    /// Speak one reply on demand (tap an AI turn in the transcript).
+    /// Fire-and-forget: it never blocks the turn loop or the mic, and
+    /// a failure here must not kill the call.
+    func speakOnce(_ text: String) {
+        guard callActive, ttsTask != nil else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let wasListening = self.phase == .listening
+            if wasListening { self.phase = .speaking }
+            do { try await self.speak(text) } catch { }
+            if self.callActive, wasListening, self.phase == .speaking { self.phase = .listening }
+        }
+    }
     /// Fired once when a call with turns ends: transcript + seconds.
     var onCallEnded: (([ChatMessage], Int) -> Void)?
 
@@ -354,9 +378,11 @@ final class VoiceCallController: ObservableObject {
             history.append(aiTurn)
             turns.append(aiTurn)
             lastReply = reply
-            phase = .speaking
-            try await speak(reply)
-            guard callActive else { return }
+            if broadcastEnabled {
+                phase = .speaking
+                try await speak(reply)
+                guard callActive else { return }
+            }
             phase = .listening
         } catch {
             if callActive {
@@ -393,9 +419,16 @@ final class VoiceCallController: ObservableObject {
         receiveTTSLoop(task)
     }
 
+    /// One speaker at a time: a tap-to-listen must not talk over a
+    /// reply being broadcast, and vice versa.
+    private var speakingNow = false
+
     /// Feed the reply sentence by sentence so the first sentence
     /// starts speaking while later ones are still synthesizing.
     private func speak(_ text: String) async throws {
+        guard !speakingNow else { return }
+        speakingNow = true
+        defer { speakingNow = false }
         guard let task = ttsTask else { throw VoiceSessionError.failed }
         scheduledBuffers = 0
         finishedBuffers = 0
