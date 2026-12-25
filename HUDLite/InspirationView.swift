@@ -296,7 +296,11 @@ private struct IdeaEditor: View {
                             data.ideas[i].status = status
                             data.ideas[i].remindAt = remindEnabled ? remindAt : nil
                         }
-                    }) { dismiss() }
+                    }) {
+                        // 到时发一条本地通知（只发一次）；权限没开就静默跳过。
+                        NotificationManager.scheduleIdeaReminders(store: store)
+                        dismiss()
+                    }
                 }
             }
         }

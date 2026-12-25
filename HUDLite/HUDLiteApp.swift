@@ -34,6 +34,7 @@ struct HUDLiteApp: App {
                     Task { await CalendarSignals.refresh() }
                     Task { await HealthSignals.refresh() }
                     NotificationManager.scheduleAllAlerts(store: store)
+                    NotificationManager.scheduleIdeaReminders(store: store)
                     Task { await NotificationManager.refreshRemoteSignals(store: store) }
                     Task { await CloudMemoryStore.refresh() }
                     Task { await MorningBrief.refreshIfNeeded(store: store) }
@@ -54,6 +55,7 @@ struct HUDLiteApp: App {
                         Task { await CalendarSignals.refresh() }
                         Task { await HealthSignals.refresh() }
                         NotificationManager.scheduleAllAlerts(store: store)
+                        NotificationManager.scheduleIdeaReminders(store: store)
                         Task { await NotificationManager.refreshRemoteSignals(store: store) }
                         Task { await CloudMemoryStore.refresh() }
                         Task { await MorningBrief.refreshIfNeeded(store: store) }

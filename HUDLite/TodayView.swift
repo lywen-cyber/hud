@@ -10,6 +10,8 @@ struct TodayView: View {
     @State private var showingGuide = false
     @State private var showAllSignals = false
     @State private var missionChat: Mission?
+    /// 今日任务链卡里正在新建/编辑的步骤；保存后直接写回主线并落盘。
+    @State private var editingChainStep: MissionStep?
     @AppStorage("starter.complete") private var starterComplete = false
     /// The signed-in Apple account, for the top-bar avatar. Loaded
     /// from the Keychain on appear and whenever a sheet closes
@@ -86,6 +88,26 @@ struct TodayView: View {
         }
         .sheet(item: $missionChat) { mission in
             NavigationStack { ChatView(missionID: mission.id) }
+        }
+        .sheet(item: $editingChainStep) { step in
+            NavigationStack {
+                MissionStepEditor(
+                    step: step,
+                    onDelete: store.current?.steps.contains(where: { $0.id == step.id }) == true ? {
+                        guard var mission = store.current else { return }
+                        mission.steps.removeAll(where: { $0.id == step.id })
+                        _ = store.save(mission, select: true)
+                    } : nil
+                ) { updated in
+                    guard var mission = store.current else { return }
+                    if let i = mission.steps.firstIndex(where: { $0.id == updated.id }) {
+                        mission.steps[i] = updated
+                    } else {
+                        mission.steps.append(updated)
+                    }
+                    _ = store.save(mission, select: true)
+                }
+            }
         }
         .sheet(isPresented: $showAllSignals) {
             NavigationStack { AllSignalsView() }
@@ -247,7 +269,7 @@ struct TodayView: View {
 
             briefCard
 
-            if let mission = store.current, !mission.steps.isEmpty {
+            if let mission = store.current {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Label("任务链 · \(mission.title)", systemImage: "list.number")
@@ -259,25 +281,40 @@ struct TodayView: View {
                     ProgressView(value: Double(mission.doneStepCount),
                                  total: Double(max(1, mission.steps.count)))
                         .tint(ExpeditionStyle.mint)
+                    if mission.steps.isEmpty {
+                        Text("还没有步骤，点下面加一个。")
+                            .font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                    }
                     ForEach(Array(mission.steps.enumerated()), id: \.element.id) { index, step in
-                        HStack(spacing: 8) {
-                            Image(systemName: stepIcon(step.state))
-                                .font(.caption)
-                                .foregroundStyle(step.state == .blocked ? Color.red : ExpeditionStyle.mint)
-                            Text("\(index + 1). \(step.title)")
-                                .font(.caption)
-                                .foregroundStyle(step.state == .done
-                                                 ? ExpeditionStyle.muted : ExpeditionStyle.ink)
-                                .strikethrough(step.state == .done)
-                            Spacer()
-                            Text(step.state.rawValue)
-                                .font(.caption2).foregroundStyle(ExpeditionStyle.muted)
+                        Button { editingChainStep = step } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: stepIcon(step.state))
+                                    .font(.caption)
+                                    .foregroundStyle(step.state == .blocked ? Color.red : ExpeditionStyle.mint)
+                                Text("\(index + 1). \(step.title)")
+                                    .font(.caption)
+                                    .foregroundStyle(step.state == .done
+                                                     ? ExpeditionStyle.muted : ExpeditionStyle.ink)
+                                    .strikethrough(step.state == .done)
+                                Spacer()
+                                Text(step.state.rawValue)
+                                    .font(.caption2).foregroundStyle(ExpeditionStyle.muted)
+                            }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("编辑步骤 \(step.title.isEmpty ? "未命名" : step.title)")
                     }
                     if let source = store.data.ideas.first(where: { $0.id == mission.sourceIdeaID }) {
                         Text("来自灵感：\(source.text.prefix(40))")
                             .font(.caption2).foregroundStyle(ExpeditionStyle.muted)
                     }
+                    Button { editingChainStep = MissionStep() } label: {
+                        Label("添加步骤", systemImage: "plus")
+                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mint)
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("today-chain-add-step")
                     Button {
                         missionChat = mission
                     } label: {
@@ -535,6 +572,8 @@ struct MissionEditor: View {
     @State private var error = ""
     // AI整理结果先放这里预览确认，不直接覆盖用户已填内容。
     @State private var previewText: String?
+    /// 正在新建/编辑的步骤；保存后写回 draft.steps，点主线保存才落盘。
+    @State private var editingStep: MissionStep?
     private let isNew: Bool
 
     private static let labels = ["目标", "下一步", "今天的下一步", "验收", "怎样算通过",
@@ -628,6 +667,56 @@ struct MissionEditor: View {
                     Stepper("发现与补救 \(draft.recoveryDays) 天", value: $draft.recoveryDays, in: 0...365)
                 }
             }
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("任务链")
+                if draft.steps.isEmpty {
+                    Text("还没有步骤。步骤是这条主线要走的顺序，点下面加一个。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                ForEach(Array(draft.steps.enumerated()), id: \.element.id) { index, step in
+                    HStack(spacing: 8) {
+                        Button { editingStep = step } label: {
+                            HStack(spacing: 8) {
+                                Text("\(index + 1).")
+                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(step.title.isEmpty ? "（未命名步骤）" : step.title)
+                                        .font(.subheadline).foregroundStyle(ExpeditionStyle.ink)
+                                        .lineLimit(1)
+                                    Text(step.state.rawValue)
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("编辑步骤 \(step.title.isEmpty ? "未命名" : step.title)")
+                        Button {
+                            draft.steps.move(fromOffsets: IndexSet(integer: index),
+                                             toOffset: max(0, index - 1))
+                        } label: {
+                            Image(systemName: "chevron.up").font(.caption)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(index == 0)
+                        .accessibilityLabel("步骤上移")
+                        Button {
+                            draft.steps.move(fromOffsets: IndexSet(integer: index),
+                                             toOffset: min(draft.steps.count, index + 2))
+                        } label: {
+                            Image(systemName: "chevron.down").font(.caption)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(index == draft.steps.count - 1)
+                        .accessibilityLabel("步骤下移")
+                    }
+                }
+                Button { editingStep = MissionStep() } label: {
+                    Label("添加步骤", systemImage: "plus")
+                }
+                .accessibilityIdentifier("mission-add-step")
+            }
             if draft.status == .passed || draft.status == .closed {
                 ExpeditionFormCard {
                     ExpeditionFormCardTitle("收尾收获")
@@ -663,6 +752,22 @@ struct MissionEditor: View {
             }
         }
         .sheet(isPresented: $settings) { NavigationStack { ChatWorkerSettings() } }
+        .sheet(item: $editingStep) { step in
+            NavigationStack {
+                MissionStepEditor(
+                    step: step,
+                    onDelete: draft.steps.contains(where: { $0.id == step.id }) ? {
+                        draft.steps.removeAll(where: { $0.id == step.id })
+                    } : nil
+                ) { updated in
+                    if let i = draft.steps.firstIndex(where: { $0.id == updated.id }) {
+                        draft.steps[i] = updated
+                    } else {
+                        draft.steps.append(updated)
+                    }
+                }
+            }
+        }
         .interactiveDismissDisabled(busy)
     }
 
@@ -784,6 +889,78 @@ struct MissionEditor: View {
         }
         error = "保存失败，内容未丢失。请检查本机存储后重试。"
         return false
+    }
+}
+
+/// 新建/编辑任务链里的一步：标题、细节、用的工具、要不要执行前
+/// 确认、当前状态。标题为空不让保存；删步骤只在编辑已有步骤时
+/// 出现。调用方负责把 onSave 的结果写回任务并落盘。
+struct MissionStepEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var step: MissionStep
+    private let onDelete: (() -> Void)?
+    private let onSave: (MissionStep) -> Void
+
+    init(step: MissionStep, onDelete: (() -> Void)? = nil,
+         onSave: @escaping (MissionStep) -> Void) {
+        _step = State(initialValue: step)
+        self.onDelete = onDelete
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        ExpeditionFormPage {
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle(step.title.isEmpty ? "新步骤" : "编辑步骤")
+                ExpeditionField("标题") {
+                    TextField("这一步要做什么", text: $step.title)
+                        .expeditionInput()
+                        .accessibilityLabel("步骤标题")
+                }
+                ExpeditionField("细节") {
+                    TextEditor(text: $step.detail)
+                        .frame(minHeight: 80)
+                        .expeditionInput()
+                        .accessibilityLabel("步骤细节")
+                }
+                ExpeditionField("用的工具") {
+                    TextField("可选，如：聊天、日历、邮件", text: $step.tool)
+                        .expeditionInput()
+                        .accessibilityLabel("步骤用的工具")
+                }
+                Toggle("执行前先确认", isOn: $step.needsConfirmation)
+                Picker("状态", selection: $step.state) {
+                    ForEach(MissionStep.State.allCases, id: \.self) { state in
+                        Text(state.rawValue).tag(state)
+                    }
+                }
+                .accessibilityLabel("步骤状态")
+                if let onDelete {
+                    Button("删除这一步", role: .destructive) {
+                        onDelete()
+                        dismiss()
+                    }
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("mission-step-delete")
+                }
+            }
+        }
+        .navigationTitle(step.title.isEmpty ? "新步骤" : "编辑步骤")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                TopBarCircleButton(systemName: "xmark", label: "取消") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                TopBarCapsuleButton(
+                    title: "保存",
+                    disabled: step.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ) {
+                    onSave(step)
+                    dismiss()
+                }
+            }
+        }
     }
 }
 
