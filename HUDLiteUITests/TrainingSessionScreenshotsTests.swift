@@ -460,7 +460,14 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         // segmented control. Tap the option either way.
         let passed = app.buttons["验收通过"]
         if !passed.exists {
-            let picker = app.buttons.matching(NSPredicate(format: "label CONTAINS '进行中'")).firstMatch
+            // Status lives behind the collapsed "状态与截止" row —
+            // expand it first, then open the status menu.
+            if app.buttons["mission-status-details"].exists {
+                app.buttons["mission-status-details"].tap()
+            } else {
+                app.staticTexts["状态与截止"].tap()
+            }
+            let picker = app.buttons["状态, 进行中"]
             XCTAssertTrue(picker.waitForExistence(timeout: 10), "Mission status picker did not appear")
             picker.tap()
         }

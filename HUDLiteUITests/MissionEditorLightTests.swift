@@ -13,10 +13,27 @@ final class MissionEditorLightTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30),
                       "Today page did not appear")
 
-        let nextAction = app.buttons["today-next-action"]
-        XCTAssertTrue(nextAction.waitForExistence(timeout: 20),
-                      "Today next-action button did not appear")
-        nextAction.tap()
+        // Open a new mission from the task log: unlike the Today
+        // next-action card (which opens the existing mission when one
+        // is unfinished), this always creates a fresh mission, so the
+        // test does not depend on leftover state.
+        app.buttons["工具"].tap()
+        let history = app.buttons["任务日志"]
+        XCTAssertTrue(history.waitForExistence(timeout: 10),
+                      "Task log entry is missing from Tools")
+        let toolsTab = app.buttons["工具"]
+        for _ in 0..<10 where history.frame.maxY > toolsTab.frame.minY {
+            app.swipeUp()
+        }
+        XCTAssertLessThanOrEqual(history.frame.maxY, toolsTab.frame.minY,
+                                 "Task log entry was not reachable after ten swipes")
+        history.tap()
+        XCTAssertTrue(app.navigationBars["任务日志"].waitForExistence(timeout: 10),
+                      "Task log did not open")
+        let newMission = app.buttons["新建主线"]
+        XCTAssertTrue(newMission.waitForExistence(timeout: 10),
+                      "New-mission entry is missing")
+        newMission.tap()
 
         XCTAssertTrue(app.navigationBars["新任务"].waitForExistence(timeout: 10),
                       "New mission editor did not open")
