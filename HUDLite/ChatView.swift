@@ -155,6 +155,9 @@ struct ChatView: View {
                                                 .textSelection(.enabled)
                                             if message.role == .assistant { Spacer(minLength: 48) }
                                         }
+                                        .transition(message.role == .user
+                                            ? AnyTransition.move(edge: .bottom).combined(with: .opacity)
+                                            : .identity)
                                     }
                                 }
                                 // A split voice call gets one action bar
@@ -187,10 +190,7 @@ struct ChatView: View {
                                 .id("voice-card")
                         }
                         if isSending {
-                            ProgressView("AI 正在回复…")
-                                .font(.footnote)
-                                .foregroundStyle(ExpeditionStyle.muted)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                            TypingIndicatorView()
                                 .id("waiting")
                         }
                     }
@@ -731,6 +731,33 @@ struct ChatView: View {
             .joined(separator: "\n\n")
     }
 
+    /// Test-only: launch the app with this argument and send() answers
+    /// with a canned reply after a short delay instead of calling the
+    /// Worker, so UI tests can observe the waiting indicator. A fresh
+    /// install has no Worker token, so a live reply cannot be driven
+    /// in tests. Never set outside tests.
+    static let simulatedReplyLaunchArgument = "-chat-simulated-reply"
+    /// The canned reply the simulated send answers with; UI tests
+    /// wait for this string to know the reply has landed.
+    static let simulatedReplyText = "模拟回复：收到。"
+
+    /// Simulated send for UI tests: mirrors the real send path (same
+    /// insertion animation, same waiting state) but answers locally
+    /// after a delay instead of calling the Worker.
+    private func simulatedSend(_ content: String) {
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+            messages.append(ChatMessage(role: .user, content: content))
+        }
+        text = ""
+        error = nil
+        isSending = true
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            messages.append(ChatMessage(role: .assistant, content: Self.simulatedReplyText))
+            isSending = false
+        }
+    }
+
     private func send(_ content: String) {
         let content = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isSending, !content.isEmpty else { return }
@@ -742,12 +769,22 @@ struct ChatView: View {
             return
         }
         if handleLocalCommand(content) { return }
+        // Test-only simulated reply (see simulatedReplyLaunchArgument).
+        if CommandLine.arguments.contains(Self.simulatedReplyLaunchArgument) {
+            simulatedSend(content)
+            return
+        }
         guard ChatWorkerConfig.isConfigured else {
             error = ChatWorkerError.missingConfig.localizedDescription
             showSettings = true
             return
         }
-        messages.append(ChatMessage(role: .user, content: content))
+        // The sent bubble flies up from the input instead of flashing
+        // in: the row carries a bottom+fade insertion transition and
+        // this append runs inside a spring.
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+            messages.append(ChatMessage(role: .user, content: content))
+        }
         text = ""
         error = nil
         isSending = true
@@ -811,6 +848,52 @@ struct ChatView: View {
         error = nil
         present(action, for: reply.id)
         return true
+    }
+}
+
+/// Three-dot typing indicator: three terracotta dots bouncing in turn,
+/// shown left-aligned where the AI reply will land while a reply is
+/// awaited. Replaces the old spinner + "AI 正在回复…".
+///
+/// No generic copy sits next to the dots (no "正在回复" / "回复中" and
+/// the like — they say nothing). `step` is only filled when the app
+/// truly knows which step the AI is on (e.g. 正在整理 / 正在查信号 /
+/// 正在拼起来); the backend reports no stages today, so the call site
+/// passes nil and the indicator renders dots only. When the backend
+/// can report stages, pass the step here instead of inventing copy.
+private struct TypingIndicatorView: View {
+    /// Short step label, shown only when the AI's current step is known.
+    var step: String? = nil
+
+    @State private var animating = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { index in
+                    Circle()
+                        .fill(ExpeditionStyle.mintFill)
+                        .frame(width: 8, height: 8)
+                        .offset(y: animating ? -4 : 4)
+                        .animation(
+                            .easeInOut(duration: 0.5)
+                            .repeatForever(autoreverses: true)
+                            .delay(Double(index) * 0.15),
+                            value: animating
+                        )
+                }
+            }
+            if let step {
+                Text(step)
+                    .font(.footnote)
+                    .foregroundStyle(ExpeditionStyle.muted)
+            }
+        }
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("chat-typing-indicator")
+        .accessibilityLabel(step ?? "对方正在输入")
+        .onAppear { animating = true }
     }
 }
 

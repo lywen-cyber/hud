@@ -20,9 +20,9 @@ import XCTest
 /// in Settings first, which a UI test cannot provide.
 final class ChatInputFreezeTests: XCTestCase {
 
-    private func openChat(_ app: XCUIApplication) -> XCUIElement {
+    private func openChat(_ app: XCUIApplication, extraLaunchArguments: [String] = []) -> XCUIElement {
         // 先把隐私同意给了：不然首次发送会弹同意页，盖住回复。
-        app.launchArguments = ["-privacy-consent-granted"]
+        app.launchArguments = ["-privacy-consent-granted"] + extraLaunchArguments
         app.launch()
         let dialogue = app.buttons["对话"].exists
             ? app.buttons["对话"] : app.buttons["对话，有未读信号"]
@@ -138,6 +138,45 @@ final class ChatInputFreezeTests: XCTestCase {
         let value = input.value as? String ?? ""
         XCTAssertTrue(value.contains("第二句还能打吗"),
                       "Typed text did not land in the input after the failed send (long history)")
+    }
+
+
+    // MARK: - Typing indicator: three dots, no spinner, no copy
+
+    /// The waiting state shows three bouncing terracotta dots and no
+    /// text at all (the old spinner + "AI 正在回复…" is gone). A live
+    /// reply needs a Worker token, so the test drives the waiting state
+    /// with the simulated reply (ChatView.simulatedReplyLaunchArgument):
+    /// send, watch the dots, then the canned reply lands and the dots
+    /// go away.
+    func testTypingIndicatorShowsDotsWhileWaiting() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let input = openChat(app, extraLaunchArguments: ["-chat-simulated-reply"])
+        input.tap()
+        input.typeText("请回一个很短的确认")
+        let sendButton = app.buttons["发送"]
+        XCTAssertTrue(sendButton.waitForExistence(timeout: 10), "Send button is missing")
+        sendButton.tap()
+        // (b) The sent bubble lands in the list.
+        XCTAssertTrue(app.staticTexts["请回一个很短的确认"].waitForExistence(timeout: 10),
+                      "Sent bubble did not appear in the list")
+        // (a) While waiting: three dots, no spinner, no copy.
+        let indicator = app.descendants(matching: .any)["chat-typing-indicator"]
+        XCTAssertTrue(indicator.waitForExistence(timeout: 5),
+                      "Typing indicator did not appear while waiting for the reply")
+        XCTAssertEqual(app.progressIndicators.count, 0,
+                       "A spinner must not appear while waiting for the reply")
+        XCTAssertFalse(app.staticTexts["AI 正在回复…"].exists,
+                       "Old 'AI 正在回复…' copy is still shown")
+        XCTAssertFalse(app.staticTexts["回复中…"].exists,
+                       "Generic '回复中…' copy must not appear next to the dots")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "正在回复")).count, 0,
+                       "Generic '正在回复' copy must not appear next to the dots")
+        // (c) The canned reply lands and the dots go away.
+        XCTAssertTrue(app.staticTexts["模拟回复：收到。"].waitForExistence(timeout: 10),
+                      "Simulated reply did not land")
+        XCTAssertFalse(indicator.exists, "Typing indicator did not disappear after the reply")
     }
 
 }
