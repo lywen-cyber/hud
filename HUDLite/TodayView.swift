@@ -10,6 +10,14 @@ struct TodayView: View {
     @State private var showingGuide = false
     @State private var showAllSignals = false
     @AppStorage("starter.complete") private var starterComplete = false
+    /// The signed-in Apple account, for the top-bar avatar. Loaded
+    /// from the Keychain on appear and whenever a sheet closes
+    /// (sign-in/out happens inside the AI & Sync sheet).
+    @State private var avatarAccount: AppleAccount?
+    /// Current theme + day window, for the 外观 row's detail line.
+    @AppStorage("appearance.theme") private var theme = AppTheme.light
+    @AppStorage(DayWindow.startKey) private var dayStart = DayWindow.defaultStart
+    @AppStorage(DayWindow.endKey) private var dayEnd = DayWindow.defaultEnd
     /// UI 测试时关掉（见 TestTimers）：10 秒一跳，同样会拖住 XCTest 的等待。
     private let timer = Timer.publish(every: TestTimers.disabled ? 3600 : 10, on: .main, in: .common).autoconnect()
 
@@ -35,7 +43,13 @@ struct TodayView: View {
         }
         .safeAreaPadding(.top, 3)
         .onReceive(timer) { today = $0 }
-        .onAppear { today = Date() }
+        .onAppear {
+            today = Date()
+            avatarAccount = AppleAccountStore.load()
+        }
+        .onChange(of: sheet) { _, newValue in
+            if newValue == nil { avatarAccount = AppleAccountStore.load() }
+        }
         .sheet(item: $sheet) { panel in
             NavigationStack {
                 switch panel {
@@ -279,8 +293,7 @@ struct TodayView: View {
                 Text("工具")
                     .font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
                 Spacer()
-                TopBarCircleButton(systemName: "circle.lefthalf.filled", label: "外观与今日窗口") { sheet = .appearance }
-                TopBarCircleButton(systemName: "sparkles", label: "AI 与同步") { sheet = .muse }
+                AvatarTopBarButton(account: avatarAccount) { sheet = .muse }
             }
             GroupHeader(title: "钱包", dot: ExpeditionStyle.gold, count: nil)
             HUDWalletStrip(sheet: $sheet, now: today)
@@ -305,7 +318,9 @@ struct TodayView: View {
             GroupHeader(title: "历史", dot: ExpeditionStyle.gold.opacity(0.6), count: nil)
             miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill",
                       color: ExpeditionStyle.mint) { sheet = .history }
-            GroupHeader(title: "隐私", dot: ExpeditionStyle.mint, count: nil)
+            GroupHeader(title: "设置", dot: ExpeditionStyle.mint, count: nil)
+            miniPanel("外观", detail: appearanceDetail, icon: "circle.lefthalf.filled",
+                      color: ExpeditionStyle.mint) { sheet = .appearance }
             miniPanel("隐私与数据", detail: "权限 · 处理方 · Ou 了解的我", icon: "lock.shield.fill",
                       color: ExpeditionStyle.mint) { sheet = .privacy }
         }
@@ -414,12 +429,24 @@ struct TodayView: View {
     private func miniPanel(_ title: String, detail: String, icon: String, color: Color,
                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: icon).font(.title2).foregroundStyle(color)
-                Text(title).font(.headline).foregroundStyle(ExpeditionStyle.ink)
-                Text(detail).font(.caption).foregroundStyle(ExpeditionStyle.muted)
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(color)
+                    .frame(width: 36, height: 36)
+                    .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline).foregroundStyle(ExpeditionStyle.ink)
+                        .lineLimit(1)
+                    Text(detail).font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(ExpeditionStyle.muted)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16).expeditionPanel()
         }.buttonStyle(.plain)
         .accessibilityIdentifier(title)
@@ -428,6 +455,11 @@ struct TodayView: View {
     private var wealthLabel: String {
         guard store.data.monthlyCost > 0 else { return "设定储备" }
         return (store.data.reserve / store.data.monthlyCost).formatted(.number.precision(.fractionLength(1))) + " 个月"
+    }
+
+    /// Detail line for the 外观 row: current theme + day window.
+    private var appearanceDetail: String {
+        "\(theme.title) · \(DayWindow.describe(start: dayStart, end: dayEnd))"
     }
 }
 
