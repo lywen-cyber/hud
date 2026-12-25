@@ -65,6 +65,16 @@ struct ChatView: View {
     @State private var actionStatus: [UUID: String] = [:]
     @State private var actionCards: [UUID: ActionCard] = [:]
     @StateObject private var memories = MemoryStore.shared
+    /// Provisioning status: drives the tiny "configuring…" strip.
+    /// Observed (not a static read) so the strip disappears the
+    /// moment a token lands, without waiting for a page re-render.
+    @StateObject private var provisioning = DeviceProvisioningStatus.shared
+    /// Mirrors ChatWorkerConfig.isConfigured, but as observable state:
+    /// the static read never notifies SwiftUI, so the strip would not
+    /// appear/disappear when the token changes elsewhere (settings
+    /// save/delete). Refreshed on appear, on settings dismiss, and
+    /// whenever provisioning state changes.
+    @State private var configured = ChatWorkerConfig.isConfigured
     @State private var pendingActions: [ProposedAction] = []
     /// The idea this chat was opened from, if any. The next mission
     /// created in this chat links back to it (see P1-9); cleared once
@@ -107,30 +117,47 @@ struct ChatView: View {
         return groups
     }
 
+    /// Tiny provisioning status strip: one line, no warning styling,
+    /// no icon. Shows only while a token is being obtained
+    /// ("正在配置…") or when the last attempt failed (tap to open
+    /// settings). Hidden once configured — the @Published state
+    /// change re-renders this view the moment provisioning lands,
+    /// so the strip goes away by itself.
+    private var provisioningStrip: some View {
+        Group {
+            if provisioning.lastFailed {
+                Button { showSettings = true } label: {
+                    Text("自动配置失败，点这里去设置")
+                        .font(.caption)
+                        .foregroundStyle(ExpeditionStyle.muted)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("provisioning-failed")
+            } else {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("正在配置…")
+                        .font(.caption)
+                        .foregroundStyle(ExpeditionStyle.muted)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .accessibilityIdentifier("provisioning-strip")
+                .task {
+                    _ = await DeviceProvisioning.ensureProvisioned()
+                }
+            }
+        }
+    }
+
     var body: some View {
         ScrollViewReader { reader in
             VStack(spacing: 0) {
-                if !ChatWorkerConfig.isConfigured {
-                    Button { showSettings = true } label: {
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(ExpeditionStyle.gold)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("还没有 Worker 地址或访问令牌")
-                                    .font(.subheadline.bold())
-                                    .foregroundStyle(ExpeditionStyle.ink)
-                                Text("点这里保存 Cloudflare Worker 的 HTTPS 地址和 HUD_ACCESS_TOKEN。没有这两项时无法对话。")
-                                    .font(.caption)
-                                    .foregroundStyle(ExpeditionStyle.muted)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(14)
-                        .expeditionPanel()
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
+                if !configured {
+                    provisioningStrip
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
@@ -217,6 +244,13 @@ struct ChatView: View {
             }
             .background(ExpeditionStyle.background)
             .padding(.bottom, tabBarClearance)
+            .onAppear { configured = ChatWorkerConfig.isConfigured }
+            .onChange(of: provisioning.isProvisioning) { _, _ in
+                configured = ChatWorkerConfig.isConfigured
+            }
+            .onChange(of: provisioning.lastFailed) { _, _ in
+                configured = ChatWorkerConfig.isConfigured
+            }
         }
         .navigationTitle("AI 对话")
         .navigationBarTitleDisplayMode(.inline)
@@ -244,7 +278,7 @@ struct ChatView: View {
             }
             Button("取消", role: .cancel) {}
         }
-        .sheet(isPresented: $showSettings) {
+        .sheet(isPresented: $showSettings, onDismiss: { configured = ChatWorkerConfig.isConfigured }) {
             NavigationStack { ChatWorkerSettings() }
         }
         .sheet(isPresented: $showMemory) {

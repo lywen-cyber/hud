@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import Combine
 
 /// The device identity used for auto-provisioning: a UUID generated
 /// once per phone, kept in the Keychain next to the Worker token.
@@ -57,6 +58,32 @@ enum DeviceIdentity {
     }
 }
 
+/// Observable provisioning state so the chat page can show a tiny
+/// "configuring…" strip while a token is being obtained, and hide it
+/// the moment it lands — without waiting for a page re-render.
+/// The old banner read the static `ChatWorkerConfig.isConfigured`,
+/// which never notifies SwiftUI, so it stayed up after provisioning
+/// succeeded until something else redrew the page.
+@MainActor
+final class DeviceProvisioningStatus: ObservableObject {
+    static let shared = DeviceProvisioningStatus()
+
+    /// True while a register call is in flight.
+    @Published private(set) var isProvisioning = false
+    /// True when the last attempt failed (and no token is stored).
+    @Published private(set) var lastFailed = false
+
+    func began() {
+        isProvisioning = true
+        lastFailed = false
+    }
+
+    func finished(success: Bool) {
+        isProvisioning = false
+        lastFailed = !success
+    }
+}
+
 /// Auto-provisioning: a fresh install obtains its own Worker token
 /// instead of asking the user to type one in.
 ///
@@ -72,8 +99,8 @@ enum DeviceIdentity {
 /// page) can never mint two tokens for the same device. A failed
 /// attempt clears the memo so the next call retries; a success is
 /// remembered for the life of the process. Failures are silent by
-/// design — the chat keeps showing the manual-entry prompt, exactly
-/// as before, and the next launch or settings visit retries.
+/// design — the chat shows a tiny failure strip that opens settings,
+/// and the next launch or settings visit retries.
 enum DeviceProvisioning {
     private static let stateLock = NSLock()
     /// A class box so the memoized task has an identity: Task itself
@@ -85,6 +112,8 @@ enum DeviceProvisioning {
     private static var _memo: Memo?
 
     static func ensureProvisioned() async -> Bool {
+        // A token is already stored: nothing to do.
+        if !ChatWorkerCredential.read().isEmpty { return true }
         let memo: Memo = stateLock.withLock {
             if let existing = _memo { return existing }
             let created = Memo(Task.detached { await provisionOnce() })
@@ -94,19 +123,33 @@ enum DeviceProvisioning {
         let ok = await memo.task.value
         if !ok {
             stateLock.withLock { if _memo === memo { _memo = nil } }
+            return false
         }
-        return ok
+        // The memoized attempt succeeded, but the token may have been
+        // deleted since it ran (user tapped "删除连接"). If there is
+        // still no token, the memo is stale: drop it and try again.
+        if ChatWorkerCredential.read().isEmpty {
+            stateLock.withLock { if _memo === memo { _memo = nil } }
+            return await ensureProvisioned()
+        }
+        return true
     }
 
     private static func provisionOnce() async -> Bool {
         if !ChatWorkerCredential.read().isEmpty { return true }
+        await DeviceProvisioningStatus.shared.began()
         let deviceId = DeviceIdentity.id()
         do {
             let token = try await register(deviceId: deviceId)
-            guard ChatWorkerCredential.save(token) else { return false }
+            guard ChatWorkerCredential.save(token) else {
+                await DeviceProvisioningStatus.shared.finished(success: false)
+                return false
+            }
             ChatWorkerConfig.setAutoProvisioned(true)
+            await DeviceProvisioningStatus.shared.finished(success: true)
             return true
         } catch {
+            await DeviceProvisioningStatus.shared.finished(success: false)
             return false
         }
     }
