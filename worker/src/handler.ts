@@ -6,6 +6,9 @@ export type FetchLike = (
 export interface WorkerEnv {
   OPENROUTER_API_KEY: string;
   HUD_ACCESS_TOKEN: string;
+  /// Test-only token for simulators/CI. Accepted by authorize() only when set;
+  /// the production token is never used in test environments.
+  HUD_ACCESS_TOKEN_TEST?: string;
   ASSEMBLYAI_API_KEY?: string;
   OPENROUTER_MODEL?: string;
   /// Cloudflare KV binding. Signals live under `signal:<type>:<id>`,
@@ -260,9 +263,16 @@ async function authorize(request: Request, env: WorkerEnv): Promise<Response | n
     console.error(JSON.stringify({ event: "missing_secret", name: "HUD_ACCESS_TOKEN" }));
     return json({ error: "missing_config" }, 503);
   }
+  const test = env.HUD_ACCESS_TOKEN_TEST?.trim() ?? "";
   const header = request.headers.get("Authorization") ?? "";
   const provided = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  if (!provided || !(await tokensEqual(provided, expected))) {
+  if (!provided) {
+    return json({ error: "unauthorized" }, 401);
+  }
+  const ok =
+    (await tokensEqual(provided, expected)) ||
+    (test !== "" && (await tokensEqual(provided, test)));
+  if (!ok) {
     return json({ error: "unauthorized" }, 401);
   }
   return null;
