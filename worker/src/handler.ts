@@ -1720,12 +1720,18 @@ function parseDraft(text: string): OrganizeDraft | null {
       acceptance: asBoundedString(src.acceptance, 2_000),
       assumption: asBoundedString(src.assumption, 2_000),
     };
+    // An empty title means the model produced nothing usable. Fail instead
+    // of falling back to the raw text: the raw text here is the JSON itself,
+    // and storing it would make the mission title a JSON blob.
     if (draft.title.trim()) return draft;
+    return null;
   }
-  // Last resort: return the raw text as the draft title so the App still gets
+  // Last resort: return plain prose as the draft title so the App still gets
   // a usable draft instead of a 502. Mirrors parseAssistantReply plain-text
-  // fallback for chat.
+  // fallback for chat. But never store text that looks like JSON (e.g. a
+  // malformed JSON object the parser rejected) as a title.
   if (!withoutFences) return null;
+  if (withoutFences.startsWith("{")) return null;
   return { title: withoutFences.slice(0, 500), next: "", acceptance: "", assumption: "" };
 }
 

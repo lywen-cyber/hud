@@ -183,6 +183,75 @@ describe("hud-ai worker", () => {
     });
   });
 
+  it("rejects an organize draft whose title is empty", async () => {
+    const fetchFn = mockFetch(async () =>
+      Response.json({
+        choices: [{
+          message: {
+            content: JSON.stringify({ title: "", next: "", acceptance: "", assumption: "" }),
+          },
+        }],
+      }),
+    );
+
+    const response = await handleRequest(
+      request("/v1/organize", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ text: "把 HUD 聊天做出来" }),
+      }),
+      ENV,
+      fetchFn,
+    );
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: "provider_format" });
+  });
+
+  it("rejects an organize draft that is malformed JSON", async () => {
+    const fetchFn = mockFetch(async () =>
+      Response.json({
+        choices: [{ message: { content: '{"title": "写出接口清单", "next": ' } }],
+      }),
+    );
+
+    const response = await handleRequest(
+      request("/v1/organize", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ text: "把 HUD 聊天做出来" }),
+      }),
+      ENV,
+      fetchFn,
+    );
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: "provider_format" });
+  });
+
+  it("still accepts plain-prose organize output as the title", async () => {
+    const fetchFn = mockFetch(async () =>
+      Response.json({
+        choices: [{ message: { content: "跑步 200 下" } }],
+      }),
+    );
+
+    const response = await handleRequest(
+      request("/v1/organize", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ text: "跑步 200 下" }),
+      }),
+      ENV,
+      fetchFn,
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      title: "跑步 200 下",
+      next: "",
+      acceptance: "",
+      assumption: "",
+    });
+  });
+
   it("rejects chat when the last message is not from the user", async () => {
     const response = await handleRequest(
       request("/v1/chat", {
