@@ -270,6 +270,29 @@ final class HUDChatMemoryTests: XCTestCase {
         XCTAssertEqual(wired.compactMap(\.voiceCallID).count, 3)
     }
 
+    // MARK: - Voice broadcast defaults to off
+
+    func testVoiceBroadcastDefaultsOff() {
+        let key = VoiceBroadcastPreference.key
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let saved { UserDefaults.standard.set(saved, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        // Fresh install (no stored choice): broadcast is off.
+        UserDefaults.standard.removeObject(forKey: key)
+        XCTAssertFalse(VoiceBroadcastPreference.enabled)
+        let controller = VoiceCallController()
+        XCTAssertFalse(controller.broadcastEnabled)
+        // The toggle flips it and remembers the choice.
+        controller.toggleBroadcast()
+        XCTAssertTrue(controller.broadcastEnabled)
+        XCTAssertTrue(VoiceBroadcastPreference.enabled)
+        controller.toggleBroadcast()
+        XCTAssertFalse(controller.broadcastEnabled)
+        XCTAssertFalse(VoiceBroadcastPreference.enabled)
+    }
+
     func testLegacyVoiceMessageDecodesWithoutCallID() throws {
         // Calls recorded before the split keep their merged transcript
         // in a single message; old files must still decode.

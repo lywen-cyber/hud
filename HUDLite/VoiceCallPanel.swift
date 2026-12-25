@@ -31,7 +31,19 @@ struct VoiceCallCard: View {
                     .foregroundStyle(ExpeditionStyle.muted)
             }
             ForEach(controller.turns) { turn in
-                transcriptLine(role: turn.role, text: turn.content)
+                HStack(alignment: .top, spacing: 6) {
+                    transcriptLine(role: turn.role, text: turn.content)
+                    if turn.role == .assistant {
+                        Button { controller.speakOnce(turn.content) } label: {
+                            Image(systemName: "speaker.wave.2.fill")
+                                .font(.caption)
+                                .foregroundStyle(ExpeditionStyle.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("朗读这条回复")
+                        .accessibilityIdentifier("voice-read-turn")
+                    }
+                }
             }
             if !controller.liveTranscript.isEmpty,
                !controller.turns.contains(where: { turn in turn.content == controller.liveTranscript }) {
@@ -105,6 +117,18 @@ struct VoiceControlBar: View {
                 }
                 waveform
                 Spacer()
+                Button {
+                    controller.toggleBroadcast()
+                } label: {
+                    Image(systemName: controller.broadcastEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                        .font(.body.bold())
+                        .foregroundStyle(controller.broadcastEnabled ? ExpeditionStyle.mintText : ExpeditionStyle.muted)
+                        .frame(width: 44, height: 44)
+                        .background(ExpeditionStyle.panel, in: Circle())
+                }
+                .accessibilityIdentifier("voice-broadcast-toggle")
+                .accessibilityLabel("语音播报")
+                .accessibilityValue(controller.broadcastEnabled ? "开" : "关")
                 Button {
                     controller.stop()
                     onHangUp()
