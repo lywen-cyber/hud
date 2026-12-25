@@ -40,6 +40,9 @@ struct ChatView: View {
     /// re-renders instead of leaving it to implicit state.
     @FocusState private var inputFocused: Bool
     @State private var isSending = false
+    /// Web search toggle (lives in Settings, not on the chat page):
+    /// defaults to on; read here so text chat sends the current value.
+    @AppStorage("chat.webSearchEnabled") private var webSearchEnabled = true
     @State private var error: String?
     /// A failed chat-history write (P2-5): the chat still works, but
     /// the history may not survive a relaunch until a save lands.
@@ -759,7 +762,7 @@ struct ChatView: View {
         let context = AssistantContext.build(store: store, topic: topic)
         Task {
             do {
-                let result = try await OpenRouterClient.chat(messages: history, context: context)
+                let result = try await OpenRouterClient.chat(messages: history, context: context, webSearch: webSearchEnabled)
                 messages.append(ChatMessage(role: .assistant, content: result.reply))
                 pendingActions = result.actions
             } catch {
