@@ -2,6 +2,16 @@ import AVFoundation
 import Combine
 import SwiftUI
 
+/// UI 测试用的启动参数：带上它，1 秒和 10 秒那两个定时器不启动。
+/// XCTest 每次点按前都要等 App 安静，但这两个定时器一直在跳，App 永远安静不下来，
+/// 每次等待烧约 2 秒。只在测试启动参数下才关，真实 App 里定时器照常工作。
+enum TestTimers {
+    static let disableLaunchArgument = "-disable-test-timers"
+    static var disabled: Bool {
+        CommandLine.arguments.contains(disableLaunchArgument)
+    }
+}
+
 /// The session's progress and timers are independent of SwiftUI. Completed sets
 /// are reconstructed from the same DailyCheck counts used by the board.
 struct TrainingSession {
@@ -165,7 +175,8 @@ private struct TrainingSessionView: View {
     /// (only these can be undone; sets recorded elsewhere are not
     /// touched by the undo button).
     @State private var completedOrder: [String] = []
-    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    /// UI 测试时关掉（见 TestTimers）：1 秒一跳，XCTest 点按前等 App 安静时会一直被它拖住。
+    private let timer = Timer.publish(every: TestTimers.disabled ? 3600 : 1, on: .main, in: .common).autoconnect()
 
     /// Today's counts straight from the store, so the picker shows
     /// what is still left.

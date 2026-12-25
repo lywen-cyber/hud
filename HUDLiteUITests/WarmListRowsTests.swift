@@ -17,6 +17,7 @@ final class WarmListRowsTests: XCTestCase {
     func testWarmTaskRow() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30),
                       "Today page did not appear")
@@ -54,6 +55,7 @@ final class WarmListRowsTests: XCTestCase {
     func testWarmInspirationRow() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30),
                       "Today page did not appear")
@@ -82,6 +84,7 @@ final class WarmListRowsTests: XCTestCase {
     func testWarmBookRow() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30),
                       "Today page did not appear")

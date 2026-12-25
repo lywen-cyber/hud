@@ -18,6 +18,7 @@ final class IdeaCardTests: XCTestCase {
         // 先把隐私同意给了：点灵感卡片会往对话里发消息，
         // 不然首次发送会弹同意页，消息发不出去。
         app.launchArguments = ["-privacy-consent-granted"]
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30),
                       "Today page did not appear")
