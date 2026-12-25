@@ -892,7 +892,7 @@ async function handleChat(
       type: "json_schema",
       json_schema: {
         name: "assistant_reply",
-        strict: true,
+        strict: false,
         schema: {
           type: "object",
           properties: {
@@ -1330,7 +1330,7 @@ async function handleOrganize(
       type: "json_schema",
       json_schema: {
         name: "mission_draft",
-        strict: true,
+        strict: false,
         schema: {
           type: "object",
           properties: {
