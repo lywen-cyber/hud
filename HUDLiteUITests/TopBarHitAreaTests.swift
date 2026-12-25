@@ -9,6 +9,7 @@ final class TopBarHitAreaTests: XCTestCase {
     func testChatTopBarButtons() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30),
                       "Today page did not appear")

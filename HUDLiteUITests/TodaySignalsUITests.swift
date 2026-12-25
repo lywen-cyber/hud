@@ -9,6 +9,7 @@ final class TodaySignalsUITests: XCTestCase {
     func testToolsPanels() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         let tools = app.buttons["工具"]
         XCTAssertTrue(tools.waitForExistence(timeout: 20))
@@ -30,6 +31,7 @@ final class TodaySignalsUITests: XCTestCase {
     func testCheckEditorNoteField() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30))
         let openEditor = {
@@ -68,6 +70,7 @@ final class TodaySignalsUITests: XCTestCase {
     func testViewAllSignalsFromInbox() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         // Exact labels only: predicate snapshots crash this simulator's
         // runner (duplicate UIAccessibilityLoaderWebShared class).

@@ -4,6 +4,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
     func testMemoryPageFromMessages() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         let messages = app.buttons["对话"]
         XCTAssertTrue(messages.waitForExistence(timeout: 20))
@@ -18,6 +19,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
     func testLocalChatActionWorksWithoutWorker() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         app.buttons["对话"].tap()
         let input = app.textFields["chat-input"]
@@ -96,6 +98,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
     func testFourTabsAndGuideFromTools() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
 
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today tab did not appear")
@@ -129,6 +132,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
     func testChatMarkdownRendersWithoutRawMarkers() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         app.buttons["对话"].tap()
         let input = app.textFields["chat-input"]
@@ -154,6 +158,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-hud.worker.address", "https://127.0.0.1:9"]
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         app.buttons["对话"].tap()
         XCTAssertTrue(app.textFields["chat-input"].waitForExistence(timeout: 10))
@@ -170,6 +175,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
     func testFitnessCheckinEditorAndGridScreenshots() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
         let start = app.buttons["start-training"]
@@ -239,6 +245,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
     func testFitnessGridCellToggles() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
         let start = app.buttons["start-training"]
@@ -274,6 +281,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName",
                                "UICTContentSizeCategoryAccessibilityExtraLarge"]
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
         let checkin = app.buttons["今日训练打卡"]
@@ -292,6 +300,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
     func testBookStatusPickerSwitchesStatus() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         app.buttons["工具"].tap()
         let addBook = app.buttons["添加书目"]
@@ -326,6 +335,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
     func testCompletedStampOnFinishedExerciseGroup() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
         app.buttons["今日"].tap()
@@ -361,6 +371,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
     func testCompletedStampOnReadBook() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         app.buttons["工具"].tap()
         let addBook = app.buttons["添加书目"]
@@ -398,6 +409,7 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
     func testCompletedStampOnFinishedMission() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         app.buttons["工具"].tap()
         let history = app.buttons["任务日志"]

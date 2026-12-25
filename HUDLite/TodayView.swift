@@ -10,7 +10,8 @@ struct TodayView: View {
     @State private var showingGuide = false
     @State private var showAllSignals = false
     @AppStorage("starter.complete") private var starterComplete = false
-    private let timer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
+    /// UI 测试时关掉（见 TestTimers）：10 秒一跳，同样会拖住 XCTest 的等待。
+    private let timer = Timer.publish(every: TestTimers.disabled ? 3600 : 10, on: .main, in: .common).autoconnect()
 
     enum Panel: String, Identifiable {
         case mission, newMission, history, check, fitness, finance, crew, tip, muse, starter, wallet, book, appearance, privacy

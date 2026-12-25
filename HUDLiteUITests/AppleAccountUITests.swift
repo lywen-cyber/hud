@@ -8,6 +8,7 @@ final class AppleAccountUITests: XCTestCase {
     func testAccountCardShowsInSyncPage() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         let tools = app.buttons["工具"]
         XCTAssertTrue(tools.waitForExistence(timeout: 30), "工具 tab 不见了")

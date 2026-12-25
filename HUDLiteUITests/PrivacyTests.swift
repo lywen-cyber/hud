@@ -15,6 +15,7 @@ final class PrivacyTests: XCTestCase {
     }
 
     private func openTools() {
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         let tools = app.buttons["工具"]
         // 全新模拟器首次启动很慢（已知白屏几分钟），等久一点；
@@ -105,6 +106,7 @@ final class PrivacyTests: XCTestCase {
         // 只有这个测试要清同意状态：清掉再发，才能看到同意页；
         // 放 setUp 里会把同意状态清掉、害得后面跑的对话测试也被拦住。
         app.launchArguments = ["-privacy-reset-consent"]
+        app.launchArguments.append("-disable-test-timers")
         app.launch()
         let dialogue = app.buttons["对话"].exists
             ? app.buttons["对话"] : app.buttons["对话，有未读信号"]
