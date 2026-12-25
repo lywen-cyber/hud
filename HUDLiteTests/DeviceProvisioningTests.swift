@@ -39,6 +39,11 @@ final class DeviceProvisioningTests: XCTestCase {
 
     func testEnsureProvisionedIsNoopWhenTokenExists() async {
         XCTAssertTrue(ChatWorkerCredential.save("test-token-noop-123"))
+        // A hand-typed token clears the auto-provisioned flag (same as
+        // ChatWorkerConfig.save). The app's launch-time auto-provisioning
+        // may have set it, so establish the manual-token state explicitly
+        // instead of assuming it starts false.
+        ChatWorkerConfig.setAutoProvisioned(false)
         let ok = await DeviceProvisioning.ensureProvisioned()
         XCTAssertTrue(ok)
         XCTAssertEqual(ChatWorkerCredential.read(), "test-token-noop-123")
