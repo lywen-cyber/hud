@@ -15,6 +15,16 @@ struct Mission: Codable, Identifiable, Sendable {
     var reflection = ""
     var gains = Set<Gain>()
     var finishedAt: Date?
+    /// Task chain: ordered steps the assistant runs through.
+    var steps: [MissionStep] = []
+    /// Idea this mission came from, for the back-link.
+    var sourceIdeaID: UUID?
+
+    var doneStepCount: Int { steps.filter { $0.state == .done }.count }
+    var currentStep: MissionStep? {
+        steps.first { $0.state == .running || $0.state == .waitingConfirm || $0.state == .blocked }
+            ?? steps.first { $0.state == .pending }
+    }
 
     enum Status: String, Codable, CaseIterable, Sendable {
         case active = "进行中", blocked = "卡住了", passed = "验收通过", closed = "已收尾"
@@ -29,6 +39,23 @@ struct Mission: Codable, Identifiable, Sendable {
         guard let deadline else { return nil }
         return (calendar.dateComponents([.day], from: calendar.startOfDay(for: day),
                                         to: calendar.startOfDay(for: deadline)).day ?? 0) - recoveryDays
+    }
+}
+
+struct MissionStep: Codable, Identifiable, Sendable {
+    var id = UUID()
+    var title = ""
+    var detail = ""
+    var state: State = .pending
+    /// Tool the step uses (chat, calendar, mail…), free-form for now.
+    var tool = ""
+    /// Confirmation point: pause and ask before running this step.
+    var needsConfirmation = false
+    var note = ""
+
+    enum State: String, Codable, CaseIterable, Sendable {
+        case pending = "待处理", running = "进行中", waitingConfirm = "等确认"
+        case done = "做完", blocked = "卡住"
     }
 }
 
@@ -51,6 +78,14 @@ struct Idea: Codable, Identifiable, Sendable {
     var id = UUID()
     var text: String
     var trialID: UUID?
+    var status: Status = .new
+    var remindAt: Date?
+    /// Mission this idea turned into (back-link; trialID is legacy).
+    var missionID: UUID?
+
+    enum Status: String, Codable, CaseIterable, Sendable {
+        case new = "新灵感", trying = "在试", converted = "已转任务", parked = "搁置"
+    }
 }
 
 // MARK: - Restored HUD Lite board data (all start empty; the user enters
@@ -135,6 +170,9 @@ struct HUDData: Codable, Sendable {
     var rewardedRoutineDays: Set<String> = []
     var rewardedMissionIDs: Set<UUID> = []
     var cognition: [CognitionBook] = []
+    /// Per-mission chat sessions, keyed by mission id string.
+    /// Main chat stays in chat.json; these live with the data.
+    var missionChats: [String: [ChatMessage]] = [:]
     var feed: [FeedItem] = []
     var market: MarketSnapshot?
     /// Set during decoding when a present-but-malformed pending
@@ -157,6 +195,7 @@ extension Mission {
     enum CodingKeys: String, CodingKey {
         case id, title, next, acceptance, assumption, verified, deadline
         case recoveryDays, status, obstacle, reflection, gains, finishedAt
+        case steps, sourceIdeaID
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -173,6 +212,25 @@ extension Mission {
         reflection = try c.decodeIfPresent(String.self, forKey: .reflection) ?? ""
         gains = Set(((try? c.decodeIfPresent([String].self, forKey: .gains)) ?? nil ?? []).compactMap(Gain.init(rawValue:)))
         finishedAt = try c.decodeIfPresent(Date.self, forKey: .finishedAt)
+        steps = (try? c.decodeIfPresent([MissionStep].self, forKey: .steps)) ?? nil ?? []
+        sourceIdeaID = try c.decodeIfPresent(UUID.self, forKey: .sourceIdeaID)
+    }
+}
+
+extension MissionStep {
+    enum CodingKeys: String, CodingKey {
+        case id, title, detail, state, tool, needsConfirmation, note
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        detail = try c.decodeIfPresent(String.self, forKey: .detail) ?? ""
+        state = (try? c.decodeIfPresent(String.self, forKey: .state)).flatMap { $0 }
+            .flatMap(State.init(rawValue:)) ?? .pending
+        tool = try c.decodeIfPresent(String.self, forKey: .tool) ?? ""
+        needsConfirmation = try c.decodeIfPresent(Bool.self, forKey: .needsConfirmation) ?? false
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
     }
 }
 
@@ -193,12 +251,16 @@ extension DailyCheck {
 }
 
 extension Idea {
-    enum CodingKeys: String, CodingKey { case id, text, trialID }
+    enum CodingKeys: String, CodingKey { case id, text, trialID, status, remindAt, missionID }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
         trialID = try c.decodeIfPresent(UUID.self, forKey: .trialID)
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)).flatMap { $0 }
+            .flatMap(Status.init(rawValue:)) ?? (trialID == nil ? .new : .converted)
+        remindAt = try c.decodeIfPresent(Date.self, forKey: .remindAt)
+        missionID = try c.decodeIfPresent(UUID.self, forKey: .missionID) ?? trialID
     }
 }
 
@@ -258,7 +320,7 @@ extension HUDData {
         case reserve, monthlyCost, readIDs, backendRequest, museRequest
         case museAppliedIDs, gold, diamonds, willFilled, cognition, feed, market
         case lastSettledDay, rewardedRoutineDays, rewardedMissionIDs
-        case readSignalIDs, dismissedSignalIDs
+        case readSignalIDs, dismissedSignalIDs, missionChats
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -283,6 +345,7 @@ extension HUDData {
         readIDs = try c.decodeIfPresent(Set<String>.self, forKey: .readIDs) ?? []
         readSignalIDs = try c.decodeIfPresent(Set<String>.self, forKey: .readSignalIDs) ?? []
         dismissedSignalIDs = try c.decodeIfPresent(Set<String>.self, forKey: .dismissedSignalIDs) ?? []
+        missionChats = (try? c.decodeIfPresent([String: [ChatMessage]].self, forKey: .missionChats)) ?? nil ?? [:]
         // A malformed pending request must not brick the whole file,
         // but dropping it silently would leave the user thinking a
         // job is still being tracked. Distinguish missing/null

@@ -27,6 +27,14 @@ struct ChatView: View {
 
     @Environment(\.hudTabBarClearance) private var tabBarClearance
     @EnvironmentObject private var store: HUDStore
+    /// Per-mission session: nil = main chat (chat.json). A mission
+    /// chat keeps its own history in HUDData.missionChats and its
+    /// context is scoped to that mission.
+    var missionID: UUID?
+
+    private var mission: Mission? {
+        missionID.flatMap { id in store.data.missions.first { $0.id == id } }
+    }
 
     @State private var messages: [ChatMessage] = []
     @State private var text = ""
@@ -252,7 +260,7 @@ struct ChatView: View {
                 configured = ChatWorkerConfig.isConfigured
             }
         }
-        .navigationTitle("AI 对话")
+        .navigationTitle(mission.map { "任务 · \($0.title)" } ?? "AI 对话")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -328,24 +336,35 @@ struct ChatView: View {
             if CommandLine.arguments.contains(PrivacyConsent.grantLaunchArgument) {
                 PrivacyConsent.grant()
             }
-            Task {
-                switch await ChatHistoryStore.load() {
-                case .empty:
-                    break
-                case .loaded(let turns):
-                    if messages.isEmpty { messages = turns }
-                case .failed:
-                    historyCorrupted = true
+            if let missionID {
+                // Mission chat: own history in HUDData.missionChats.
+                if messages.isEmpty {
+                    messages = store.data.missionChats[missionID.uuidString] ?? []
+                }
+            } else {
+                Task {
+                    switch await ChatHistoryStore.load() {
+                    case .empty:
+                        break
+                    case .loaded(let turns):
+                        if messages.isEmpty { messages = turns }
+                    case .failed:
+                        historyCorrupted = true
+                    }
                 }
             }
         }
         .onChange(of: messages) { _, newValue in
-            Task {
-                // While the history is corrupt, save() already refuses
-                // to write; skip it here so the save-failed banner
-                // does not pile onto the corruption banner.
-                guard !historyCorrupted, !ChatHistoryStore.writeLocked else { return }
-                historySaveFailed = !(await ChatHistoryStore.save(newValue))
+            if let missionID {
+                store.update { $0.missionChats[missionID.uuidString] = newValue }
+            } else {
+                Task {
+                    // While the history is corrupt, save() already refuses
+                    // to write; skip it here so the save-failed banner
+                    // does not pile onto the corruption banner.
+                    guard !historyCorrupted, !ChatHistoryStore.writeLocked else { return }
+                    historySaveFailed = !(await ChatHistoryStore.save(newValue))
+                }
             }
         }
         .onChange(of: store.chatOpeningRequest) { _, request in
@@ -365,7 +384,7 @@ struct ChatView: View {
         }
         voiceActive = true
         let topic = messages.suffix(5).map(\.content).joined(separator: "\n")
-        voice.start(history: messages, context: AssistantContext.build(store: store, topic: topic))
+        voice.start(history: messages, context: AssistantContext.build(store: store, topic: topic, missionID: missionID))
     }
 
     private func voiceCallBubble(_ group: MessageGroup, seconds: Int) -> some View {
@@ -857,7 +876,7 @@ struct ChatView: View {
         // turns, so the context pack carries the memories this
         // conversation is actually about.
         let topic = history.suffix(5).map(\.content).joined(separator: "\n")
-        let context = AssistantContext.build(store: store, topic: topic)
+        let context = AssistantContext.build(store: store, topic: topic, missionID: missionID)
         Task {
             // 发送失败重试一次：网络抖动很常见，用户不该为一次失败
             // 就重打一遍。两次都失败才显示错误。

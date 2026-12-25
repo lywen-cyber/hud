@@ -8,6 +8,7 @@ struct InspirationView: View {
     @State private var editing: Idea?
     @State private var deleting: Idea?
     @State private var openingMission: Mission?
+    @State private var missionChat: Mission?
     @State private var expandedIdeas: Set<UUID> = []
     /// AI 一句话摘要（POST /v1/organize 的“下一步”）：只放内存，
     /// 不存盘、不进 HUDStore；失败时卡片静默回落到本地正文。
@@ -50,6 +51,9 @@ struct InspirationView: View {
         .sheet(item: $editing) { idea in
             NavigationStack { IdeaEditor(idea: idea) }
         }
+        .sheet(item: $missionChat) { mission in
+            NavigationStack { ChatView(missionID: mission.id) }
+        }
         .sheet(item: $openingMission) { mission in
             NavigationStack { MissionEditor(draft: mission, isNew: false) }
         }
@@ -85,7 +89,7 @@ struct InspirationView: View {
                     ExpeditionRowIcon("lightbulb.fill")
                     VStack(alignment: .leading, spacing: 4) {
                         ExpeditionListRowTitle(ideaTitle(idea),
-                                               meta: idea.trialID == nil ? nil : "已转为任务")
+                                               meta: ideaMeta(idea))
                         if let summary = summaries[idea.id]?.draft.next,
                            !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             HStack(alignment: .top, spacing: 6) {
@@ -122,7 +126,7 @@ struct InspirationView: View {
                     .contentShape(Rectangle())
                 }
                 if let mission = store.data.missions.first(
-                            where: { $0.id == idea.trialID }) {
+                            where: { $0.id == (idea.missionID ?? idea.trialID) }) {
                     Button { openingMission = mission } label: {
                         Label("已转为任务 · 查看", systemImage: "checkmark.circle")
                     }
@@ -130,6 +134,12 @@ struct InspirationView: View {
                     .padding(.horizontal, 8)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    Button("任务对话") { missionChat = mission }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(ExpeditionStyle.mint)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 } else if idea.trialID != nil {
                     Label("已转为任务（不在任务日志中）",
                           systemImage: "checkmark.circle")
@@ -206,6 +216,14 @@ struct InspirationView: View {
     /// single-line idea has no description when collapsed; expanded,
     /// the whole text shows so a long one-liner is never hidden
     /// behind its truncated bold title.
+    private func ideaMeta(_ idea: Idea) -> String {
+        var parts = [idea.status.rawValue]
+        if let remindAt = idea.remindAt {
+            parts.append("提醒 " + remindAt.formatted(date: .abbreviated, time: .shortened))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private func ideaBody(_ idea: Idea, expanded: Bool) -> String? {
         let text = idea.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = text.split(separator: "\n", maxSplits: 1)
@@ -222,10 +240,16 @@ private struct IdeaEditor: View {
     @Environment(\.dismiss) private var dismiss
     let idea: Idea
     @State private var text: String
+    @State private var status: Idea.Status
+    @State private var remindEnabled: Bool
+    @State private var remindAt: Date
 
     init(idea: Idea) {
         self.idea = idea
         _text = State(initialValue: idea.text)
+        _status = State(initialValue: idea.status)
+        _remindEnabled = State(initialValue: idea.remindAt != nil)
+        _remindAt = State(initialValue: idea.remindAt ?? Date().addingTimeInterval(3600))
     }
 
     var body: some View {
@@ -241,6 +265,20 @@ private struct IdeaEditor: View {
                 if idea.trialID != nil {
                     ExpeditionFormCardDescription("只改灵感本身，已转出的任务标题不变。")
                 }
+                ExpeditionField("状态") {
+                    Picker("状态", selection: $status) {
+                        ForEach(Idea.Status.allCases, id: \.self) { value in
+                            Text(value.rawValue).tag(value)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                ExpeditionField("提醒") {
+                    Toggle("到时提醒", isOn: $remindEnabled)
+                    if remindEnabled {
+                        DatePicker("提醒时间", selection: $remindAt)
+                    }
+                }
             }
         }
         .navigationTitle("编辑灵感")
@@ -255,6 +293,8 @@ private struct IdeaEditor: View {
                     if store.update({ data in
                         if let i = data.ideas.firstIndex(where: { $0.id == idea.id }) {
                             data.ideas[i].text = note
+                            data.ideas[i].status = status
+                            data.ideas[i].remindAt = remindEnabled ? remindAt : nil
                         }
                     }) { dismiss() }
                 }
