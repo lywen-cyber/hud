@@ -95,7 +95,7 @@ const MAX_MESSAGE_CHARS = 4_000;
 const MAX_ORGANIZE_CHARS = 4_000;
 const MAX_REPLY_CHARS = 8_000;
 const CHAT_MAX_TOKENS = 800;
-const ORGANIZE_MAX_TOKENS = 700;
+const ORGANIZE_MAX_TOKENS = 2_000;
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const OPENROUTER_KEY_URL = "https://openrouter.ai/api/v1/key";
 const OPENROUTER_REALTIME_URL = "wss://openrouter.ai/api/alpha/realtime";
@@ -1597,23 +1597,36 @@ function parseAssistantReply(
 }
 
 function parseDraft(text: string): OrganizeDraft | null {
-  const stripped = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-  let parsed: unknown;
+  // The model runs with non-strict structured output, so the completion may
+  // wrap the JSON in prose or markdown fences instead of being bare JSON.
+  // Find the JSON object inside the text instead of requiring the whole
+  // completion to parse.
+  const withoutFences = text.replace(/```(?:json)?/gi, "").trim();
+  const start = withoutFences.indexOf("{");
+  const end = withoutFences.lastIndexOf("}");
+  const candidate =
+    start >= 0 && end > start ? withoutFences.slice(start, end + 1) : withoutFences;
+  let parsed: unknown = null;
   try {
-    parsed = JSON.parse(stripped);
+    parsed = JSON.parse(candidate);
   } catch {
-    return null;
+    parsed = null;
   }
-  if (!parsed || typeof parsed !== "object") return null;
-  const src = parsed as Record<string, unknown>;
-  const draft: OrganizeDraft = {
-    title: asBoundedString(src.title, 500),
-    next: asBoundedString(src.next, 2_000),
-    acceptance: asBoundedString(src.acceptance, 2_000),
-    assumption: asBoundedString(src.assumption, 2_000),
-  };
-  if (!draft.title.trim()) return null;
-  return draft;
+  if (parsed && typeof parsed === "object") {
+    const src = parsed as Record<string, unknown>;
+    const draft: OrganizeDraft = {
+      title: asBoundedString(src.title, 500),
+      next: asBoundedString(src.next, 2_000),
+      acceptance: asBoundedString(src.acceptance, 2_000),
+      assumption: asBoundedString(src.assumption, 2_000),
+    };
+    if (draft.title.trim()) return draft;
+  }
+  // Last resort: return the raw text as the draft title so the App still gets
+  // a usable draft instead of a 502. Mirrors parseAssistantReply plain-text
+  // fallback for chat.
+  if (!withoutFences) return null;
+  return { title: withoutFences.slice(0, 500), next: "", acceptance: "", assumption: "" };
 }
 
 function asBoundedString(value: unknown, max: number): string {
