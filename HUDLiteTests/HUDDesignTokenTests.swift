@@ -3,13 +3,16 @@ import SwiftUI
 import UIKit
 @testable import HUDLite
 
-/// Design tokens: text contrast (WCAG 4.5:1).
+/// Design tokens: text contrast.
 ///
-/// `mint` (#C96F4A) is 3.59:1 with white and 3.47:1 on panel, so it is
-/// graphics-only now. Text uses `mintText`, text-bearing fills use
-/// `mintFill` (both #A1593B light / #E08A68 dark); `muted` light is
-/// #6F6960. These tests pin the computed ratios, so a future token
-/// change that drops below 4.5:1 fails here instead of shipping.
+/// `mint` / `mintFill` / `mintText` are the logo Blob terracotta
+/// #D85E2C (light) / #E08A68 (dark) — the user chose the logo color
+/// over the 4.5:1 bar on 2026-12-25. White on #D85E2C is 3.78:1 and
+/// #D85E2C on surfaces is 3.56-3.69:1 in light mode (dark mode is
+/// 6.43-7.04:1), so the terracotta pairs are pinned at the 3:1
+/// large-text bar instead of 4.5:1. Every other pair stays at 4.5:1;
+/// a future token change that drops below its bar fails here instead
+/// of shipping.
 final class HUDDesignTokenTests: XCTestCase {
 
     private func rgb(_ color: Color, _ style: UIUserInterfaceStyle) -> (Double, Double, Double) {
@@ -29,25 +32,31 @@ final class HUDDesignTokenTests: XCTestCase {
         return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
     }
 
-    /// Every text/background pair must clear 4.5:1 in both modes.
-    private func assertTextContrast(_ fg: Color, _ bg: Color,
+    /// A text/background pair must clear `minimum` in both modes.
+    /// Default is the 4.5:1 WCAG AA bar; terracotta pairs pass 3.0
+    /// (the large-text bar) per the user-chosen logo color.
+    private func assertTextContrast(_ fg: Color, _ bg: Color, minimum: Double = 4.5,
                                     file: StaticString = #filePath, line: UInt = #line) {
         for style in [UIUserInterfaceStyle.light, .dark] {
             let value = ratio(fg, bg, style)
-            XCTAssertGreaterThanOrEqual(value, 4.5,
-                "contrast \(String(format: "%.2f", value)):1 below 4.5:1 in \(style == .light ? "light" : "dark") mode",
+            XCTAssertGreaterThanOrEqual(value, minimum,
+                "contrast \(String(format: "%.2f", value)):1 below \(minimum):1 in \(style == .light ? "light" : "dark") mode",
                 file: file, line: line)
         }
     }
 
     func testWhiteOnMintFill() {
         // User bubbles, primary buttons, send buttons: white on fill.
-        assertTextContrast(ExpeditionStyle.onMint, ExpeditionStyle.mintFill)
+        // Logo color priority (user, 2026-12-25): #D85E2C is 3.78:1
+        // with white in light mode, so this pair is pinned at 3:1.
+        assertTextContrast(ExpeditionStyle.onMint, ExpeditionStyle.mintFill, minimum: 3.0)
     }
 
     func testMintTextOnSurfaces() {
-        assertTextContrast(ExpeditionStyle.mintText, ExpeditionStyle.panel)
-        assertTextContrast(ExpeditionStyle.mintText, ExpeditionStyle.background)
+        // Logo color priority (user, 2026-12-25): #D85E2C on surfaces
+        // is 3.56-3.69:1 in light mode, so this pair is pinned at 3:1.
+        assertTextContrast(ExpeditionStyle.mintText, ExpeditionStyle.panel, minimum: 3.0)
+        assertTextContrast(ExpeditionStyle.mintText, ExpeditionStyle.background, minimum: 3.0)
     }
 
     func testMutedOnSurfaces() {
