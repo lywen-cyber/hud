@@ -567,7 +567,11 @@ struct MissionEditor: View {
                 if let deadline = draft.deadline {
                     DatePicker("截止日", selection: Binding(get: { draft.deadline ?? deadline },
                                                              set: { draft.deadline = $0 }), displayedComponents: .date)
-                    Stepper("发现与补救 \(draft.recoveryDays) 天", value: $draft.recoveryDays, in: 0...365)
+                    HStack {
+                        Text("发现与补救")
+                        Spacer()
+                        ScrubCapsule(value: $draft.recoveryDays, range: 0...365, label: "发现与补救天数", unit: "天")
+                    }
                 }
             }
             if draft.status == .passed || draft.status == .closed {
@@ -830,19 +834,19 @@ private struct CheckEditor: View {
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("自评")
                 HStack {
-                    Text("生命 \(draft.health)/5")
+                    Text("生命")
                     Spacer()
-                    ExpeditionStepper(value: $draft.health, range: 1...5, label: "生命")
+                    ScrubCapsule(value: $draft.health, range: 1...5, label: "生命", unit: "/5")
                 }
                 HStack {
-                    Text("体力 \(draft.energy)/5")
+                    Text("体力")
                     Spacer()
-                    ExpeditionStepper(value: $draft.energy, range: 1...5, label: "体力")
+                    ScrubCapsule(value: $draft.energy, range: 1...5, label: "体力", unit: "/5")
                 }
                 HStack {
-                    Text("精神 \(draft.focus)/5")
+                    Text("精神")
                     Spacer()
-                    ExpeditionStepper(value: $draft.focus, range: 1...5, label: "精神")
+                    ScrubCapsule(value: $draft.focus, range: 1...5, label: "精神", unit: "/5")
                 }
             }
             ExpeditionFormCard {
@@ -881,8 +885,8 @@ private struct CheckEditor: View {
                                                    accessibilityText: "\(exercise.name) \(binding.wrappedValue) 组，共 \(exercise.sets) 组")
                             Text(exercise.name)
                             Spacer()
-                            ExpeditionStepper(value: binding, range: 0...exercise.sets,
-                                              label: "\(exercise.name)组数")
+                            ScrubCapsule(value: binding, range: 0...exercise.sets,
+                                         label: "\(exercise.name)组数")
                         }
                     }
                 }
