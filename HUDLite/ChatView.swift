@@ -639,6 +639,15 @@ struct ChatView: View {
         }
     }
 
+    /// A title that looks like a JSON object (starts with `{` and carries
+    /// draft keys) is a leaked organize payload, not a real title.
+    private func looksLikeJSON(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("{") else { return false }
+        return trimmed.contains("\"title\"") || trimmed.contains("\"next\"")
+            || trimmed.contains("\"acceptance\"") || trimmed.contains("\"assumption\"")
+    }
+
     private func execute(_ action: AssistantAction, for id: UUID) {
         guard action.isValid else {
             actionCards[id] = ActionCard(title: "动作无效", lines: ["内容或提醒时间无效。"], icon: "exclamationmark.triangle")
@@ -647,7 +656,14 @@ struct ChatView: View {
         let failure = ActionCard(title: "保存失败", lines: ["本机记录未能保存，请稍后重试。"], icon: "exclamationmark.triangle")
         switch action.kind {
         case .createMission:
-            let mission = Mission(title: action.title ?? action.text, next: action.text)
+            let title = action.title ?? action.text
+            // Never store a JSON blob as the mission title (e.g. an organize
+            // draft that came back as raw JSON). Reject it instead of saving.
+            if looksLikeJSON(title) {
+                actionCards[id] = ActionCard(title: "整理失败", lines: ["整理出来的标题不对，没存下来。"], icon: "exclamationmark.triangle")
+                return
+            }
+            let mission = Mission(title: title, next: action.text)
             if store.save(mission, select: true, linkIdeaID: openingIdeaID) {
                 log("建主线", mission.title)
                 let linked = openingIdeaID != nil
