@@ -86,6 +86,55 @@ enum NotificationManager {
         }
     }
 
+    // MARK: - Idea reminders (`remindAt`)
+
+    /// One notification per idea, identifier
+    /// `hud-idea-reminder-<idea.id>`. Fires once at the set time and
+    /// never repeats; tapping it just opens the app (the delegate
+    /// ignores kind "idea" — there is no idea detail route yet).
+    static let ideaReminderPrefix = "hud-idea-reminder-"
+
+    /// Pure construction; the center calls stay in
+    /// scheduleIdeaReminders. Nil when there is nothing to remind
+    /// about: no time set, time already past, or empty text.
+    static func ideaReminderRequest(_ idea: Idea, on date: Date = Date()) -> UNNotificationRequest? {
+        guard let remindAt = idea.remindAt, remindAt > date else { return nil }
+        let text = idea.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        let content = UNMutableNotificationContent()
+        content.title = "灵感提醒"
+        content.body = text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? text
+        content.sound = .default
+        content.userInfo = ["kind": "idea", "ideaID": idea.id.uuidString]
+        let trigger = UNCalendarNotificationTrigger(
+            dateMatching: Calendar.current.dateComponents(
+                [.year, .month, .day, .hour, .minute], from: remindAt),
+            repeats: false)
+        return UNNotificationRequest(
+            identifier: ideaReminderPrefix + idea.id.uuidString,
+            content: content, trigger: trigger)
+    }
+
+    /// Replaces the whole `hud-idea-reminder-*` set from the store, so
+    /// a moved or cleared reminder never fires and a set one fires
+    /// exactly once. Permission denied: silently skipped, no error, no
+    /// prompt — the time still shows in the idea list. Other
+    /// notifications are untouched.
+    @MainActor
+    static func scheduleIdeaReminders(store: HUDStore, on date: Date = Date()) {
+        let requests = store.data.ideas.compactMap { ideaReminderRequest($0, on: date) }
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            guard settings.authorizationStatus == .authorized
+                    || settings.authorizationStatus == .provisional else { return }
+            center.getPendingNotificationRequests { pending in
+                let stale = pending.map(\.identifier).filter { $0.hasPrefix(ideaReminderPrefix) }
+                center.removePendingNotificationRequests(withIdentifiers: stale)
+                for request in requests { center.add(request) { _ in } }
+            }
+        }
+    }
+
     /// Next day-window start strictly after `date`.
     static func nextWindowStart(after date: Date, startHour: Int,
                                 calendar: Calendar = .current) -> Date {
