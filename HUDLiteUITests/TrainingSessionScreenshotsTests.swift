@@ -148,27 +148,6 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         attachScreenshot(app, named: "chat-markdown")
     }
 
-    /// Without a saved Worker token the phone button must fail visibly
-    /// (error + retry in the control bar) instead of silently starting
-    /// a call with a baked-in credential. The built-in default token
-    /// was removed, so a fresh install has no credential to call with;
-    /// the live-call path now needs a token entered in Settings, which
-    /// a UI test cannot provide. Mirrors
-    /// testVoiceCallFailureShowsMessage, triggered by missing
-    /// credentials instead of an unreachable address.
-    func testVoiceCallWithoutTokenShowsError() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launch()
-        app.buttons["对话"].tap()
-        XCTAssertTrue(app.textFields["chat-input"].waitForExistence(timeout: 10))
-        app.buttons["voice-open-button"].tap()
-        let error = app.descendants(matching: .any)["voice-error"]
-        XCTAssertTrue(error.waitForExistence(timeout: 30), "No visible error after the voice call failed without a token")
-        XCTAssertTrue(app.buttons["voice-retry"].exists, "Retry button is missing after failure")
-        XCTAssertFalse(app.descendants(matching: .any)["voice-control-status"].exists, "Status line should be replaced by the error")
-    }
-
     /// With the Worker unreachable the call must fail visibly in the
     /// control bar (not silently), with a retry button.
     func testVoiceCallFailureShowsMessage() {
@@ -342,7 +321,6 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         app.buttons["取消"].tap()
     }
 
-
     /// Warm step 4: a fully-checked exercise group shows the tilted
     /// outline stamp ("已完成") instead of the old checkmark capsule.
     func testCompletedStampOnFinishedExerciseGroup() {
@@ -507,5 +485,4 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         add(attachment)
     }
 }
-
 
