@@ -220,11 +220,17 @@ struct ChatWorkerClient {
         else { throw ChatWorkerError.failed }
     }
 
-    func chat(messages: [ChatTurn], context: AssistantContext?) async throws -> AssistantReply {
+    func chat(messages: [ChatTurn], context: AssistantContext?, webSearch: Bool = true) async throws -> AssistantReply {
         struct Body: Encodable {
             let messages: [Payload]
             let mission: ChatMissionContext?
             let context: AssistantContext?
+            let webSearch: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case messages, mission, context
+                case webSearch = "web_search"
+            }
             struct Payload: Encodable {
                 let role: String
                 let content: String
@@ -237,7 +243,8 @@ struct ChatWorkerClient {
         let body = Body(
             messages: messages.map { .init(role: $0.role.rawValue, content: $0.content) },
             mission: context?.mission,
-            context: context
+            context: context,
+            webSearch: webSearch
         )
         let (data, status) = try await send(method: "POST", path: ["v1", "chat"],
                                             body: try JSONEncoder().encode(body))
@@ -481,6 +488,7 @@ struct ChatWorkerSettings: View {
     @State private var address = ChatWorkerConfig.address
     @State private var token = ""
     @State private var configured = ChatWorkerConfig.isConfigured
+    @AppStorage("chat.webSearchEnabled") private var webSearchEnabled = true
     @State private var message = ""
     @State private var busy = false
     @State private var confirmDelete = false
@@ -529,6 +537,13 @@ struct ChatWorkerSettings: View {
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity)
                 }
+            }
+            ExpeditionFormCard {
+                ExpeditionFormCardTitle("聊天")
+                Toggle("联网搜索", isOn: $webSearchEnabled)
+                    .tint(ExpeditionStyle.mint)
+                    .accessibilityIdentifier("web-search-toggle")
+                ExpeditionFormCardDescription("开着：聊天时先上网查实时信息（价格、新闻）再回答；关掉：只按模型已有的知识回答，省一点费用。")
             }
             if !message.isEmpty {
                 Text(message).font(.footnote).foregroundStyle(ExpeditionStyle.muted)

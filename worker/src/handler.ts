@@ -977,10 +977,13 @@ async function handleChat(
   const mission = parseMission(body.mission);
   const context = parseContext(body.context);
   const model = env.OPENROUTER_MODEL?.trim() || DEFAULT_MODEL;
+  // web_search defaults to true: chat searches the web unless the app
+  // explicitly turns it off (settings toggle).
+  const webSearch = body.web_search !== false;
   const payload = {
     model,
     max_tokens: CHAT_MAX_TOKENS,
-    plugins: [{ id: "web" }],
+    ...(webSearch ? { plugins: [{ id: "web" }] } : {}),
     messages: [
       { role: "system", content: chatSystemPrompt(mission, context) },
       ...messages,

@@ -70,7 +70,7 @@ enum OpenRouterClient {
         }
     }
 
-    static func chat(messages: [ChatMessage], context: AssistantContext?) async throws -> AssistantReply {
+    static func chat(messages: [ChatMessage], context: AssistantContext?, webSearch: Bool = true) async throws -> AssistantReply {
         let turns = wireHistory(messages).compactMap { message -> ChatTurn? in
             switch message.role {
             case .user: return ChatTurn(id: message.id, role: .user, content: message.content)
@@ -78,7 +78,7 @@ enum OpenRouterClient {
             case .system: return nil
             }
         }
-        return try await ChatWorkerClient.stored().chat(messages: turns, context: context)
+        return try await ChatWorkerClient.stored().chat(messages: turns, context: context, webSearch: webSearch)
     }
 
     static func organize(_ text: String) async throws -> RouterDraft {
