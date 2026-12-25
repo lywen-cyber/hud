@@ -14,7 +14,7 @@
     "traces": { "enabled": true, "head_sampling_rate": 0.01 }
   },
   "vars": {
-    "OPENROUTER_MODEL": "meta/muse-ember-1.1:free"
+    "OPENROUTER_MODEL": "deepseek/deepseek-v4.1-flash-20260910"
   },
   // Signal list storage. Create once with:
   //   npx wrangler kv namespace create SIGNALS_KV
