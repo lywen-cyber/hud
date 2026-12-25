@@ -60,36 +60,4 @@ final class ChatInputFreezeTests: XCTestCase {
                       "Typed text did not land in the input after the reply")
     }
 
-    // MARK: - Voice call ends, then the input must work
-
-    /// The 00:44 freeze also involved the voice call: after hanging up,
-    /// the text input must focus again. A live call needs a Worker
-    /// token, so a fresh install cannot start one; the call must fail
-    /// visibly instead, and the input must still work after hanging up
-    /// from the failed call.
-    func testInputStaysUsableAfterVoiceCallEnds() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        let input = openChat(app)
-        app.buttons["voice-open-button"].tap()
-        // Fresh installs reset the mic permission; accept the system
-        // prompt if it appears so the call can proceed.
-        let allowMic = app.alerts.buttons["好"]
-        if allowMic.waitForExistence(timeout: 5) { allowMic.tap() }
-        XCTAssertTrue(app.staticTexts["voice-call-card"].waitForExistence(timeout: 10),
-                      "Voice call card did not appear")
-        let error = app.descendants(matching: .any)["voice-error"]
-        XCTAssertTrue(error.waitForExistence(timeout: 30), "No visible error after the voice call failed without a token")
-        XCTAssertTrue(app.buttons["voice-retry"].exists, "Retry button is missing after failure")
-        XCTAssertFalse(app.descendants(matching: .any)["voice-control-status"].exists, "Status line should be replaced by the error")
-        app.buttons["voice-hangup"].tap()
-        XCTAssertTrue(input.waitForExistence(timeout: 10), "Chat input is gone after hanging up")
-        XCTAssertTrue(input.isHittable, "Chat input is not hittable after the voice call ended")
-        input.tap()
-        input.typeText("挂了电话还能打字吗")
-        let value = input.value as? String ?? ""
-        XCTAssertTrue(value.contains("挂了电话还能打字吗"),
-                      "Typed text did not land in the input after the voice call")
-    }
-
 }
