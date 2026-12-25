@@ -114,6 +114,35 @@ describe("hud-ai worker", () => {
     assert.match(messages[0]?.content ?? "", /完成原型/);
     assert.equal(messages.at(-1)?.content, "那就给我一个最小动作。");
     assert.equal(captured?.body.model, "deepseek/deepseek-v4.1-flash");
+    assert.deepEqual(captured?.body.plugins, [{ id: "web" }]);
+  });
+
+  it("skips the web plugin when web_search is false", async () => {
+    let captured: { body: Record<string, unknown> } | undefined;
+    const fetchFn = mockFetch(async (_url, init) => {
+      captured = {
+        body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+      };
+      return Response.json({
+        choices: [{ message: { content: "按已有知识答。" } }],
+      });
+    });
+
+    const response = await handleRequest(
+      request("/v1/chat", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({
+          messages: [{ role: "user", content: "比特币现在多少钱？" }],
+          web_search: false,
+        }),
+      }),
+      ENV,
+      fetchFn,
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(captured?.body.plugins, undefined);
   });
 
   it("organizes a mission draft into the existing result shape", async () => {
