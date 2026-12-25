@@ -61,9 +61,18 @@ final class DeviceProvisioningUITests: XCTestCase {
                       "信号概览 did not appear; the device token may not work")
         input.tap()
         input.typeText("你好\n")
-        let waiting = app.staticTexts["AI 正在回复…"]
-        XCTAssertTrue(waiting.waitForExistence(timeout: 15),
-                      "Waiting indicator did not appear after sending")
+        // The waiting indicator is now the three-dot TypingIndicatorView
+        // (identifier "chat-typing-indicator"); the old "AI 正在回复…"
+        // text no longer exists. Poll tightly -- a fast reply can make
+        // it flash by before waitForExistence's ~1s cadence sees it.
+        let waiting = app.descendants(matching: .any)["chat-typing-indicator"]
+        let typingDeadline = Date().addingTimeInterval(15)
+        var typingSeen = false
+        while Date() < typingDeadline && !typingSeen {
+            typingSeen = waiting.exists
+            if !typingSeen { Thread.sleep(forTimeInterval: 0.1) }
+        }
+        XCTAssertTrue(typingSeen, "Typing indicator did not appear after sending")
         let gone = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: waiting)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 90), .completed,
