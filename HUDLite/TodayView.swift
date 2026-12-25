@@ -168,6 +168,11 @@ struct TodayView: View {
                     .foregroundStyle(ExpeditionStyle.ink)
                     .lineLimit(2)
             }
+            if brief.source == .local && MorningBrief.remoteUnreachable {
+                Text("远端没连上。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)

@@ -16,7 +16,10 @@ struct InspirationView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            // Lazy: only the cards on screen build (and fire their
+            // /v1/organize summary task); opening the page with N
+            // ideas no longer fires N model calls at once.
+            LazyVStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("FIELD NOTES  /  LAB").font(.caption2.bold().monospaced())
                         .tracking(1.4).foregroundStyle(ExpeditionStyle.mintText)

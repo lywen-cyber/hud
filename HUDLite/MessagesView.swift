@@ -76,6 +76,11 @@ struct MessagesView: View {
                     Text(brief.lines.joined(separator: "\n"))
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
+                    if brief.source == .local && MorningBrief.remoteUnreachable {
+                        Text("远端没连上。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 ExpeditionFormCard {
                     ExpeditionFormCardTitle("今日派遣")
@@ -127,7 +132,8 @@ struct MessagesView: View {
                 ExpeditionFormCard {
                     ExpeditionFormCardTitle("远端信号")
                     if remote.isEmpty {
-                        Text("暂无远端信号").foregroundStyle(.secondary)
+                        Text(NotificationManager.remoteUnreachable ? "远端没连上。" : "暂无远端信号")
+                            .foregroundStyle(.secondary)
                     } else {
                         ExpeditionRowGroup {
                             ForEach(remote) { signal in
@@ -146,6 +152,9 @@ struct MessagesView: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+                        }
+                        if NotificationManager.remoteUnreachable {
+                            Text("远端没连上。").font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                 }

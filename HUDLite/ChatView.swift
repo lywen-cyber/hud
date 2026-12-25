@@ -691,12 +691,21 @@ struct ChatView: View {
         case .readSignals:
             actionStatus[id] = "正在查信号…"
             Task { @MainActor in
-                let remote = (try? await ChatWorkerClient.stored().fetchSignals()) ?? []
+                var remote: [RemoteSignal] = []
+                var remoteFailed = false
+                if ChatWorkerConfig.isConfigured {
+                    do {
+                        remote = try await ChatWorkerClient.stored().fetchSignals()
+                    } catch {
+                        remoteFailed = true
+                    }
+                }
                 let local = store.alerts(on: Date()).filter { !store.data.readIDs.contains($0.id) }
-                let lines = local.map { "\($0.title)：\($0.detail)" }
+                var lines = local.map { "\($0.title)：\($0.detail)" }
                     + remote.map { "\($0.title)：\($0.content)" }
+                if remoteFailed { lines.append("远端没连上。") }
                 actionCards[id] = ActionCard(title: "信号概览", lines: lines.isEmpty ? ["目前没有待处理信号。"] : lines, icon: "waveform.path")
-                log("查信号", "本地 \(local.count) 条，远端 \(remote.count) 条")
+                log("查信号", "本地 \(local.count) 条，远端 \(remote.count) 条" + (remoteFailed ? "，远端没连上" : ""))
                 actionStatus[id] = nil
             }
         case .setReminder:
@@ -734,6 +743,9 @@ struct ChatView: View {
     private func send(_ content: String) {
         let content = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !isSending, !content.isEmpty else { return }
+        // 本地命令先走：记灵感、查信号这些纯本机操作不发任何东西
+        // 出手机，第一次用也不用先弹隐私同意。
+        if handleLocalCommand(content) { return }
         // 首次发消息前征得同意（隐私三件套）：没同意过就先弹处理方
         // 清单，点了同意再发；同意只存本机。
         if !PrivacyConsent.isGranted {
@@ -741,7 +753,6 @@ struct ChatView: View {
             showPrivacyConsent = true
             return
         }
-        if handleLocalCommand(content) { return }
         guard ChatWorkerConfig.isConfigured else {
             error = ChatWorkerError.missingConfig.localizedDescription
             showSettings = true
@@ -758,12 +769,27 @@ struct ChatView: View {
         let topic = history.suffix(5).map(\.content).joined(separator: "\n")
         let context = AssistantContext.build(store: store, topic: topic)
         Task {
-            do {
-                let result = try await OpenRouterClient.chat(messages: history, context: context)
-                messages.append(ChatMessage(role: .assistant, content: result.reply))
-                pendingActions = result.actions
-            } catch {
-                self.error = error.localizedDescription
+            // 发送失败重试一次：网络抖动很常见，用户不该为一次失败
+            // 就重打一遍。两次都失败才显示错误。
+            var succeeded = false
+            var lastError: Error?
+            for attempt in 0..<2 {
+                if Task.isCancelled { break }
+                do {
+                    let result = try await OpenRouterClient.chat(messages: history, context: context)
+                    messages.append(ChatMessage(role: .assistant, content: result.reply))
+                    pendingActions = result.actions
+                    succeeded = true
+                    break
+                } catch {
+                    lastError = error
+                    if attempt == 0 {
+                        try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    }
+                }
+            }
+            if !succeeded, let lastError {
+                self.error = lastError.localizedDescription
             }
             isSending = false
         }

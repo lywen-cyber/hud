@@ -99,16 +99,29 @@ enum NotificationManager {
     /// with local alerts at the next window start.
     @MainActor private(set) static var remoteSignals: [RemoteSignal] = []
 
-    /// Pull masa's signals from the Worker and reschedule. Failures are
-    /// silent: local alerts keep working without the network.
+    /// Last remote refresh failed while a connection is configured:
+    /// the list above may be stale or empty, and the UI says so
+    /// ("远端没连上") instead of pretending there are no signals.
+    @MainActor static var remoteUnreachable = false
+
+    /// Pull masa's signals from the Worker and reschedule. A failed
+    /// refresh leaves the last list in place and marks the remote
+    /// unreachable; local alerts keep working without the network.
     @MainActor
     static func refreshRemoteSignals(store: HUDStore) async {
-        guard ChatWorkerConfig.isConfigured,
-              let signals = try? await ChatWorkerClient.stored().fetchSignals()
-        else { return }
-        remoteSignals = signals
-        router.remoteSignalsVersion += 1
-        scheduleAllAlerts(store: store)
+        guard ChatWorkerConfig.isConfigured else {
+            remoteUnreachable = false
+            return
+        }
+        do {
+            let signals = try await ChatWorkerClient.stored().fetchSignals()
+            remoteSignals = signals
+            remoteUnreachable = false
+            router.remoteSignalsVersion += 1
+            scheduleAllAlerts(store: store)
+        } catch {
+            remoteUnreachable = true
+        }
     }
 
     /// Test hook: replace the fetched list (production path is

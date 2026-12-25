@@ -69,7 +69,8 @@ struct AllSignalsView: View {
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("待处理信号")
                 if alerts.isEmpty && remote.isEmpty {
-                    Text("暂无待处理信号").foregroundStyle(.secondary)
+                    Text(NotificationManager.remoteUnreachable ? "远端没连上。" : "暂无待处理信号")
+                        .foregroundStyle(.secondary)
                 } else {
                     ExpeditionRowGroup {
                         ForEach(alerts) { alert in
@@ -106,6 +107,9 @@ struct AllSignalsView: View {
                             }
                             .buttonStyle(.plain)
                         }
+                    }
+                    if NotificationManager.remoteUnreachable {
+                        Text("远端没连上。").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
             }

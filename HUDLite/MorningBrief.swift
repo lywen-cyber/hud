@@ -36,19 +36,30 @@ enum MorningBrief {
         return (NotificationManager.briefingLines(store: store, on: date), .local)
     }
 
+    /// Last brief refresh failed while a connection is configured:
+    /// the local four lines are shown, and the UI says so
+    /// ("远端没连上") instead of pretending there is no brief.
+    @MainActor static var remoteUnreachable = false
+
     @MainActor
     static func refreshIfNeeded(store: HUDStore, on date: Date = Date()) async {
         let today = HUDStore.dayKey(date)
-        guard UserDefaults.standard.string(forKey: dayKeyKey) != today,
-              ChatWorkerConfig.isConfigured
-        else { return }
+        guard UserDefaults.standard.string(forKey: dayKeyKey) != today else { return }
+        guard ChatWorkerConfig.isConfigured else {
+            remoteUnreachable = false
+            return
+        }
         let context = AssistantContext.build(store: store, on: date)
-        guard let brief = try? await ChatWorkerClient.stored().fetchBrief(context: context),
-              !brief.isEmpty
-        else { return }
-        UserDefaults.standard.set(brief, forKey: briefKey)
-        UserDefaults.standard.set(today, forKey: dayKeyKey)
-        scheduleNotification(on: date)
+        do {
+            let brief = try await ChatWorkerClient.stored().fetchBrief(context: context)
+            guard !brief.isEmpty else { return }
+            UserDefaults.standard.set(brief, forKey: briefKey)
+            UserDefaults.standard.set(today, forKey: dayKeyKey)
+            remoteUnreachable = false
+            scheduleNotification(on: date)
+        } catch {
+            remoteUnreachable = true
+        }
     }
 
     /// Deliver tomorrow's brief slot at the next window start as an
