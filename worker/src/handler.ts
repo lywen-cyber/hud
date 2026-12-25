@@ -200,6 +200,12 @@ if (request.method === "GET" && path === "/v1/voice/channels") {
       return await handleAppleAuth(request, env, fetchFn);
     }
 
+    // Device registration: no HUD_ACCESS_TOKEN needed, this is how a
+    // fresh install obtains its own credential. See handleDeviceAuth.
+    if (request.method === "POST" && path === "/v1/auth/device") {
+      return await handleDeviceAuth(request, env);
+    }
+
     if (request.method === "POST" && path === "/v1/chat") {
       const auth = await authorize(request, env);
       if (auth) return auth;
@@ -269,13 +275,20 @@ async function authorize(request: Request, env: WorkerEnv): Promise<Response | n
   if (!provided) {
     return json({ error: "unauthorized" }, 401);
   }
-  const ok =
+  if (
     (await tokensEqual(provided, expected)) ||
-    (test !== "" && (await tokensEqual(provided, test)));
-  if (!ok) {
-    return json({ error: "unauthorized" }, 401);
+    (test !== "" && (await tokensEqual(provided, test)))
+  ) {
+    return null;
   }
-  return null;
+  // Device tokens provisioned via POST /v1/auth/device: one KV get
+  // by SHA-256, no KV list, so this adds no list quota. Static-token
+  // requests never reach KV.
+  const deviceHash = await sha256Hex(provided);
+  if (await store(env).get(`${DEVICE_TOKEN_PREFIX}${deviceHash}`)) {
+    return null;
+  }
+  return json({ error: "unauthorized" }, 401);
 }
 
 async function handleVoiceSession(
@@ -549,6 +562,16 @@ const APPLE_AUDIENCE = "com.hudlite.app";
 const SESSION_PREFIX = "session:";
 const SESSION_TTL_SECONDS = 604800; // 7 days
 
+/// Device tokens provisioned via POST /v1/auth/device. Two keys per
+/// device: `device:<deviceId>` holds the record (token hash + created
+/// time, keyed by device so a device can be managed/rotated), and
+/// `device-token:<sha256>` is the index authorize() reads, so auth
+/// costs one KV get and never a KV list. Device tokens never expire;
+/// re-registering the same deviceId rotates the token and deletes
+/// the old hash index entry.
+const DEVICE_PREFIX = "device:";
+const DEVICE_TOKEN_PREFIX = "device-token:";
+
 interface AppleJwk {
   kty?: string;
   kid?: string;
@@ -699,6 +722,69 @@ async function handleAppleAuth(
     expiresAt: expiresAt.toISOString(),
     expiresIn: SESSION_TTL_SECONDS,
   });
+}
+
+/// Device registration: POST /v1/auth/device.
+/// No credential is needed to call this — a fresh install has none
+/// yet. The app generates a device id (UUID, kept in its Keychain)
+/// and exchanges it for a per-device token. The token itself is
+/// never stored: KV holds only its SHA-256, once under the device
+/// id and once under the hash (the index authorize() reads).
+/// Re-registering the same device id rotates the token: the old
+/// hash index entry is deleted first, so the old token stops
+/// working. Logs carry only a hash prefix of the device id, never
+/// the token. This endpoint is intentionally unauthenticated while
+/// the app is in internal TestFlight: anyone who knows the Worker
+/// address can mint a token, so the OpenRouter spend is open to
+/// them. Add App Attest / DeviceCheck before a public release.
+async function handleDeviceAuth(
+  request: Request,
+  env: WorkerEnv,
+): Promise<Response> {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
+  if (
+    !deviceId ||
+    deviceId.length > 128 ||
+    !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(deviceId)
+  ) {
+    return json({ error: "invalid_request", message: "deviceId must be a UUID" }, 400);
+  }
+  const tokenBytes = new Uint8Array(32);
+  crypto.getRandomValues(tokenBytes);
+  const token = base64url(tokenBytes);
+  const tokenHash = await sha256Hex(token);
+  const createdAt = new Date().toISOString();
+  const kv = store(env);
+  // Rotate cleanly: drop the previous token hash index first.
+  const existing = await kv.get(`${DEVICE_PREFIX}${deviceId}`);
+  if (existing) {
+    try {
+      const old = JSON.parse(existing) as { tokenHash?: string };
+      if (typeof old.tokenHash === "string" && old.tokenHash) {
+        await kv.delete(`${DEVICE_TOKEN_PREFIX}${old.tokenHash}`);
+      }
+    } catch {
+      // Corrupt record: overwrite it below.
+    }
+  }
+  await kv.put(
+    `${DEVICE_PREFIX}${deviceId}`,
+    JSON.stringify({ tokenHash, createdAt }),
+  );
+  await kv.put(
+    `${DEVICE_TOKEN_PREFIX}${tokenHash}`,
+    JSON.stringify({ deviceId, createdAt }),
+  );
+  console.log(
+    JSON.stringify({
+      event: "device_auth",
+      ok: true,
+      device: (await sha256Hex(deviceId)).slice(0, 12),
+    }),
+  );
+  return json({ token, deviceId, createdAt });
 }
 
 /// Best-effort extraction of the "reply" string from a partially

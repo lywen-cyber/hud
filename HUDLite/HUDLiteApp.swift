@@ -22,6 +22,10 @@ struct HUDLiteApp: App {
                     // board: an idle day costs 1 will (see GameRules).
                     store.settleDayIfNeeded()
                     NotificationManager.requestAuthorizationIfNeeded()
+                    // Fresh install: obtain this phone own Worker
+                    // so the user never has to type one in.
+                    // Already configured is a no-op.
+                    Task { await DeviceProvisioning.ensureProvisioned() }
                     // Calendar/Health access is NOT asked here on purpose:
                     // the HealthKit sheet would cover the whole app on
                     // first launch. The user connects them from

@@ -46,6 +46,20 @@ enum ChatWorkerCredential {
 enum ChatWorkerConfig {
     static let addressKey = "hud.worker.address"
 
+    /// True when the stored token came from auto-provisioning
+    /// (POST /v1/auth/device) rather than being typed in by
+    /// hand. A manual save clears it; deleting the connection
+    /// clears it.
+    static let autoProvisionedKey = "hud.worker.autoProvisioned"
+
+    static var isAutoProvisioned: Bool {
+        UserDefaults.standard.bool(forKey: autoProvisionedKey)
+    }
+
+    static func setAutoProvisioned(_ value: Bool) {
+        UserDefaults.standard.set(value, forKey: autoProvisionedKey)
+    }
+
     static var address: String {
         let stored = UserDefaults.standard.string(forKey: addressKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -60,6 +74,7 @@ enum ChatWorkerConfig {
         let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
         _ = try ChatWorkerClient(address: address, token: trimmedToken)
         guard ChatWorkerCredential.save(trimmedToken) else { throw ChatWorkerError.credential }
+        setAutoProvisioned(false)
         UserDefaults.standard.set(address.trimmingCharacters(in: .whitespacesAndNewlines),
                                   forKey: addressKey)
     }
@@ -470,11 +485,19 @@ struct ChatWorkerSettings: View {
     @State private var busy = false
     @State private var confirmDelete = false
 
+    /// Settings status line: an auto-provisioned token says so
+    /// explicitly, so a fresh install never looks "not saved"
+    /// once provisioning lands.
+    private var statusLabel: String {
+        if !configured { return "尚未保存 Worker 连接" }
+        return ChatWorkerConfig.isAutoProvisioned ? "已自动配置 Worker 连接" : "已保存 Worker 连接"
+    }
+
     var body: some View {
         ExpeditionFormPage {
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("HUD AI Worker")
-                Label(configured ? "已保存 Worker 连接" : "尚未保存 Worker 连接",
+                Label(statusLabel,
                       systemImage: configured ? "checkmark.circle.fill" : "link.badge.plus")
                     .foregroundStyle(configured ? ExpeditionStyle.mintText : .secondary)
                 ExpeditionField("Worker 地址",
@@ -529,6 +552,7 @@ struct ChatWorkerSettings: View {
             Button("删除连接", role: .destructive) {
                 if ChatWorkerCredential.save("") {
                     UserDefaults.standard.removeObject(forKey: ChatWorkerConfig.addressKey)
+                    ChatWorkerConfig.setAutoProvisioned(false)
                     configured = false
                     address = ""
                     token = ""
@@ -542,6 +566,19 @@ struct ChatWorkerSettings: View {
             Text("只会清除本机保存的 Worker 地址和访问令牌，不会改动 Cloudflare 上的 Worker。")
         }
         .onAppear {
+            address = ChatWorkerConfig.address
+            configured = ChatWorkerConfig.isConfigured
+        }
+        .task {
+            // Fresh install: obtain a token for this phone instead
+            // of asking the user to type one in. Already
+            // configured (or already provisioning elsewhere)
+            // is a no-op.
+            if !ChatWorkerConfig.isConfigured,
+               await DeviceProvisioning.ensureProvisioned() {
+                configured = true
+                message = "已自动配置，无需手动输入。"
+            }
             address = ChatWorkerConfig.address
             configured = ChatWorkerConfig.isConfigured
         }

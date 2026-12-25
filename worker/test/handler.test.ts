@@ -703,6 +703,87 @@ describe("hud-ai apple auth", () => {
   });
 });
 
+describe("hud-ai device auth", () => {
+  function setup() {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const fetchFn = mockFetch(async () => {
+      throw new Error("device auth must not fetch anything");
+    });
+    return { env, fetchFn, store };
+  }
+
+  function register(env: unknown, fetchFn: FetchLike, body: unknown) {
+    return handleRequest(request("/v1/auth/device", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }), env as WorkerEnv, fetchFn);
+  }
+
+  function authedHealth(env: unknown, fetchFn: FetchLike, token: string) {
+    return handleRequest(request("/v1/health", {
+      headers: { Authorization: `Bearer ${token}` },
+    }), env as WorkerEnv, fetchFn);
+  }
+
+  it("registers a device without any token and returns a token", async () => {
+    const { env, fetchFn, store } = setup();
+    const deviceId = crypto.randomUUID();
+    const response = await register(env, fetchFn, { deviceId });
+    assert.equal(response.status, 200);
+    const body = await response.json() as {
+      token: string; deviceId: string; createdAt: string;
+    };
+    assert.equal(body.deviceId, deviceId);
+    assert.equal(body.token.length, 43);
+    assert.ok(Date.parse(body.createdAt) > 0);
+    // Only hashes land in KV: the device record and the hash index.
+    const deviceKeys = [...store.keys()].filter((k) => k.startsWith("device:"));
+    const indexKeys = [...store.keys()].filter((k) => k.startsWith("device-token:"));
+    assert.equal(deviceKeys.length, 1);
+    assert.equal(indexKeys.length, 1);
+    assert.equal(deviceKeys[0], `device:${deviceId}`);
+    for (const value of store.values()) {
+      assert.ok(!value.includes(body.token), "KV must never hold the token itself");
+    }
+    const record = JSON.parse(store.get(deviceKeys[0]!)!) as { tokenHash: string };
+    assert.equal(record.tokenHash.length, 64);
+  });
+
+  it("accepts the issued token on an authorized endpoint", async () => {
+    const { env, fetchFn } = setup();
+    const issued = await register(env, fetchFn, { deviceId: crypto.randomUUID() });
+    const { token } = await issued.json() as { token: string };
+    const response = await authedHealth(env, fetchFn, token);
+    assert.equal(response.status, 200);
+  });
+
+  it("rejects a missing or malformed deviceId with 400", async () => {
+    const { env, fetchFn } = setup();
+    for (const body of [{}, { deviceId: "" }, { deviceId: "not-a-uuid" }, { deviceId: 42 }]) {
+      const response = await register(env, fetchFn, body);
+      assert.equal(response.status, 400);
+    }
+  });
+
+  it("rejects an unregistered token with 401", async () => {
+    const { env, fetchFn } = setup();
+    const response = await authedHealth(env, fetchFn, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    assert.equal(response.status, 401);
+  });
+
+  it("re-registering the same device rotates the token", async () => {
+    const { env, fetchFn } = setup();
+    const deviceId = crypto.randomUUID();
+    const first = await (await register(env, fetchFn, { deviceId })).json() as { token: string };
+    const second = await (await register(env, fetchFn, { deviceId })).json() as { token: string };
+    assert.notEqual(first.token, second.token);
+    assert.equal((await authedHealth(env, fetchFn, first.token)).status, 401);
+    assert.equal((await authedHealth(env, fetchFn, second.token)).status, 200);
+  });
+});
+
 describe("hud-ai chat stream", () => {
   function sseFetch(chunks: string[]): FetchLike {
     return mockFetch(async () => {
