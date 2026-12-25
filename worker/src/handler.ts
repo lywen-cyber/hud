@@ -8,7 +8,6 @@ export interface WorkerEnv {
   HUD_ACCESS_TOKEN: string;
   ASSEMBLYAI_API_KEY?: string;
   OPENROUTER_MODEL?: string;
-  OPENROUTER_ORGANIZE_MODEL?: string;
   /// Cloudflare KV binding. Signals live under `signal:<type>:<id>`,
   /// memory under `memory:<id>` — one key per item, so concurrent
   /// writers on different keys can never clobber each other.
@@ -1315,7 +1314,7 @@ async function handleOrganize(
     return json({ error: "invalid_request", message: "text is too long" }, 400);
   }
 
-  const model = env.OPENROUTER_ORGANIZE_MODEL?.trim() || env.OPENROUTER_MODEL?.trim() || DEFAULT_MODEL;
+  const model = env.OPENROUTER_MODEL?.trim() || DEFAULT_MODEL;
   const payload = {
     model,
     max_tokens: ORGANIZE_MAX_TOKENS,
