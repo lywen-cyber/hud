@@ -43,11 +43,17 @@ enum ExpeditionStyle {
     static let gold = adaptive("88570C", "F3C878")
     /// Alert red (unread dot, destructive text). The single red.
     static let danger = adaptive("B42318", "FF8A7A")
-    /// Warm umber: diamond numbers + the fitness card accent. A muted
+    /// Warm umber: group header dots (生存/认知/书目/训练). A muted
     /// terracotta-family brown, so the secondary accent stays warm
-    /// (no blue, no green in the token set). Light value darkened so
-    /// the diamond count passes 4.5:1 on background (#8C6047: 4.85:1).
+    /// (no blue, no green in the token set).
     static let sky = adaptive("8C6047", "C49A7A")
+    /// Deep rich gold for the coin count (wallet strip): a true gold,
+    /// not the muddy olive the `gold` token darkened to for 4.5:1.
+    /// Dark value is a lighter gold for dark mode.
+    static let coinGold = adaptive("8A6D00", "E9C46A")
+    /// Warm bronze for the diamond count (wallet strip): a polished
+    /// champagne-bronze, so the gem reads as a gem, not a brown dot.
+    static let gem = adaptive("6E5B3E", "D9C49A")
     static let sceneTop = adaptive("F3EAD9", "2C2318")
     static let sceneBottom = adaptive("E4D9C4", "1D1712")
     static let sceneShade = adaptive("F3EAD9", "241B13")
@@ -539,6 +545,57 @@ struct TopBarCircleButton: View {
         .disabled(disabled)
         .opacity(disabled ? 0.4 : 1)
         .accessibilityLabel(label)
+    }
+}
+
+/// Round top-bar avatar: the account entry point on the Tools page.
+/// Signed in, it shows the account's initial on a terracotta fill;
+/// signed out, a person glyph on the panel fill. Same 36pt circle
+/// and 44x44 hit area as TopBarCircleButton. The accessibility
+/// label stays "AI 与同步" so the UI tests that open the AI & Sync
+/// page from this button keep finding it.
+struct AvatarTopBarButton: View {
+    /// The signed-in account, if any. Loaded from the Keychain;
+    /// the parent reloads it when a sheet closes (sign-in/out
+    /// happens inside the AI & Sync sheet).
+    let account: AppleAccount?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                if let initial {
+                    Circle()
+                        .fill(ExpeditionStyle.mintFill)
+                        .frame(width: 36, height: 36)
+                    Text(initial)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(ExpeditionStyle.onMint)
+                } else {
+                    Circle()
+                        .fill(ExpeditionStyle.panel)
+                        .frame(width: 36, height: 36)
+                        .overlay(Circle().stroke(ExpeditionStyle.line, lineWidth: 1))
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(ExpeditionStyle.muted)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+        .accessibilityLabel("AI 与同步")
+    }
+
+    /// First character of the account's display name, else its email.
+    /// nil (person glyph) when there is no usable name or email.
+    private var initial: String? {
+        let name = account?.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let name, !name.isEmpty { return String(name.prefix(1)) }
+        let email = account?.email?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let email, !email.isEmpty { return String(email.prefix(1)) }
+        return nil
     }
 }
 

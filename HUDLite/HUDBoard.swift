@@ -388,46 +388,41 @@ struct HUDWalletStrip: View {
     let now: Date
 
     var body: some View {
-        // The whole strip is one button: the avatar and the
-        // "点按设置" hint look tappable, so they are.
+        // The whole strip is one button: it opens the wallet editor.
+        // No avatar here any more: the account avatar lives in the
+        // Tools top bar (AvatarTopBarButton).
         Button { sheet = .wallet } label: {
             HStack(spacing: 12) {
-                Circle()
-                    .fill(Color.primary.opacity(0.12))
-                    .frame(width: 36, height: 36)
-                    .overlay(Image(systemName: "person.fill")
-                        .font(.body)
-                        .foregroundColor(.secondary))
-                    .accessibilityHidden(true)
-
-                Spacer()
-
                 if store.data.gold == 0 && store.data.diamonds == 0 {
                     Text("点按设置金币 / 钻石")
                         .font(.caption).foregroundColor(.secondary)
                 }
 
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     Circle()
                         .fill(RadialGradient(
-                            colors: [Color(hex: "FFEFA8"), ExpeditionStyle.gold, Color(hex: "C77F00")],
+                            colors: [Color(hex: "FFF3C4"), Color(hex: "EFBF2E"), Color(hex: "C08A00")],
                             center: .center, startRadius: 2, endRadius: 10))
+                        .overlay(Circle().stroke(Color(hex: "9A7200").opacity(0.55), lineWidth: 1))
                         .frame(width: 18, height: 18)
                     Text("\(store.data.gold)")
                         .font(.footnote.weight(.semibold).monospacedDigit())
-                        .foregroundColor(ExpeditionStyle.gold)
+                        .foregroundColor(ExpeditionStyle.coinGold)
                 }
 
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(LinearGradient(colors: [Color(hex: "BFE9FF"), ExpeditionStyle.sky],
+                        .fill(LinearGradient(colors: [Color(hex: "FFFEF8"), Color(hex: "EFE0B8")],
                                              startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(hex: "C9A96A"), lineWidth: 1))
                         .frame(width: 13, height: 13)
                         .rotationEffect(.degrees(45))
                     Text("\(store.data.diamonds)")
                         .font(.footnote.weight(.semibold).monospacedDigit())
-                        .foregroundColor(ExpeditionStyle.sky)
+                        .foregroundColor(ExpeditionStyle.gem)
                 }
+
+                Spacer()
 
                 Text(clockText)
                     .font(.subheadline.weight(.semibold).monospacedDigit())
