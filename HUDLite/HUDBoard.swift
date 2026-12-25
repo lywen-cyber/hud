@@ -1,4 +1,3 @@
-import AVFoundation
 import Combine
 import SwiftUI
 
@@ -170,7 +169,6 @@ private struct TrainingSessionView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var session: TrainingSession?
     @State private var now = Date()
-    @State private var speaker = AVSpeechSynthesizer()
     /// Exercise names of the sets finished in this session, in order
     /// (only these can be undone; sets recorded elsewhere are not
     /// touched by the undo button).
@@ -288,7 +286,6 @@ private struct TrainingSessionView: View {
                 }
             }
             .onAppear { prepareSession() }
-            .onDisappear { speaker.stopSpeaking(at: .immediate) }
             .onReceive(timer) { date in tick(at: date) }
         }
     }
@@ -300,17 +297,6 @@ private struct TrainingSessionView: View {
         let end = HUDStore.dayWindowEnd(for: now)
         let minutes = max(0, Int(ceil(end.timeIntervalSince(now) / 60)))
         return String(format: "%02d:%02d", minutes / 60, minutes % 60)
-    }
-
-    private func speak(_ words: String) {
-        let utterance = AVSpeechUtterance(string: words)
-        utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
-        speaker.speak(utterance)
-    }
-
-    private func announceCurrent(_ session: TrainingSession) {
-        guard let exercise = session.exercise else { return }
-        speak("\(exercise.name)，第\(session.setNumber)组")
     }
 
     /// One exercise left: start it directly. Nothing left: show the
@@ -335,7 +321,6 @@ private struct TrainingSessionView: View {
         let counts = store.data.days[HUDStore.dayKey(date)]?.exerciseCounts ?? [:]
         let fresh = TrainingSession(counts: counts, startingAt: index)
         session = fresh
-        if fresh.phase == .active { announceCurrent(fresh) }
     }
 
     /// Removes the last set finished in this session and resumes the
@@ -352,7 +337,6 @@ private struct TrainingSessionView: View {
         let index = TrainingSession.exercises.firstIndex(where: { $0.name == last }) ?? 0
         let fresh = TrainingSession(counts: counts, startingAt: index)
         session = fresh
-        if fresh.phase == .active { announceCurrent(fresh) }
     }
 
     private func tapRepetition() {
@@ -365,35 +349,24 @@ private struct TrainingSessionView: View {
     private func completeSet() {
         guard var current = session, current.phase == .active,
               let exercise = current.exercise else { return }
-        let group = current.setNumber
         let date = Date()
         guard store.update({ TrainingSession.recordSet(exercise.name, at: date, in: &$0) }) else { return }
         completedOrder.append(exercise.name)
         current.finishSet(at: date)
         session = current
-        if current.phase == .finished {
-            speak("全部完成，今日训练已记上")
-        } else {
-            speak("\(exercise.name)第\(group)组完成，休息六十秒")
-        }
     }
 
     private func skipRest() {
         guard var current = session else { return }
         current.skipRest()
         session = current
-        announceCurrent(current)
     }
 
     private func tick(at date: Date) {
         now = date
         guard var current = session else { return }
-        if current.updateRest(at: date) {
-            session = current
-            announceCurrent(current)
-        } else {
-            session = current
-        }
+        _ = current.updateRest(at: date)
+        session = current
     }
 }
 
