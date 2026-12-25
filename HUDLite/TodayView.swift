@@ -567,6 +567,7 @@ struct MissionEditor: View {
     @Environment(\.colorScheme) private var scheme
     @State var draft: Mission
     @State private var text: String
+    @State private var showStatusDetails: Bool
     @State private var settings = false
     @State private var busy = false
     @State private var error = ""
@@ -584,6 +585,10 @@ struct MissionEditor: View {
     /// steal the current slot on save.
     init(draft: Mission, isNew: Bool, showBackButton: Bool = false) {
         _draft = State(initialValue: draft)
+        // Status + deadline start folded away: a fresh mission shows
+        // only its content. A mission that already carries a status or
+        // a deadline opens expanded so nothing set is hidden.
+        _showStatusDetails = State(initialValue: draft.status != .active || draft.deadline != nil)
         self.isNew = isNew
         self.showBackButton = showBackButton
         _text = State(initialValue: LabeledText.compose([
@@ -607,6 +612,9 @@ struct MissionEditor: View {
                         .disabled(busy)
                         .accessibilityLabel("任务内容，一次写完")
                         .accessibilityHint("注意写清目标、下一步、验收和共同前提")
+                }
+                if let invalidReason {
+                    Text(invalidReason).font(.footnote).foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
                 }
                 if isNew {
                     Button {
@@ -649,27 +657,38 @@ struct MissionEditor: View {
                 }
             }
             ExpeditionFormCard {
-                ExpeditionFormCardTitle("状态与截止")
-                if let invalidReason {
-                    Text(invalidReason).font(.footnote).foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
-                }
-                Picker("状态", selection: $draft.status) {
-                    ForEach(Mission.Status.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                if !parsed.assumption.isEmpty || draft.verified {
-                    Toggle("已核实前提", isOn: $draft.verified)
-                }
-                Toggle("设截止日", isOn: Binding(get: { draft.deadline != nil },
-                                                   set: { draft.deadline = $0 ? Date() : nil }))
-                if let deadline = draft.deadline {
-                    DatePicker("截止日", selection: Binding(get: { draft.deadline ?? deadline },
-                                                             set: { draft.deadline = $0 }), displayedComponents: .date)
-                    HStack {
-                        Text("发现与补救")
-                        Spacer()
-                        ScrubCapsule(value: $draft.recoveryDays, range: 0...365, label: "发现与补救天数", unit: "天")
+                DisclosureGroup(isExpanded: $showStatusDetails) {
+                    if let invalidReason {
+                        Text(invalidReason).font(.footnote).foregroundStyle(scheme == .dark ? Color.orange : Color(hex: "9A5B00"))
                     }
+                    Picker("状态", selection: $draft.status) {
+                        ForEach(Mission.Status.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    if !parsed.assumption.isEmpty || draft.verified {
+                        Toggle("已核实前提", isOn: $draft.verified)
+                    }
+                    Toggle("设截止日", isOn: Binding(get: { draft.deadline != nil },
+                                                       set: { draft.deadline = $0 ? Date() : nil }))
+                    if let deadline = draft.deadline {
+                        DatePicker("截止日", selection: Binding(get: { draft.deadline ?? deadline },
+                                                                 set: { draft.deadline = $0 }), displayedComponents: .date)
+                        HStack {
+                            Text("发现与补救")
+                            Spacer()
+                            ScrubCapsule(value: $draft.recoveryDays, range: 0...365, label: "发现与补救天数", unit: "天")
+                        }
+                    }
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ExpeditionFormCardTitle("状态与截止")
+                            Text(statusSummary).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
                 }
+                .accessibilityIdentifier("mission-status-details")
             }
             ExpeditionFormCard {
                 ExpeditionFormCardTitle("任务链")
@@ -811,6 +830,19 @@ struct MissionEditor: View {
     }
 
     private var parsed: Fields { parse(text) }
+
+    /// Collapsed "状态与截止" header: what is already set, or that
+    /// this is optional and can be skipped.
+    private var statusSummary: String {
+        var parts = [draft.status.rawValue]
+        if let deadline = draft.deadline {
+            parts.append("截止 \(deadline.formatted(.dateTime.month().day()))")
+        }
+        if draft.status == .active && draft.deadline == nil {
+            parts.append("可选，不填也能保存")
+        }
+        return parts.joined(separator: " · ")
+    }
 
     private func isValid(_ fields: Fields) -> Bool {
         !fields.title.isEmpty &&
