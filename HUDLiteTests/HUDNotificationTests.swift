@@ -186,4 +186,56 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(requests.last?.identifier,
                        "hud-alert-a\(NotificationManager.maxScheduledAlerts - 1)")
     }
+
+    // MARK: - Idea reminders (`remindAt`)
+
+    private func idea(text: String = "试试新写法", hour: Int = 16) -> Idea {
+        Idea(text: text, remindAt: date(24, hour))
+    }
+
+    func testIdeaReminderNilWithoutRemindAt() {
+        XCTAssertNil(NotificationManager.ideaReminderRequest(Idea(text: "没有提醒")))
+    }
+
+    func testIdeaReminderNilWhenTimePassed() {
+        XCTAssertNil(NotificationManager.ideaReminderRequest(idea(hour: 9), on: date(24, 10)))
+    }
+
+    func testIdeaReminderNilWhenTextEmpty() {
+        XCTAssertNil(NotificationManager.ideaReminderRequest(
+            Idea(text: "   ", remindAt: date(24, 16)), on: date(24, 10)))
+    }
+
+    func testIdeaReminderRequestContent() {
+        let idea = idea(text: "试试新写法\n第二行细节")
+        let request = NotificationManager.ideaReminderRequest(idea, on: date(24, 10))
+        XCTAssertEqual(request?.identifier,
+                       NotificationManager.ideaReminderPrefix + idea.id.uuidString)
+        XCTAssertEqual(request?.content.title, "灵感提醒")
+        XCTAssertEqual(request?.content.body, "试试新写法")
+        XCTAssertEqual(request?.content.userInfo["kind"] as? String, "idea")
+        XCTAssertEqual(request?.content.userInfo["ideaID"] as? String, idea.id.uuidString)
+        let trigger = request?.trigger as? UNCalendarNotificationTrigger
+        XCTAssertNotNil(trigger)
+        XCTAssertEqual(trigger?.repeats, false)
+        // The trigger fires on wall-clock time in the device's time
+        // zone, so derive the expectation from the same calendar the
+        // builder uses instead of hard-coding the Shanghai hour.
+        let expected = Calendar.current.dateComponents(
+            [.year, .month, .day, .hour, .minute], from: date(24, 16))
+        XCTAssertEqual(trigger?.dateComponents.year, expected.year)
+        XCTAssertEqual(trigger?.dateComponents.month, expected.month)
+        XCTAssertEqual(trigger?.dateComponents.day, expected.day)
+        XCTAssertEqual(trigger?.dateComponents.hour, expected.hour)
+        XCTAssertEqual(trigger?.dateComponents.minute, expected.minute)
+    }
+
+    func testIdeaReminderIdentifierIsStablePerIdea() {
+        // Same idea rescheduled: the same identifier, so the new
+        // request replaces the old one instead of doubling the ping.
+        let idea = idea()
+        let first = NotificationManager.ideaReminderRequest(idea, on: date(24, 10))
+        let second = NotificationManager.ideaReminderRequest(idea, on: date(24, 10))
+        XCTAssertEqual(first?.identifier, second?.identifier)
+    }
 }
