@@ -20,20 +20,23 @@ enum ExpeditionStyle {
     static let line = adaptive("E7DFD2", "33291F")
     static let ink = adaptive("2A251D", "F2EBDD")
     static let muted = adaptive("6F6960", "A89E8D")
-    /// Terracotta accent for graphics only (unread dots, icons,
-    /// decorative fills): never for text, never for a fill that
-    /// carries text. #C96F4A is 3.59:1 with white and 3.47:1 on
-    /// panel, below the 4.5:1 text threshold; use mintFill / mintText.
-    static let mint = adaptive("C96F4A", "E08A68")
+    /// Terracotta accent, the logo colour (ou-masa-08, sampled
+    /// #D85E2C): unread dots, icons, decorative fills. The warm
+    /// design darkened this to #A1593B for 4.5:1 text contrast
+    /// (401002d); the user said the theme looked too dark and
+    /// wants the logo colour back (2026-12-25).
+    static let mint = adaptive("D85E2C", "E08A68")
     /// Terracotta fill that carries white text (user bubbles,
     /// primary buttons, send buttons, ring arc, progress fills):
-    /// #A1593B is 5.24:1 with white, 5.07:1 on panel, 4.70:1 on
-    /// background (light); dark keeps #E08A68 (7.04:1 with dark ink).
-    static let mintFill = adaptive("A1593B", "E08A68")
-    /// Terracotta text on light/dark surfaces: #A1593B is 5.07:1
-    /// on panel and 4.70:1 on background (light); #E08A68 is
-    /// 6.43:1 on dark panel. Never use `mint` for text.
-    static let mintText = adaptive("A1593B", "E08A68")
+    /// logo #D85E2C. White on it is about 3.8:1, fine for the bold
+    /// button/bubble text it carries (3:1 large-text bar); dark
+    /// keeps #E08A68 (7.04:1 with dark ink).
+    static let mintFill = adaptive("D85E2C", "E08A68")
+    /// Terracotta text on light/dark surfaces: logo #D85E2C,
+    /// about 3.6:1 on panel (bold headlines/captions; below 4.5:1
+    /// for small text - the user's call, logo colour over
+    /// contrast). #E08A68 is 6.43:1 on dark panel.
+    static let mintText = adaptive("D85E2C", "E08A68")
     /// Text on a terracotta fill (mintFill): white on terracotta
     /// (light mode), dark warm ink on the pale terracotta (dark mode).
     static let onMint = adaptive("FFFFFF", "171310")
