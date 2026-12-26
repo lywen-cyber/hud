@@ -15,31 +15,13 @@ final class VoiceCallControllerUITests: XCTestCase {
 
     private var app: XCUIApplication!
 
-    override func setUp() {
-        super.setUp()
-        continueAfterFailure = false
-        app = XCUIApplication()
-        app.launchArguments = ["-privacy-consent-granted", "-disable-test-timers"]
-        app.launch()
-        openChatTab()
-    }
-
-    private func openChatTab() {
-        let dialogue = app.buttons["对话"].exists
-            ? app.buttons["对话"] : app.buttons["对话，有未读信号"]
-        XCTAssertTrue(dialogue.waitForExistence(timeout: 20), "Dialogue tab did not appear")
-        dialogue.tap()
-        let input = app.textFields["chat-input"]
-        XCTAssertTrue(input.waitForExistence(timeout: 10), "Chat input did not appear")
-        // Auto-provisioning mints a device token on launch; wait for
-        // the "正在配置…" strip to go away (or skip the wait when the
-        // simulator is already configured from an earlier run).
-        let configuring = app.staticTexts["正在配置…"]
-        if configuring.waitForExistence(timeout: 5) {
-            let gone = expectation(for: NSPredicate(format: "exists == false"),
-                                   evaluatedWith: configuring)
-            wait(for: [gone], timeout: 60)
-        }
+    override func setUpWithError() throws {
+        // Voice is disabled by default (2026-12-26, user call): the
+        // voice call tests are paused, so skip the whole class. CI
+        // must not spend time on them. To re-enable: remove this
+        // throw and restore a setUp that launches the app and opens
+        // the chat tab (the old setUp did that).
+        throw XCTSkip("Voice call tests paused: voice is off by default")
     }
 
     /// Tap the phone button; the control bar replaces the input row.

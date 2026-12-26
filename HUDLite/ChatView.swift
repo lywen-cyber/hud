@@ -2,18 +2,13 @@ import SwiftUI
 
 struct ChatView: View {
     private enum ReplyAction: String, CaseIterable {
-        case create = "建任务", signals = "查信号", edit = "改下一步", note = "记灵感"
-        case state = "记状态", memory = "记住", reminder = "设提醒"
+        case create = "建任务", edit = "改下一步", note = "记灵感"
 
         var icon: String {
             switch self {
             case .create: "plus.circle"
-            case .signals: "waveform.path"
             case .edit: "pencil.line"
             case .note: "note.text.badge.plus"
-            case .state: "heart.text.square"
-            case .memory: "brain.head.profile"
-            case .reminder: "bell.badge"
             }
         }
     }
@@ -820,22 +815,10 @@ struct ChatView: View {
                     actionCards[message.id] = ActionCard(title: "整理失败", lines: [error.localizedDescription], icon: "exclamationmark.triangle")
                 }
             }
-        case .signals:
-            execute(AssistantAction(kind: .readSignals, text: ""), for: message.id)
         case .edit:
             present(AssistantAction(kind: .setNext, text: clean), for: message.id)
         case .note:
             present(AssistantAction(kind: .recordIdea, text: clean), for: message.id)
-        case .state:
-            present(AssistantAction(kind: .recordState, text: clean), for: message.id)
-        case .memory:
-            memories.reload()
-            memories.propose(clean, kind: .fact)
-            showMemory = true
-        case .reminder:
-            reminderDate = Date().addingTimeInterval(3600)
-            present(AssistantAction(kind: .setReminder, text: clean,
-                                    date: reminderDate), for: message.id)
         }
     }
 

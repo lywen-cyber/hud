@@ -62,10 +62,21 @@ enum MorningBrief {
            let clean = sanitizedBrief(cached) {
             let workerLines = clean.components(separatedBy: "\n")
                 .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
+                .filter { !$0.isEmpty && !Self.isBriefTitle($0) }
             if !workerLines.isEmpty { return (workerLines, .worker) }
         }
         return (NotificationManager.briefingLines(store: store, on: date), .local)
+    }
+
+    /// Drop a redundant title line the model sometimes writes at the
+    /// top of its brief ("今日简报" / "# 今日简报"): the card already
+    /// says 晨间简报, so the model's own title is a duplicate.
+    private static func isBriefTitle(_ line: String) -> Bool {
+        let stripped = line
+            .trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "^#+\\s*", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        return stripped == "今日简报" || stripped == "晨间简报"
     }
 
     /// Last brief refresh failed while a connection is configured:

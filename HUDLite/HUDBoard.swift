@@ -543,11 +543,15 @@ struct HUDBoardSection: View {
     }
 
     // MARK: - Will banner (tap to set)
+    /// Just a thin status line, not a card: willpower in the HUD is
+    /// a dashboard readout, not a section. Small label + thin bar +
+    /// count, tap to adjust in the wallet editor.
     private var willBanner: some View {
         Button { sheet = .wallet } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                GroupHeader(title: "意志充能", dot: ExpeditionStyle.gold,
-                            count: "\(store.data.willFilled)/5")
+            HStack(spacing: 8) {
+                Text("意志")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(ExpeditionStyle.muted)
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(ExpeditionStyle.line)
@@ -556,14 +560,13 @@ struct HUDBoardSection: View {
                             .frame(width: geo.size.width * Double(store.data.willFilled) / 5.0)
                     }
                 }
-                .frame(height: 6)
-                Text("点按调整")
-                    .font(.caption2.bold())
-                    .foregroundColor(ExpeditionStyle.muted)
+                .frame(height: 4)
+                Text("\(store.data.willFilled)/5")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(ExpeditionStyle.muted)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .expeditionPanel()
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("意志充能，点按调整")
@@ -577,30 +580,20 @@ struct HUDBoardSection: View {
         let done = exercises.reduce(0) { $0 + min(max(counts?[$1.name] ?? 0, 0), $1.sets) }
         let total = TrainingSession.totalSets
         return VStack(alignment: .leading, spacing: 12) {
-            fitnessHeader()
-            // Overall progress is the ring, not the old "今日 n/16"
-            // badge / button count: terracotta arc, warm line base,
-            // big center number, small label underneath.
-            HStack {
-                Spacer()
-                ExpeditionProgressRing(fraction: total > 0 ? Double(done) / Double(total) : 0,
-                                       center: "\(done)/\(total)",
-                                       label: "今日训练")
-                    .accessibilityIdentifier("fitness-progress-ring")
-                Spacer()
-            }
+            fitnessHeader(done: done, total: total)
             Text("舌顶上颚、气沉丹田、背部撑住")
                 .font(.caption)
                 .foregroundColor(ExpeditionStyle.muted)
 
             Button { showingTrainingSession = true } label: {
-                HStack {
-                    Label(done == total ? "查看今日训练" : "开始训练", systemImage: "figure.strengthtraining.traditional")
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                Label(done == total ? "查看今日训练" : "开始训练", systemImage: "figure.strengthtraining.traditional")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(ExpeditionStyle.onMint)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 36)
+                    .background(ExpeditionStyle.mintFill, in: Capsule())
             }
-            .expeditionPrimaryButton()
+            .buttonStyle(.plain)
             .accessibilityIdentifier("start-training")
             .accessibilityHint("今日已完成 \(done) 组，共 \(total) 组")
 
@@ -615,34 +608,54 @@ struct HUDBoardSection: View {
         .expeditionPanel()
     }
 
-    /// Fitness header: dot + title + 打卡 button in one row while
-    /// it fits; at narrow widths or accessibility text sizes the
-    /// button drops to its own full-width row instead of squeezing
-    /// the title out of the card. The count lives in the progress
-    /// ring below the header now (warm step 3), not in this row.
-    private func fitnessHeader() -> some View {
+    /// Fitness header: dot + title + a small progress ring in the
+    /// top-right corner. The ring is the check-in entry (tap it to
+    /// open the check-in editor) — a small circle in the corner,
+    /// not a big centered dial. At narrow widths or accessibility
+    /// text sizes the ring drops to its own row instead of squeezing
+    /// the title out of the card.
+    private func fitnessHeader(done: Int, total: Int) -> some View {
         ViewThatFits(in: .horizontal) {
-            GroupHeader(title: "生存", dot: ExpeditionStyle.sky, count: nil) {
-                checkinButton()
+            HStack {
+                GroupHeader(title: "生存", dot: ExpeditionStyle.sky, count: nil)
+                Spacer()
+                ringButton(done: done, total: total)
             }
             VStack(alignment: .leading, spacing: 10) {
                 GroupHeader(title: "生存", dot: ExpeditionStyle.sky, count: nil)
-                checkinButton(fullWidth: true)
+                ringButton(done: done, total: total)
             }
         }
     }
 
-    /// The 打卡 button, shared by both header layouts.
-    private func checkinButton(fullWidth: Bool = false) -> some View {
-        Button("打卡") { sheet = .fitness }
-            .font(.footnote.bold())
-            .foregroundColor(ExpeditionStyle.ink)
-            .padding(.horizontal, 14)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
-            .background(ExpeditionStyle.line.opacity(0.35))
-            .clipShape(Capsule())
-            .contentShape(Capsule())
+    /// The check-in control: a small progress ring (44pt) that opens
+    /// the check-in editor. The ring itself stays a plain display
+    /// element (identifier + "今日训练 X/16" label, so the progress
+    /// count stays readable); a transparent button sits on top of it
+    /// in a ZStack with an explicit 44x44 frame and a circular hit
+    /// shape, so it is a real hittable button. Wrapping the ring in
+    /// a Button merges the two accessibility labels into one element
+    /// and the count becomes unreadable (todayTotal reads -1).
+    private func ringButton(done: Int, total: Int) -> some View {
+        ZStack {
+            ExpeditionProgressRing(fraction: total > 0 ? Double(done) / Double(total) : 0,
+                                   center: "\(done)/\(total)",
+                                   label: nil,
+                                   size: 44, lineWidth: 5,
+                                   accessibilityText: "今日训练 \(done)/\(total)")
+                .accessibilityIdentifier("fitness-progress-ring")
+            Button { sheet = .fitness } label: {
+                // 1% white: invisible on the card, but a fully
+                // transparent label receives no taps (verified: a red
+                // circle passes, Color.clear does not), so the fill
+                // must have a non-zero opacity to stay hittable.
+                Circle().fill(Color.white.opacity(0.01))
+            }
+            .buttonStyle(.plain)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
             .accessibilityLabel("今日训练打卡")
+        }
     }
 
     /// Exercise columns: two across on phones, one when the card is

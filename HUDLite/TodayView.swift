@@ -203,11 +203,13 @@ struct TodayView: View {
                 }
             }
             ForEach(brief.lines, id: \.self) { sentence in
-                Text(sentence)
-                    .font(.subheadline)
+                MarkdownText(text: sentence, font: .subheadline)
                     .foregroundStyle(ExpeditionStyle.ink)
                     .lineLimit(2)
             }
+            Text(dateLine)
+                .font(.caption)
+                .foregroundStyle(ExpeditionStyle.muted)
             if brief.source == .local && MorningBrief.remoteUnreachable {
                 Text("远端没连上。")
                     .font(.footnote)
@@ -217,6 +219,16 @@ struct TodayView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .expeditionPanel()
+    }
+
+    /// Date line under the morning brief: the card already says
+    /// 晨间简报, so a date is all the extra header needed — no
+    /// second title.
+    private var dateLine: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "M月d日 EEEE"
+        return f.string(from: today)
     }
 
     private func stepIcon(_ state: MissionStep.State) -> String {
@@ -231,18 +243,14 @@ struct TodayView: View {
 
     private var todayContent: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("现在该看什么")
-                .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
             Text("今日")
-                .font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
+                .font(.title2.bold()).foregroundStyle(ExpeditionStyle.ink)
 
             Button {
                 sheet = activeMission == nil
                     ? (store.current == nil ? .mission : .newMission) : .mission
             } label: {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("下一步行动", systemImage: "arrow.up.right")
-                        .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.gold)
                     Text(nextTitle)
                         .font(.title.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
                         .lineLimit(3)
