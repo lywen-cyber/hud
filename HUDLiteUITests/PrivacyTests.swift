@@ -57,12 +57,11 @@ final class PrivacyTests: XCTestCase {
     }
 
     private func waitForGone(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if !element.exists { return true }
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        return !element.exists
+        // 元素消失是一次性条件：NSPredicate expectation 等到它不存在
+        // 就立刻返回，不用固定间隔轮询。
+        let gone = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: element)
+        return XCTWaiter.wait(for: [gone], timeout: timeout) == .completed
     }
 
     private func scrollToMemoryLink() {
@@ -90,15 +89,17 @@ final class PrivacyTests: XCTestCase {
         // “AI 还没记下什么”，没连后端就显示未配置。后端挂了（比如
         // Cloudflare 免费账号每天 KV 列清单限额用完、OpenRouter 没钱了）
         // 会显示报错卡片加“重试”——页本身是打开了的，也算通过。
+        // 三种状态任一出现即算页已打开：block predicate 在任一
+        // 元素出现时立刻完成，不用固定间隔轮询。
         let empty = app.staticTexts["AI 还没记下什么"]
         let notConfigured = app.staticTexts["还没有 Worker 地址或访问令牌"]
         let retry = app.buttons["重试"]
-        let deadline = Date().addingTimeInterval(60)
-        var shown = false
-        while Date() < deadline {
-            if empty.exists || notConfigured.exists || retry.exists { shown = true; break }
-            Thread.sleep(forTimeInterval: 0.5)
-        }
+        let shownExpectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(block: { _, _ in
+                empty.exists || notConfigured.exists || retry.exists
+            }),
+            object: app)
+        let shown = XCTWaiter.wait(for: [shownExpectation], timeout: 60) == .completed
         XCTAssertTrue(shown, "Memory page showed no state")
     }
 

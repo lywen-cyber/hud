@@ -70,6 +70,12 @@ final class DeviceProvisioningUITests: XCTestCase {
         // (identifier "chat-typing-indicator"); the old "AI 正在回复…"
         // text no longer exists. Poll tightly -- a fast reply can make
         // it flash by before waitForExistence's ~1s cadence sees it.
+        // NOTE (2026-12-26): an XCTWaiter expectation was tried here
+        // and failed -- the waiter evaluates predicates ~once a second
+        // (xcresult logs: checks at 232.24/233.28/234.30...), and the
+        // indicator often lives under a second (first token arrives
+        // fast), so a 15s wait saw nothing at all. The 0.1s poll is
+        // load-bearing for this transient; the sleep stays.
         let waiting = app.descendants(matching: .any)["chat-typing-indicator"]
         let typingDeadline = Date().addingTimeInterval(15)
         var typingSeen = false
@@ -129,16 +135,19 @@ final class DeviceProvisioningUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["删除 Worker 连接？"].waitForExistence(timeout: 10),
                       "Delete confirmation did not appear")
         // The dialog's destructive button shares the label; tap the
-        // hittable one (the dialog's, on top).
-        let deadline = Date().addingTimeInterval(10)
-        var confirmed = false
-        while Date() < deadline && !confirmed {
+        // hittable one (the dialog's, on top). Wait until one of the
+        // matching buttons is hittable, then tap it.
+        let deleteHittable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(block: { _, _ in
+                app.buttons.matching(identifier: "删除连接").allElementsBoundByIndex.contains { $0.isHittable }
+            }),
+            object: app)
+        var confirmed = XCTWaiter.wait(for: [deleteHittable], timeout: 10) == .completed
+        if confirmed {
             for button in app.buttons.matching(identifier: "删除连接").allElementsBoundByIndex where button.isHittable {
                 button.tap()
-                confirmed = true
                 break
             }
-            if !confirmed { Thread.sleep(forTimeInterval: 0.3) }
         }
         XCTAssertTrue(confirmed, "Delete confirmation button never became hittable")
         XCTAssertTrue(app.staticTexts["尚未保存 Worker 连接"].waitForExistence(timeout: 10),
@@ -154,6 +163,17 @@ final class DeviceProvisioningUITests: XCTestCase {
         // way). Query by the strip's accessibility identifier
         // (robust to how SwiftUI groups the inner text), then
         // confirm the text.
+        // NOTE (2026-12-26): this is the one sleep that cannot be an
+        // expectation. Measured from the xcresult activity logs:
+        // XCTWaiter evaluates predicates ~once a second (checks at
+        // 794.67/795.67/796.66...), and the strip lives only ~1.2s
+        // (baseline log: strip seen 921.39, gone by 922.75). Three
+        // expectation variants all missed it -- strip-only wait then
+        // text wait (the second wait starts after the strip is
+        // gone), text-only wait, and a single strip+text block
+        // predicate (first evaluation lands ~1.9s after the dismiss
+        // tap). Only the 0.1s poll checks strip and text back to
+        // back inside the same window, so the sleep stays.
         let stripEl = app.descendants(matching: .any)["provisioning-strip"]
         let stripDeadline = Date().addingTimeInterval(10)
         var stripSeen = false
@@ -190,6 +210,11 @@ final class DeviceProvisioningUITests: XCTestCase {
         // (identifier "chat-typing-indicator"); the old "AI 正在回复…"
         // text no longer exists. Poll tightly -- a fast reply can make
         // it flash by before waitForExistence's ~1s cadence sees it.
+        // NOTE (2026-12-26): same as the first typing wait above --
+        // an XCTWaiter expectation misses the sub-second flash
+        // (waiter evaluates ~once a second; see the strip test's
+        // 2026-12-26 run: 15 checks in 15s, all false). The 0.1s
+        // poll is load-bearing; the sleep stays.
         let typing = app.descendants(matching: .any)["chat-typing-indicator"]
         let typingDeadline = Date().addingTimeInterval(15)
         var typingSeen = false
