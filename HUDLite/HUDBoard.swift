@@ -385,7 +385,11 @@ private struct TrainingSessionView: View {
 struct HUDWalletStrip: View {
     @EnvironmentObject private var store: HUDStore
     @Binding var sheet: TodayView.Panel?
-    let now: Date
+    /// The strip shows a live HH:mm clock; it keeps its own 60s
+    /// timer so TodayView's day-level state is not rewritten just
+    /// to keep the clock ticking.
+    @State private var now = Date()
+    private let clockTimer = Timer.publish(every: TestTimers.disabled ? 3600 : 60, on: .main, in: .common).autoconnect()
 
     var body: some View {
         // The whole strip is one button: it opens the wallet editor.
@@ -433,6 +437,7 @@ struct HUDWalletStrip: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("金币 \(store.data.gold)，钻石 \(store.data.diamonds)，点按设置")
+        .onReceive(clockTimer) { now = $0 }
     }
 
     private var clockText: String {
@@ -443,7 +448,10 @@ struct HUDWalletStrip: View {
 }
 
 struct HUDProgressBar: View {
-    let now: Date
+    /// Own 60s timer for the progress + remaining-time display, so
+    /// TodayView's day-level state is not rewritten to keep it ticking.
+    @State private var now = Date()
+    private let timer = Timer.publish(every: TestTimers.disabled ? 3600 : 60, on: .main, in: .common).autoconnect()
     @AppStorage(DayWindow.startKey) private var startHour = DayWindow.defaultStart
     @AppStorage(DayWindow.endKey) private var endHour = DayWindow.defaultEnd
 
@@ -473,6 +481,7 @@ struct HUDProgressBar: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("今日窗口 \(windowLabel)")
         .accessibilityValue(accessibilityStatus)
+        .onReceive(timer) { now = $0 }
     }
 
     // Window length in minutes; end <= start means it ends next day.
@@ -687,6 +696,16 @@ struct HUDBoardSection: View {
                         fitnessCell(done: i < done)
                             .frame(width: 24, height: 44)
                             .contentShape(Rectangle())
+                            .overlay {
+                                // Hit target is 44pt wide (HIG
+                                // minimum) while the visible cell
+                                // stays 24pt; the clear overlay
+                                // changes neither layout nor visuals.
+                                Color.clear
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                                    .accessibilityHidden(true)
+                            }
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("fitness-cell-\(name)-\(i)")

@@ -21,14 +21,46 @@ enum MorningBrief {
         UserDefaults.standard.string(forKey: briefKey) ?? ""
     }
 
+    /// Strip ``` fences from a Worker brief and reject JSON-shaped
+    /// replies (e.g. a whole ```json {"reply": ...}``` block): the
+    /// model sometimes returns its JSON instead of the brief text,
+    /// and the raw JSON used to be shown verbatim on the Today card.
+    /// Returns nil when the text is unusable, so the caller falls
+    /// back to the local four lines. Also applied at read time, so
+    /// a raw-JSON brief cached by an older build is cleaned too.
+    static func sanitizedBrief(_ text: String) -> String? {
+        var clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.hasPrefix("```") {
+            clean = String(clean.dropFirst(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+            // A language tag line (e.g. "json") right after the fence.
+            if let newline = clean.firstIndex(of: "\n") {
+                let firstLine = clean[..<newline].trimmingCharacters(in: .whitespacesAndNewlines)
+                let isTag = !firstLine.isEmpty && firstLine.count <= 12
+                    && firstLine.unicodeScalars.allSatisfy { $0.isASCII && $0.properties.isAlphabetic }
+                if isTag { clean = String(clean[clean.index(after: newline)...]) }
+            }
+            if clean.hasSuffix("```") {
+                clean = String(clean.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        guard !clean.isEmpty else { return nil }
+        if clean.hasPrefix("{"),
+           let data = clean.data(using: .utf8),
+           (try? JSONSerialization.jsonObject(with: data)) is [String: Any] {
+            return nil
+        }
+        return clean
+    }
+
     /// Today's brief from the single source. Worker text wins when it
     /// was cached for today; otherwise the local four lines, computed
     /// live so they never go stale.
     @MainActor
     static func lines(store: HUDStore, on date: Date = Date()) -> (lines: [String], source: Source) {
         let today = HUDStore.dayKey(date)
-        if UserDefaults.standard.string(forKey: dayKeyKey) == today, !cached.isEmpty {
-            let workerLines = cached.components(separatedBy: "\n")
+        if UserDefaults.standard.string(forKey: dayKeyKey) == today, !cached.isEmpty,
+           let clean = sanitizedBrief(cached) {
+            let workerLines = clean.components(separatedBy: "\n")
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }
             if !workerLines.isEmpty { return (workerLines, .worker) }
@@ -52,8 +84,8 @@ enum MorningBrief {
         let context = AssistantContext.build(store: store, on: date)
         do {
             let brief = try await ChatWorkerClient.stored().fetchBrief(context: context)
-            guard !brief.isEmpty else { return }
-            UserDefaults.standard.set(brief, forKey: briefKey)
+            guard let clean = sanitizedBrief(brief), !clean.isEmpty else { return }
+            UserDefaults.standard.set(clean, forKey: briefKey)
             UserDefaults.standard.set(today, forKey: dayKeyKey)
             remoteUnreachable = false
             scheduleNotification(on: date)

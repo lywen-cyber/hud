@@ -26,6 +26,7 @@ struct ChatView: View {
     }
 
     @Environment(\.hudTabBarClearance) private var tabBarClearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var store: HUDStore
     /// Per-mission session: nil = main chat (chat.json). A mission
     /// chat keeps its own history in HUDData.missionChats and its
@@ -246,6 +247,7 @@ struct ChatView: View {
                     }
                     .padding(16)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .onChange(of: messages.count) { _, _ in
                     if let group = messageGroups.last {
                         scrollToBottom(reader, id: group.id)
@@ -474,7 +476,7 @@ struct ChatView: View {
         VStack(alignment: .leading, spacing: 6) {
             Label(card.title, systemImage: card.icon)
                 .font(.subheadline.bold())
-                .foregroundStyle(ExpeditionStyle.mintText)
+                .foregroundStyle(ExpeditionStyle.mintTextBright)
             ForEach(Array(card.lines.enumerated()), id: \.offset) { _, line in
                 MarkdownText(text: line, font: .footnote).foregroundStyle(ExpeditionStyle.ink)
             }
@@ -640,7 +642,7 @@ struct ChatView: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(ExpeditionStyle.panel, in: Capsule())
-            .overlay(Capsule().stroke(ExpeditionStyle.mintText, lineWidth: 1))
+            .overlay(Capsule().stroke(ExpeditionStyle.mintTextBright, lineWidth: 1))
     }
 
     private func label(for kind: AssistantAction.Kind) -> String {
@@ -846,7 +848,7 @@ struct ChatView: View {
     /// insertion animation, same waiting state) but answers locally
     /// after a delay instead of calling the Worker.
     private func simulatedSend(_ content: String) {
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.8)) {
             messages.append(ChatMessage(role: .user, content: content))
         }
         text = ""
@@ -885,7 +887,7 @@ struct ChatView: View {
         // The sent bubble flies up from the input instead of flashing
         // in: the row carries a bottom+fade insertion transition and
         // this append runs inside a spring.
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.8)) {
             messages.append(ChatMessage(role: .user, content: content))
         }
         text = ""
@@ -1011,6 +1013,7 @@ private struct TypingIndicatorView: View {
     /// Short step label, shown only when the AI's current step is known.
     var step: String? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var animating = false
 
     var body: some View {
@@ -1020,11 +1023,13 @@ private struct TypingIndicatorView: View {
                     Circle()
                         .fill(ExpeditionStyle.mintFill)
                         .frame(width: 8, height: 8)
-                        .offset(y: animating ? -4 : 4)
+                        // Reduce Motion on: the dots sit still
+                        // instead of bouncing forever.
+                        .offset(y: reduceMotion ? 0 : (animating ? -4 : 4))
                         .animation(
-                            .easeInOut(duration: 0.5)
-                            .repeatForever(autoreverses: true)
-                            .delay(Double(index) * 0.15),
+                            reduceMotion ? nil : .easeInOut(duration: 0.5)
+                                .repeatForever(autoreverses: true)
+                                .delay(Double(index) * 0.15),
                             value: animating
                         )
                 }

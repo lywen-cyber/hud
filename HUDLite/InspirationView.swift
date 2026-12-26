@@ -136,7 +136,7 @@ struct InspirationView: View {
                     .contentShape(Rectangle())
                     Button("任务对话") { missionChat = mission }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(ExpeditionStyle.mint)
+                        .foregroundStyle(ExpeditionStyle.mintText)
                         .padding(.horizontal, 8)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())

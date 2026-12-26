@@ -95,7 +95,7 @@ struct VoiceControlBar: View {
                     if let onRetry {
                         Button("重试", action: onRetry)
                             .font(.subheadline.bold())
-                            .foregroundStyle(ExpeditionStyle.mintText)
+                            .foregroundStyle(ExpeditionStyle.mintTextBright)
                             .accessibilityIdentifier("voice-retry")
                     }
                 }
@@ -122,7 +122,7 @@ struct VoiceControlBar: View {
                 } label: {
                     Image(systemName: controller.broadcastEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
                         .font(.body.bold())
-                        .foregroundStyle(controller.broadcastEnabled ? ExpeditionStyle.mintText : ExpeditionStyle.muted)
+                        .foregroundStyle(controller.broadcastEnabled ? ExpeditionStyle.mintTextBright : ExpeditionStyle.muted)
                         .frame(width: 44, height: 44)
                         .background(ExpeditionStyle.panel, in: Circle())
                 }

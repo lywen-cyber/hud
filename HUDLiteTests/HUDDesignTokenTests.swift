@@ -5,14 +5,16 @@ import UIKit
 
 /// Design tokens: text contrast.
 ///
-/// `mint` / `mintFill` / `mintText` are the logo Blob terracotta
-/// #D85E2C (light) / #E08A68 (dark) — the user chose the logo color
-/// over the 4.5:1 bar on 2026-12-25. White on #D85E2C is 3.78:1 and
-/// #D85E2C on surfaces is 3.56-3.69:1 in light mode (dark mode is
-/// 6.43-7.04:1), so the terracotta pairs are pinned at the 3:1
-/// large-text bar instead of 4.5:1. Every other pair stays at 4.5:1;
-/// a future token change that drops below its bar fails here instead
-/// of shipping.
+/// `mint` / `mintFill` are the logo Blob terracotta #D85E2C (light)
+/// / #E08A68 (dark). Small terracotta text uses `mintText`, the
+/// darkened warm #A1593B (5.11:1 on panel, 4.94:1 on background in
+/// light mode — the full 4.5:1 bar). The logo #D85E2C survives only
+/// as `mintTextBright` for large text (≥14pt bold / ≥18pt), icons
+/// and strokes, pinned at the 3:1 large-text bar (3.56-3.69:1 in
+/// light mode; dark mode is 6.43-7.04:1). White on #D85E2C is 3.78:1
+/// (user bubbles / primary buttons, pinned at 3:1). Every other pair
+/// stays at 4.5:1; a future token change that drops below its bar
+/// fails here instead of shipping.
 final class HUDDesignTokenTests: XCTestCase {
 
     private func rgb(_ color: Color, _ style: UIUserInterfaceStyle) -> (Double, Double, Double) {
@@ -33,8 +35,8 @@ final class HUDDesignTokenTests: XCTestCase {
     }
 
     /// A text/background pair must clear `minimum` in both modes.
-    /// Default is the 4.5:1 WCAG AA bar; terracotta pairs pass 3.0
-    /// (the large-text bar) per the user-chosen logo color.
+    /// Default is the 4.5:1 WCAG AA bar; `mintTextBright` pairs pass
+    /// 3.0 (the large-text bar) — logo color, large text only.
     private func assertTextContrast(_ fg: Color, _ bg: Color, minimum: Double = 4.5,
                                     file: StaticString = #filePath, line: UInt = #line) {
         for style in [UIUserInterfaceStyle.light, .dark] {
@@ -53,10 +55,20 @@ final class HUDDesignTokenTests: XCTestCase {
     }
 
     func testMintTextOnSurfaces() {
-        // Logo color priority (user, 2026-12-25): #D85E2C on surfaces
-        // is 3.56-3.69:1 in light mode, so this pair is pinned at 3:1.
-        assertTextContrast(ExpeditionStyle.mintText, ExpeditionStyle.panel, minimum: 3.0)
-        assertTextContrast(ExpeditionStyle.mintText, ExpeditionStyle.background, minimum: 3.0)
+        // Small-text token: darkened warm terracotta #A1593B, 5.11:1
+        // on panel and 4.94:1 on background in light mode — the full
+        // 4.5:1 bar (2026-12-26: the logo #D85E2C at 3.56-3.69:1
+        // moved to mintTextBright for large text only).
+        assertTextContrast(ExpeditionStyle.mintText, ExpeditionStyle.panel)
+        assertTextContrast(ExpeditionStyle.mintText, ExpeditionStyle.background)
+    }
+
+    func testMintTextBrightOnSurfaces() {
+        // Logo #D85E2C for large text (≥14pt bold / ≥18pt), icons and
+        // strokes only: 3.56-3.69:1 in light mode, pinned at the 3:1
+        // large-text bar — never for small text.
+        assertTextContrast(ExpeditionStyle.mintTextBright, ExpeditionStyle.panel, minimum: 3.0)
+        assertTextContrast(ExpeditionStyle.mintTextBright, ExpeditionStyle.background, minimum: 3.0)
     }
 
     func testMutedOnSurfaces() {

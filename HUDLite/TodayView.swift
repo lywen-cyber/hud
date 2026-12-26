@@ -21,8 +21,11 @@ struct TodayView: View {
     @AppStorage("appearance.theme") private var theme = AppTheme.light
     @AppStorage(DayWindow.startKey) private var dayStart = DayWindow.defaultStart
     @AppStorage(DayWindow.endKey) private var dayEnd = DayWindow.defaultEnd
-    /// UI 测试时关掉（见 TestTimers）：10 秒一跳，同样会拖住 XCTest 的等待。
-    private let timer = Timer.publish(every: TestTimers.disabled ? 3600 : 10, on: .main, in: .common).autoconnect()
+    /// UI 测试时关掉（见 TestTimers）：60 秒一跳，只在跨天时写 state。
+    /// 10 秒一跳会让整个今日页每 10 秒全量重算一次；日期本身只在跨天
+    /// 时变，时钟和进度条各有自己的 60 秒定时器（HUDWalletStrip /
+    /// HUDProgressBar），不用这里每跳都写 state 来推着走。
+    private let timer = Timer.publish(every: TestTimers.disabled ? 3600 : 60, on: .main, in: .common).autoconnect()
 
     enum Panel: String, Identifiable {
         case mission, newMission, history, check, fitness, finance, crew, tip, muse, starter, wallet, book, appearance, privacy
@@ -45,7 +48,9 @@ struct TodayView: View {
             .padding(.bottom, toolsMode ? tabBarClearance : 0)
         }
         .safeAreaPadding(.top, 3)
-        .onReceive(timer) { today = $0 }
+        .onReceive(timer) { date in
+            if !Calendar.current.isDate(date, inSameDayAs: today) { today = date }
+        }
         .onAppear {
             today = Date()
             avatarAccount = AppleAccountStore.load()
@@ -311,7 +316,7 @@ struct TodayView: View {
                     }
                     Button { editingChainStep = MissionStep() } label: {
                         Label("添加步骤", systemImage: "plus")
-                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mint)
+                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
                             .frame(minHeight: 44)
                     }
                     .accessibilityIdentifier("today-chain-add-step")
@@ -319,7 +324,7 @@ struct TodayView: View {
                         missionChat = mission
                     } label: {
                         Label("进任务对话", systemImage: "bubble.left.and.bubble.right")
-                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mint)
+                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
                             .frame(minHeight: 44)
                     }
                 }
@@ -391,7 +396,7 @@ struct TodayView: View {
                 AvatarTopBarButton(account: avatarAccount) { sheet = .muse }
             }
             GroupHeader(title: "钱包", dot: ExpeditionStyle.gold, count: nil)
-            HUDWalletStrip(sheet: $sheet, now: today)
+            HUDWalletStrip(sheet: $sheet)
             miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled",
                       color: ExpeditionStyle.gold) { sheet = .finance }
             GroupHeader(title: "指南", dot: ExpeditionStyle.mint, count: "\(GuidePanel.allCases.count) 项")
@@ -404,7 +409,7 @@ struct TodayView: View {
                         count: "\(booksProgress.read)/\(booksProgress.total)")
             CognitionBoardCard(sheet: $sheet)
             GroupHeader(title: "角色", dot: ExpeditionStyle.mint.opacity(0.55), count: nil)
-            HUDProgressBar(now: today)
+            HUDProgressBar()
             statusPanel
             GroupHeader(title: "训练", dot: ExpeditionStyle.sky,
                         count: "\(trainingProgress.done)/\(trainingProgress.total)")
