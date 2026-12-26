@@ -313,6 +313,33 @@ enum NotificationManager {
     /// Diagnostics only; the in-app signal tray stays the fallback.
     @MainActor private(set) static var lastScheduleFailedAdds = 0
 
+    /// Inputs from HUDData that can change the pending alert plan.
+    @MainActor
+    static func alertFingerprint(store: HUDStore) -> String {
+        struct Inputs: Encodable {
+            let alerts: [[String]]
+            let readIDs: [String]
+            let readSignalIDs: [String]
+            let dismissedSignalIDs: [String]
+            let remoteSignalIDs: [String]
+            let exerciseCounts: [String]
+            let windowStart: Int
+        }
+        let date = Date()
+        let inputs = Inputs(
+            alerts: store.alerts(on: date).map { [$0.id, $0.title, $0.detail] },
+            readIDs: store.data.readIDs.sorted(),
+            readSignalIDs: store.data.readSignalIDs.sorted(),
+            dismissedSignalIDs: store.data.dismissedSignalIDs.sorted(),
+            remoteSignalIDs: remoteSignals.map(\.id).sorted(),
+            exerciseCounts: (store.data.days[HUDStore.dayKey(date)]?.exerciseCounts ?? [:])
+                .map { "\($0.key):\($0.value)" }.sorted(),
+            windowStart: UserDefaults.standard.object(forKey: DayWindow.startKey) as? Int
+                ?? DayWindow.defaultStart
+        )
+        return (try? JSONEncoder().encode(inputs).base64EncodedString()) ?? ""
+    }
+
     /// Alert requests for one plan, in store order, capped so the whole
     /// plan stays under the pending-request limit. Pure construction;
     /// the center calls stay in scheduleAllAlerts.

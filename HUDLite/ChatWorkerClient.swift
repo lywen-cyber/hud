@@ -268,9 +268,9 @@ struct ChatWorkerClient {
     /// wins over the accumulated deltas.
     /// - If the Worker answers plain JSON instead of SSE (an older
     ///   deployment), the buffered body decodes as a normal reply.
-    /// - A mid-stream `{"error": ...}` event, or a stream that ends
-    ///   without `done`, throws `.failed`. Deltas already delivered
-    ///   stay delivered — the caller keeps the partial text.
+    /// - A mid-stream error, disconnect, or missing `done` returns
+    ///   nonempty accumulated deltas with no actions. Without deltas,
+    ///   the original error is thrown so the caller can retry.
     func chatStream(messages: [ChatTurn], context: AssistantContext?, webSearch: Bool = true,
                     onDelta: @escaping (String) -> Void) async throws -> AssistantReply {
         struct Body: Encodable {
@@ -301,7 +301,7 @@ struct ChatWorkerClient {
         var url = base
         url.appendPathComponent("v1")
         url.appendPathComponent("chat")
-        var request = URLRequest(url: url, timeoutInterval: 60)
+        var request = URLRequest(url: url, timeoutInterval: 180)
         request.httpMethod = "POST"
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -328,20 +328,37 @@ struct ChatWorkerClient {
         }
         var parser = ChatSSEParser()
         var finished: AssistantReply?
-        for try await line in bytes.lines {
-            guard let event = parser.feed(line) else { continue }
-            switch event {
-            case .delta(let fragment):
-                if finished == nil { onDelta(fragment) }
-            case .done(let reply, let actions):
-                finished = AssistantReply(
-                    reply: reply.trimmingCharacters(in: .whitespacesAndNewlines),
-                    actions: actions)
-            case .error:
-                throw ChatWorkerError.failed
-            }
+        var streamedText = ""
+        func partialReply() -> AssistantReply? {
+            guard !streamedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return AssistantReply(reply: streamedText, actions: [])
         }
-        guard let finished, !finished.reply.isEmpty else { throw ChatWorkerError.failed }
+        do {
+            for try await line in bytes.lines {
+                guard let event = parser.feed(line) else { continue }
+                switch event {
+                case .delta(let fragment):
+                    if finished == nil {
+                        streamedText += fragment
+                        onDelta(fragment)
+                    }
+                case .done(let reply, let actions):
+                    finished = AssistantReply(
+                        reply: reply.trimmingCharacters(in: .whitespacesAndNewlines),
+                        actions: actions)
+                case .error:
+                    if let partial = partialReply() { return partial }
+                    throw ChatWorkerError.failed
+                }
+            }
+        } catch {
+            if let partial = partialReply() { return partial }
+            throw error
+        }
+        guard let finished, !finished.reply.isEmpty else {
+            if let partial = partialReply() { return partial }
+            throw ChatWorkerError.failed
+        }
         return finished
     }
 
