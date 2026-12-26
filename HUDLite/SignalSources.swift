@@ -14,9 +14,11 @@ enum CalendarSignals {
     private static let cacheKey = "signals.calendarSummary"
     private static let eventsKey = "signals.calendarEvents"
 
+    /// A busy interval only: no title, no location, no notes.
+    /// The privacy scheme promises calendar is busy/free only, so
+    /// titles are never read, stored, or sent anywhere.
     struct UpcomingEvent: Codable, Sendable, Identifiable {
         var id: String
-        var title: String
         var start: Date
         var end: Date
         var allDay: Bool
@@ -77,7 +79,6 @@ enum CalendarSignals {
                 .map {
                     UpcomingEvent(
                         id: $0.eventIdentifier ?? UUID().uuidString,
-                        title: $0.title ?? "（无标题）",
                         start: $0.startDate,
                         end: $0.endDate,
                         allDay: $0.isAllDay
@@ -87,17 +88,25 @@ enum CalendarSignals {
         save(summary: summarize(Array(events), on: date), events: Array(events))
     }
 
+    /// Busy intervals only — no titles. An all-day event is one line
+    /// ("MM-dd 全天忙碌"); a timed event is "MM-dd HH:mm–HH:mm 忙碌".
     private static func summarize(_ events: [UpcomingEvent], on date: Date) -> String {
         guard !events.isEmpty else { return "未来 48 小时日历上没有安排。" }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "MM-dd HH:mm"
+        let endFormatter = DateFormatter()
+        endFormatter.locale = Locale(identifier: "zh_CN")
+        endFormatter.dateFormat = "HH:mm"
+        let dayFormatter = DateFormatter()
+        dayFormatter.locale = Locale(identifier: "zh_CN")
+        dayFormatter.dateFormat = "MM-dd"
         let lines = events.map { event in
             event.allDay
-                ? "\(formatter.string(from: event.start)) 全天：\(event.title)"
-                : "\(formatter.string(from: event.start))：\(event.title)"
+                ? "\(dayFormatter.string(from: event.start)) 全天忙碌"
+                : "\(formatter.string(from: event.start))–\(endFormatter.string(from: event.end)) 忙碌"
         }
-        return "未来 48 小时日程：\n" + lines.joined(separator: "\n")
+        return "未来 48 小时忙碌时段：\n" + lines.joined(separator: "\n")
     }
 
     private static func save(summary: String, events: [UpcomingEvent]) {

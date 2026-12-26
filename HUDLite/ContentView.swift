@@ -158,8 +158,7 @@ struct ContentView: View {
         HStack(spacing: 0) {
             ForEach(Tab.allCases, id: \.self) { item in
                 let hasUnread = item == .dialogue
-                    && (store.data.feed.contains(where: \.unread)
-                        || store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) })
+                    && (store.alerts(on: Date()).contains(where: { !store.data.readIDs.contains($0.id) })
                         || NotificationManager.hasUnreadRemoteSignals(store: store))
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { tab = item }
@@ -241,15 +240,17 @@ extension EnvironmentValues {
     }
 }
 
-/// Detail shown when a calendar notification is tapped: title, time
-/// range, and a single dismiss button. Nothing is edited here.
+/// Detail shown when a calendar notification is tapped: time range
+/// only, and a single dismiss button. No title is shown — calendar
+/// is busy/free only, so the app never reads event titles.
+/// Nothing is edited here.
 private struct CalendarEventDetailSheet: View {
     var event: CalendarSignals.UpcomingEvent
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(event.title)
+            Text("日程")
                 .font(.title3.bold())
             Text(timeRange)
                 .font(.body)

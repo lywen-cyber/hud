@@ -14,10 +14,7 @@ final class AppleAccountTests: XCTestCase {
         let account = AppleAccount(
             userID: "user-123",
             email: "abc@privaterelay.appleid.com",
-            displayName: "张三",
-            identityToken: "id-token",
-            sessionToken: "sess",
-            sessionExpiresAt: Date().addingTimeInterval(3600))
+            displayName: "张三")
         XCTAssertTrue(AppleAccountStore.save(account))
         XCTAssertEqual(AppleAccountStore.load(), account)
         XCTAssertTrue(AppleAccountStore.delete())
@@ -25,17 +22,6 @@ final class AppleAccountTests: XCTestCase {
     }
 
     // MARK: - 账号显示
-
-    func testHasServerSession() {
-        var account = AppleAccount(userID: "u")
-        XCTAssertFalse(account.hasServerSession)
-        account.sessionToken = "sess"
-        XCTAssertFalse(account.hasServerSession, "没有过期时间就不算有效")
-        account.sessionExpiresAt = Date().addingTimeInterval(3600)
-        XCTAssertTrue(account.hasServerSession)
-        account.sessionExpiresAt = Date().addingTimeInterval(-10)
-        XCTAssertFalse(account.hasServerSession, "过期了就不算有效")
-    }
 
     func testDisplayLabelFallbacks() {
         XCTAssertEqual(AppleAccount(userID: "u").displayLabel, "已用 Apple 登录")
@@ -50,38 +36,14 @@ final class AppleAccountTests: XCTestCase {
         XCTAssertFalse(AppleAccount(userID: "u").isRelayEmail)
     }
 
-    // MARK: - 服务端契约
+    // MARK: - 本机账号：不存任何服务端凭证
 
-    func testAuthRequestEncodesOnlyIdentityToken() throws {
-        let data = try JSONEncoder().encode(AppleAuthRequest(identityToken: "tok"))
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        XCTAssertEqual(json?.keys.sorted(), ["identityToken"], "只发 identityToken，不多发")
-        XCTAssertEqual(json?["identityToken"] as? String, "tok")
-    }
-
-    func testAuthResponseDecodesExpiresAt() throws {
-        let json = #"{"sessionToken":"sess","expiresAt":"2026-12-26T05:00:00Z"}"#
-        let response = try JSONDecoder().decode(AppleAuthResponse.self, from: Data(json.utf8))
-        XCTAssertEqual(response.sessionToken, "sess")
-        XCTAssertNotNil(response.sessionExpiry)
-    }
-
-    func testAuthResponseDecodesExpiresIn() throws {
-        let json = #"{"sessionToken":"sess","expiresIn":604800}"#
-        let response = try JSONDecoder().decode(AppleAuthResponse.self, from: Data(json.utf8))
-        let expiry = try XCTUnwrap(response.sessionExpiry)
-        XCTAssertGreaterThan(expiry, Date())
-        XCTAssertLessThan(expiry.timeIntervalSinceNow, 604801)
-    }
-
-    func testErrorMappingByStatus() {
-        XCTAssertEqual(AppleAuthError.from(httpStatus: 404), .serverNotReady)
-        XCTAssertEqual(AppleAuthError.from(httpStatus: 401), .unauthorized)
-        XCTAssertEqual(AppleAuthError.from(httpStatus: 403), .unauthorized)
-        XCTAssertEqual(AppleAuthError.from(httpStatus: 500), .invalidResponse)
-    }
-
-    func testServerNotReadyMessage() {
-        XCTAssertTrue(AppleAuthError.serverNotReady.localizedDescription.contains("还没接好"))
+    func testAccountHasNoServerCredentialFields() throws {
+        // 旧版 state.json 里如果还留着 sessionToken/identityToken
+        // 字段，解码时直接忽略，不影响新版账号。
+        let json = #"{"userID":"u","email":"a@b.c","sessionToken":"sess","identityToken":"tok"}"#
+        let account = try JSONDecoder().decode(AppleAccount.self, from: Data(json.utf8))
+        XCTAssertEqual(account.userID, "u")
+        XCTAssertEqual(account.email, "a@b.c")
     }
 }

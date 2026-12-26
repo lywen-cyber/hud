@@ -264,7 +264,7 @@ final class HUDChatMemoryTests: XCTestCase {
         XCTAssertTrue(split.allSatisfy { $0.voiceCallSeconds == 42 })
         // The wire copy keeps separate turns with their roles: the
         // model must not read the user's words as its own reply.
-        let wired = OpenRouterClient.wireHistory(split)
+        let wired = WorkerChatClient.wireHistory(split)
         XCTAssertEqual(wired.count, 3)
         XCTAssertEqual(wired.map(\.role), [.user, .assistant, .user])
         XCTAssertEqual(wired.compactMap(\.voiceCallID).count, 3)

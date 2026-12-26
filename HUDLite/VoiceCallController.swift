@@ -372,7 +372,7 @@ final class VoiceCallController: ObservableObject {
         do {
             // Voice keeps to spoken replies for now; proposed actions
             // surface in text chat where they can be confirmed.
-            let reply = try await OpenRouterClient.chat(messages: history, context: context).reply
+            let reply = try await WorkerChatClient.chat(messages: history, context: context).reply
             guard callActive else { return }
             let aiTurn = ChatMessage(role: .assistant, content: reply)
             history.append(aiTurn)

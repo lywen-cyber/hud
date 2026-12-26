@@ -38,10 +38,8 @@ struct AccountCard: View {
                 Label("已登录", systemImage: "checkmark")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            if manager.serverSessionReady == false {
-                Text("云端登录还没接好：你的账号只存在这台手机上，换手机数据不会跟着走。")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
+            Text("本机账号：只存在这台手机上，不产生云端同步，换手机数据不会跟着走。")
+                .font(.footnote).foregroundStyle(.secondary)
             Button("退出登录", role: .destructive) { manager.signOut() }
         }
     }
@@ -57,7 +55,7 @@ struct AccountCard: View {
             .frame(height: 44)
             .accessibilityLabel("使用 Apple 账号登录")
             .disabled(manager.isSigningIn)
-            ExpeditionFormCardDescription("可选：登录后云端能分清是你，换手机数据也不丢。不登录也能正常用。")
+            ExpeditionFormCardDescription("可选：登录只记在这台手机上，用来区分本机账号，不产生云端同步，换手机数据不会跟着走。不登录也能正常用。")
         }
     }
 }

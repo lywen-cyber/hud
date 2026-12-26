@@ -1,9 +1,9 @@
 import XCTest
 @testable import HUDLite
 
-/// Proactive nudges: the calendar 30-minute heads-up (start time +
-/// title in the body, event in userInfo for the tap detail) and the
-/// single gentle 20:00 fitness nudge. Pure helpers only; the
+/// Proactive nudges: the calendar 30-minute heads-up (start time only,
+/// neutral body — no event title, per the privacy plan) and the single
+/// gentle 20:00 fitness nudge. Pure helpers only; the
 /// UNUserNotificationCenter scheduling itself is not unit-tested.
 ///
 /// @MainActor because NotificationManager's store helpers and dayKey
@@ -29,11 +29,10 @@ final class NotificationTests: XCTestCase {
                                            hour: hour, minute: minute))!
     }
 
-    private func event(startDay: Int, hour: Int, minute: Int = 0,
-                       title: String = "开会") -> CalendarSignals.UpcomingEvent {
+    private func event(startDay: Int, hour: Int, minute: Int = 0) -> CalendarSignals.UpcomingEvent {
         let start = date(startDay, hour, minute)
         return CalendarSignals.UpcomingEvent(
-            id: "e1", title: title,
+            id: "e1",
             start: start, end: start.addingTimeInterval(3600), allDay: false)
     }
 
@@ -65,14 +64,15 @@ final class NotificationTests: XCTestCase {
 
     // MARK: - Calendar notification content
 
-    func testCalendarContentHasTimeAndTitle() {
+    func testCalendarContentHasTimeNoTitle() {
         let content = NotificationManager.calendarNotificationContent(
             event(startDay: 24, hour: 15, minute: 30), on: date(24, 10), calendar: calendar)
         XCTAssertEqual(content.title, "日程将开始")
-        XCTAssertEqual(content.body, "今天 15:30 · 开会")
+        XCTAssertEqual(content.body, "今天 15:30 有日程即将开始")
+        XCTAssertFalse(content.body.contains("开会"), "通知正文不带日程标题")
         XCTAssertEqual(content.userInfo["kind"] as? String, "calendar")
         XCTAssertEqual(content.userInfo["eventID"] as? String, "e1")
-        XCTAssertEqual(content.userInfo["title"] as? String, "开会")
+        XCTAssertNil(content.userInfo["title"], "userInfo 也不带标题")
         XCTAssertNotNil(content.userInfo["start"])
         XCTAssertNotNil(content.userInfo["end"])
     }

@@ -2,13 +2,16 @@ import AuthenticationServices
 import Foundation
 import Security
 
-/// Apple 登录的账号记录：用户标识 + Apple 给的身份令牌 +
-/// 服务端换回来的短期凭证。只存 Keychain，不进 UserDefaults，
-/// 不跟聊天记录、健康、日历混在一起。
+/// Apple 登录的账号记录：用户标识 + 名字/邮箱（本机显示用）。
+/// 只存 Keychain，不进 UserDefaults，不跟聊天记录、健康、日历
+/// 混在一起。
 ///
-/// 登录是可选的：没登录、或服务端还没接好，App 照常能用。
-/// 聊天凭证（ChatWorkerClient.swift 里的共享钥匙）的接线是
-/// 下一步，等服务端 POST /v1/auth/apple 接好再合。
+/// 登录是本机账号：只用来区分这台手机上的账号，不产生后端
+/// 访问权限，不做云端同步。以前这里有一条跟服务端换短期凭证
+/// （sessionToken）的路径，但那把凭证没有任何接口认，App 也
+/// 从不在请求里发它，是死的——已经收掉，不留着装样子。
+/// 聊天凭证仍是 ChatWorkerClient.swift 里的共享钥匙，不动它。
+/// 登录是可选的：没登录，App 照常能用。
 struct AppleAccount: Codable, Equatable, Sendable {
     /// Apple 的用户标识（ASAuthorizationAppleIDCredential.user），
     /// 同一 Apple ID + 同一 team 下不变。
@@ -18,19 +21,6 @@ struct AppleAccount: Codable, Equatable, Sendable {
     var email: String?
     /// 首次登录时 Apple 给的名字（名 + 姓），之后再登录拿不到。
     var displayName: String?
-    /// Apple 的身份令牌（JWT，有效期约 10 分钟），登录后立刻拿去
-    /// 跟服务端换短期凭证，换完就没用了，下次登录会刷新。
-    var identityToken: String?
-    /// 服务端换回来的短期凭证，之后聊天、同步走这个。
-    var sessionToken: String?
-    /// sessionToken 的过期时间。
-    var sessionExpiresAt: Date?
-
-    var hasServerSession: Bool {
-        guard let sessionToken, !sessionToken.isEmpty else { return false }
-        guard let sessionExpiresAt else { return false }
-        return sessionExpiresAt > Date()
-    }
 
     var isRelayEmail: Bool {
         email?.hasSuffix("@privaterelay.appleid.com") ?? false
@@ -93,107 +83,14 @@ enum AppleAccountStore {
     }
 }
 
-/// 服务端验证接口的契约（POST /v1/auth/apple，完整版见
-/// APPLE-AUTH-CONTRACT-20261225.md）。App 只发 identityToken，
-/// 不多发名字、邮箱以外的东西；邮箱和名字只在首次登录时由
-/// Apple 给，本机显示用，不发给服务端。
-struct AppleAuthRequest: Encodable {
-    var identityToken: String
-}
-
-struct AppleAuthResponse: Decodable {
-    var sessionToken: String
-    /// ISO8601 时间戳，和 expiresIn 二选一，服务端给哪个都行。
-    var expiresAt: String?
-    /// 从现在起多少秒过期，和 expiresAt 二选一。
-    var expiresIn: Int?
-
-    var sessionExpiry: Date? {
-        if let expiresAt,
-           let date = ISO8601DateFormatter().date(from: expiresAt) {
-            return date
-        }
-        if let expiresIn { return Date().addingTimeInterval(TimeInterval(expiresIn)) }
-        return nil
-    }
-}
-
-enum AppleAuthError: LocalizedError, Equatable {
-    /// 服务端还没有 /v1/auth/apple（404）：登录本身没坏，只是
-    /// 云端还没接好；Apple 登录照常成立，云端凭证以后再换。
-    case serverNotReady
-    case unauthorized
-    case invalidResponse
-    case network
-
-    var errorDescription: String? {
-        switch self {
-        case .serverNotReady:
-            return "登录服务还没接好，稍后再试。现在不登录也能正常用。"
-        case .unauthorized:
-            return "Apple 没认出这次登录，请重新登录一次。"
-        case .invalidResponse:
-            return "登录服务返回了看不懂的内容，请稍后再试。"
-        case .network:
-            return "网络有问题，没能连上登录服务，请检查网络后重试。"
-        }
-    }
-
-    /// 按 HTTP 状态码归类，方便测试（不发请求就能验）。
-    static func from(httpStatus: Int) -> AppleAuthError {
-        switch httpStatus {
-        case 404: return .serverNotReady
-        case 401, 403: return .unauthorized
-        default: return .invalidResponse
-        }
-    }
-}
-
-enum AppleAuthClient {
-    static var endpointPath: String { "/v1/auth/apple" }
-
-    /// 拿 identityToken 跟服务端换短期凭证。只发 identityToken。
-    static func exchange(identityToken: String, workerAddress: String) async throws -> AppleAuthResponse {
-        guard let base = URL(string: workerAddress),
-              let url = URL(string: endpointPath, relativeTo: base) else {
-            throw AppleAuthError.invalidResponse
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 15
-        request.httpBody = try JSONEncoder().encode(AppleAuthRequest(identityToken: identityToken))
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch {
-            throw AppleAuthError.network
-        }
-        guard let http = response as? HTTPURLResponse else {
-            throw AppleAuthError.invalidResponse
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            throw AppleAuthError.from(httpStatus: http.statusCode)
-        }
-        do {
-            return try JSONDecoder().decode(AppleAuthResponse.self, from: data)
-        } catch {
-            throw AppleAuthError.invalidResponse
-        }
-    }
-}
-
-/// Apple 登录的状态机：只管登录本身（Apple 授权 + Keychain +
-/// 跟服务端换凭证），不管聊天。登录是可选的，失败不挡 App。
+/// Apple 登录的状态机：只管登录本身（Apple 授权 + Keychain），
+/// 不管聊天。登录是可选的，失败不挡 App。
 @MainActor
 final class AppleSignInManager: ObservableObject {
     @Published private(set) var account: AppleAccount?
     @Published private(set) var isSigningIn = false
-    /// 最近一次要告诉用户的话（比如“登录服务还没接好”），空表示没事。
+    /// 最近一次要告诉用户的话，空表示没事。
     @Published private(set) var notice = ""
-    /// 服务端换凭证是否成功过：nil = 还没试过，false = 试过但没接好。
-    @Published private(set) var serverSessionReady: Bool?
 
     init() {
         account = AppleAccountStore.load()
@@ -216,7 +113,7 @@ final class AppleSignInManager: ObservableObject {
         }
         isSigningIn = true
         defer { isSigningIn = false }
-        // 换了 Apple ID 登录就当新账号：旧的名字、邮箱、云端凭证不留。
+        // 换了 Apple ID 登录就当新账号：旧的名字、邮箱不留。
         let merged: AppleAccount
         if let existing = account, existing.userID == credential.user {
             merged = existing
@@ -231,15 +128,9 @@ final class AppleSignInManager: ObservableObject {
             let formatted = PersonNameComponentsFormatter().string(from: name)
             if !formatted.isEmpty { updated.displayName = formatted }
         }
-        if let tokenData = credential.identityToken,
-           let token = String(data: tokenData, encoding: .utf8),
-           !token.isEmpty {
-            updated.identityToken = token
-        }
         account = updated
         AppleAccountStore.save(updated)
         notice = ""
-        await exchangeSession(for: updated)
     }
 
     func handle(error: Error) {
@@ -275,41 +166,6 @@ final class AppleSignInManager: ObservableObject {
     func signOut() {
         AppleAccountStore.delete()
         account = nil
-        serverSessionReady = nil
         notice = ""
-    }
-
-    /// 拿刚拿到的 identityToken 跟服务端换短期凭证。
-    /// 换不到也不影响 Apple 登录本身：账号留着，只告诉用户
-    /// 云端还没接好，等服务端接好后重新登录一次就能换。
-    private func exchangeSession(for account: AppleAccount) async {
-        guard let identityToken = account.identityToken, !identityToken.isEmpty else {
-            serverSessionReady = false
-            notice = "这次没拿到 Apple 的身份令牌，请重新登录一次。"
-            return
-        }
-        let address = ChatWorkerConfig.address
-        guard !address.isEmpty else {
-            serverSessionReady = false
-            notice = AppleAuthError.serverNotReady.localizedDescription
-            return
-        }
-        do {
-            let response = try await AppleAuthClient.exchange(
-                identityToken: identityToken, workerAddress: address)
-            var updated = account
-            updated.sessionToken = response.sessionToken
-            updated.sessionExpiresAt = response.sessionExpiry
-            self.account = updated
-            AppleAccountStore.save(updated)
-            serverSessionReady = true
-            notice = ""
-        } catch let error as AppleAuthError {
-            serverSessionReady = false
-            notice = error.localizedDescription
-        } catch {
-            serverSessionReady = false
-            notice = AppleAuthError.network.localizedDescription
-        }
     }
 }
