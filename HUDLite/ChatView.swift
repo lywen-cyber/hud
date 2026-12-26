@@ -703,19 +703,29 @@ struct ChatView: View {
                 .accessibilityLabel("实时语音")
                 .onLongPressGesture(minimumDuration: 0.4) { startVoiceCall() }
                 if isSending {
-                    Button("停止") { sendTask?.cancel() }
-                        .font(.subheadline.bold())
-                        .foregroundStyle(ExpeditionStyle.danger)
-                        .frame(minWidth: 56, minHeight: 44)
-                        .background(ExpeditionStyle.panel, in: Capsule())
-                        .accessibilityIdentifier("chat-stop-button")
+                    Button {
+                        sendTask?.cancel()
+                    } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.body.bold())
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(ExpeditionStyle.danger, in: Circle())
+                    }
+                    .accessibilityLabel("停止")
+                    .accessibilityIdentifier("chat-stop-button")
                 } else {
-                    Button("发送") { send(text) }
-                        .font(.subheadline.bold())
-                        .foregroundStyle(ExpeditionStyle.onMint)
-                        .frame(minWidth: 56, minHeight: 44)
-                        .background(ExpeditionStyle.mintFill, in: Capsule())
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button {
+                        send(text)
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.body.bold())
+                            .foregroundStyle(ExpeditionStyle.onMint)
+                            .frame(width: 44, height: 44)
+                            .background(ExpeditionStyle.mintFill, in: Circle())
+                    }
+                    .accessibilityLabel("发送")
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             }
