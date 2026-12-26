@@ -261,23 +261,6 @@ struct ChatView: View {
                 }
                 .onAppear { scrollProxy = reader }
                 .scrollDismissesKeyboard(.interactively)
-                .overlay(alignment: .bottomTrailing) {
-                    if !isNearBottom && !messages.isEmpty {
-                        Button {
-                            isNearBottom = true
-                            scrollToBottom(reader, id: "chat-bottom")
-                        } label: {
-                            Label("回到底部", systemImage: "arrow.down")
-                                .font(.subheadline.bold())
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 44)
-                                .background(ExpeditionStyle.panel, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("chat-scroll-to-bottom")
-                        .padding(16)
-                    }
-                }
                 .onChange(of: messages.count) { _, _ in
                     if isNearBottom, let group = messageGroups.last {
                         scrollToBottom(reader, id: group.id)
@@ -555,13 +538,14 @@ struct ChatView: View {
         }
     }
 
-    /// Clear the input and force the TextField to refresh: on a real device
-    /// the field occasionally keeps showing the old text after `text = ""`.
-    /// Cycling focus off and back on makes the field re-render.
+    /// Clear the input. Focus stays in the field: cycling focus off and
+    /// back on (the old way to force a re-render) let the first responder
+    /// escape to another field (the guide search box) and could leave the
+    /// field frozen on a real device, because the re-focus raced the list
+    /// re-render during streaming. The text binding alone clears it.
     private func clearInput() {
         text = ""
-        inputFocused = false
-        DispatchQueue.main.async { inputFocused = true }
+        inputFocused = true
     }
 
     private func actionBar(for message: ChatMessage) -> some View {
