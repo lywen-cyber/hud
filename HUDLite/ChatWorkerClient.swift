@@ -81,7 +81,7 @@ enum ChatWorkerConfig {
 }
 
 enum ChatWorkerError: LocalizedError {
-    case missingConfig, configuration, credential, unauthorized, failed, organize
+    case missingConfig, configuration, credential, unauthorized, failed, organize, sendTimeout
 
     var errorDescription: String? {
         switch self {
@@ -97,6 +97,8 @@ enum ChatWorkerError: LocalizedError {
             return "AI 暂时无法回复，请检查 Worker 是否已部署、网络是否可用。"
         case .organize:
             return "AI 暂时无法整理，请检查 Worker 连接、余额或网络。"
+        case .sendTimeout:
+            return "发送超时，请重试。"
         }
     }
 }
@@ -265,14 +267,16 @@ struct ChatWorkerClient {
     /// order; `onDelta` is called as fragments arrive so the UI can
     /// grow the bubble instead of waiting for the whole reply. The
     /// returned reply is the `done` event's full text (trimmed), which
-    /// wins over the accumulated deltas.
+    /// wins over the accumulated deltas. `onDelta` is always invoked on
+    /// the main actor: the stream loop runs on the global executor, and
+    /// SwiftUI state must only be mutated on the main thread.
     /// - If the Worker answers plain JSON instead of SSE (an older
     ///   deployment), the buffered body decodes as a normal reply.
     /// - A mid-stream error, disconnect, or missing `done` returns
     ///   nonempty accumulated deltas with no actions. Without deltas,
     ///   the original error is thrown so the caller can retry.
     func chatStream(messages: [ChatTurn], context: AssistantContext?, webSearch: Bool = true,
-                    onDelta: @escaping (String) -> Void) async throws -> AssistantReply {
+                    onDelta: @escaping @MainActor (String) -> Void) async throws -> AssistantReply {
         struct Body: Encodable {
             let messages: [Payload]
             let mission: ChatMissionContext?
@@ -340,7 +344,7 @@ struct ChatWorkerClient {
                 case .delta(let fragment):
                     if finished == nil {
                         streamedText += fragment
-                        onDelta(fragment)
+                        await onDelta(fragment)
                     }
                 case .done(let reply, let actions):
                     finished = AssistantReply(

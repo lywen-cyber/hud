@@ -71,7 +71,10 @@ final class ChatInputFreezeTests: XCTestCase {
     func testTypingIndicatorShowsDotsWhileWaiting() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        let input = openChat(app, extraLaunchArguments: ["-chat-simulated-reply"])
+        // Long history too: the simulated send must force-scroll the new
+        // bubble into view even when the list starts scrolled up.
+        let input = openChat(app, extraLaunchArguments: ["-chat-simulated-reply",
+                                                        "-seed-chat-history-140"])
         input.tap()
         input.typeText("请回一个很短的确认")
         let sendButton = app.buttons["发送"]

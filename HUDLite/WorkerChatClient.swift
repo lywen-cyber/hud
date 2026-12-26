@@ -83,7 +83,7 @@ enum WorkerChatClient {
     /// lands, so the UI can grow the bubble while the model is still
     /// writing. The returned reply is the final full text.
     static func chatStream(messages: [ChatMessage], context: AssistantContext?, webSearch: Bool = true,
-                           onDelta: @escaping (String) -> Void) async throws -> AssistantReply {
+                           onDelta: @escaping @MainActor (String) -> Void) async throws -> AssistantReply {
         try await ChatWorkerClient.stored().chatStream(messages: wireTurns(messages), context: context,
                                                       webSearch: webSearch, onDelta: onDelta)
     }

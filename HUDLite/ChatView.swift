@@ -52,6 +52,14 @@ struct ChatView: View {
     @State private var isSending = false
     @State private var sendTask: Task<Void, Never>?
     @State private var isNearBottom = true
+    /// The ScrollView's proxy, captured so `send()` (which has no access
+    /// to the ScrollViewReader closure) can force a scroll to the newest
+    /// message. Without it the sent bubble can sit below the fold while
+    /// `isNearBottom` is false and the follow logic never fires.
+    @State private var scrollProxy: ScrollViewProxy?
+    /// Counts sends; the send watchdog only acts while its generation
+    /// still matches, so a stale watchdog can never cancel a later send.
+    @State private var sendGeneration = 0
     @State private var historySaveTask: Task<Void, Never>?
     /// The assistant bubble currently growing from stream deltas, if
     /// any. While set, the typing indicator hides — the growing bubble
@@ -256,6 +264,7 @@ struct ChatView: View {
                     }
                     .padding(16)
                 }
+                .onAppear { scrollProxy = reader }
                 .scrollDismissesKeyboard(.interactively)
                 .overlay(alignment: .bottomTrailing) {
                     if !isNearBottom && !messages.isEmpty {
@@ -390,14 +399,29 @@ struct ChatView: View {
                 // Mission chat: own history in HUDData.missionChats.
                 if messages.isEmpty {
                     messages = store.data.missionChats[missionID.uuidString] ?? []
+                    if !messages.isEmpty { forceScrollToBottom() }
                 }
             } else {
                 Task {
+                    if CommandLine.arguments.contains(Self.seedHistoryLaunchArgument) {
+                        if messages.isEmpty {
+                            messages = Self.seededLongHistory()
+                            if !messages.isEmpty { forceScrollToBottom() }
+                        }
+                        return
+                    }
                     switch await ChatHistoryStore.load() {
                     case .empty:
                         break
                     case .loaded(let turns):
-                        if messages.isEmpty { messages = turns }
+                        if messages.isEmpty {
+                            messages = turns
+                            // Cold start with a long history: the list
+                            // begins scrolled up, so `isNearBottom` is
+                            // false and the follow logic would never fire.
+                            // Jump to the bottom once, on first load.
+                            if !turns.isEmpty { forceScrollToBottom() }
+                        }
                     case .failed:
                         historyCorrupted = true
                     }
@@ -518,6 +542,31 @@ struct ChatView: View {
         DispatchQueue.main.async {
             reader.scrollTo(id, anchor: .bottom)
         }
+    }
+
+    /// Scroll to the newest message no matter where the user is looking.
+    /// Used right after sending (the sent bubble must land on screen even
+    /// when the list was scrolled up and `isNearBottom` is false) and once
+    /// after the initial history load (a cold start with a long history
+    /// begins with `isNearBottom` false, so the follow logic would never
+    /// fire). The proxy is read on the next runloop, so this is safe to
+    /// call from `onAppear` before the ScrollView has appeared.
+    private func forceScrollToBottom() {
+        isNearBottom = true
+        DispatchQueue.main.async {
+            if let proxy = self.scrollProxy {
+                self.scrollToBottom(proxy, id: "chat-bottom")
+            }
+        }
+    }
+
+    /// Clear the input and force the TextField to refresh: on a real device
+    /// the field occasionally keeps showing the old text after `text = ""`.
+    /// Cycling focus off and back on makes the field re-render.
+    private func clearInput() {
+        text = ""
+        inputFocused = false
+        DispatchQueue.main.async { inputFocused = true }
     }
 
     private func actionBar(for message: ChatMessage) -> some View {
@@ -919,6 +968,29 @@ struct ChatView: View {
     /// The canned reply the simulated send answers with; UI tests
     /// wait for this string to know the reply has landed.
     static let simulatedReplyText = "模拟回复：收到。"
+    /// Test-only: launch with this argument to start with a long (140
+    /// message) history instead of the saved file, so the cold-start
+    /// path can be exercised without seeding the container (which the
+    /// test runner wipes on reinstall). Never set outside tests.
+    static let seedHistoryLaunchArgument = "-seed-chat-history-140"
+    /// 140 generated turns (user/assistant alternating, a few long
+    /// assistant replies), the same shape as the real-device history
+    /// that exposed the send freeze.
+    static func seededLongHistory() -> [ChatMessage] {
+        var turns: [ChatMessage] = []
+        turns.reserveCapacity(140)
+        for i in 0..<140 {
+            if i.isMultiple(of: 2) {
+                turns.append(ChatMessage(role: .user, content: "测试消息第 \(i / 2 + 1) 条，随便聊聊今天的安排和想法。"))
+            } else {
+                let content = i % 10 == 9
+                    ? String(repeating: "这是一段很长的 AI 回复，用来模拟真实对话里的长回答。", count: 20)
+                    : "好的，收到。这是第 \(i / 2 + 1) 条 AI 回复，简短一点。"
+                turns.append(ChatMessage(role: .assistant, content: content))
+            }
+        }
+        return turns
+    }
 
     /// Simulated send for UI tests: mirrors the real send path (same
     /// insertion animation, same waiting state) but answers locally
@@ -927,9 +999,12 @@ struct ChatView: View {
         withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.8)) {
             messages.append(ChatMessage(role: .user, content: content))
         }
-        text = ""
+        clearInput()
         error = nil
         isSending = true
+        // Same as send(): the bubble must land on screen even when the
+        // list was scrolled up with a long history.
+        forceScrollToBottom()
         sendTask = Task {
             do {
                 try await Task.sleep(for: .seconds(4))
@@ -975,9 +1050,14 @@ struct ChatView: View {
         withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.8)) {
             messages.append(ChatMessage(role: .user, content: content))
         }
-        text = ""
+        clearInput()
         error = nil
         isSending = true
+        sendGeneration += 1
+        let generation = sendGeneration
+        // The sent bubble must land on screen even when the list was
+        // scrolled up: the follow logic only scrolls while `isNearBottom`.
+        forceScrollToBottom()
         let history = messages
         // Topic for memory relevance: the new message plus the last few
         // turns, so the context pack carries the memories this
@@ -990,6 +1070,17 @@ struct ChatView: View {
             // 不重试——再发一次会在半截回复旁边多贴一个气泡。
             var succeeded = false
             var lastError: Error?
+            var anyDeltaReceived = false
+            var timedOut = false
+            // 看门狗：如果 30 秒内一个片段都没收到，主动取消本次发送。
+            // 只看“有没有收到片段”：一次失败重试（1 秒）和慢速流都
+            // 不该触发它。
+            let watchdog = Task {
+                try? await Task.sleep(for: .seconds(30))
+                guard generation == sendGeneration, !anyDeltaReceived else { return }
+                timedOut = true
+                sendTask?.cancel()
+            }
             for attempt in 0..<2 {
                 if Task.isCancelled { break }
                 let replyID = UUID()
@@ -1002,6 +1093,7 @@ struct ChatView: View {
                     ) { fragment in
                         if !receivedDelta {
                             receivedDelta = true
+                            anyDeltaReceived = true
                             streamingReplyID = replyID
                             messages.append(ChatMessage(id: replyID, role: .assistant, content: ""))
                         }
@@ -1041,7 +1133,10 @@ struct ChatView: View {
                     }
                 }
             }
-            if !succeeded, !Task.isCancelled, let lastError {
+            watchdog.cancel()
+            if timedOut {
+                self.error = ChatWorkerError.sendTimeout.localizedDescription
+            } else if !succeeded, !Task.isCancelled, let lastError {
                 self.error = lastError.localizedDescription
             }
             sendTask = nil
@@ -1095,8 +1190,9 @@ struct ChatView: View {
         messages.append(ChatMessage(role: .user, content: text))
         let reply = ChatMessage(role: .assistant, content: "已准备好：\(label(for: action.kind))。")
         messages.append(reply)
-        self.text = ""
+        clearInput()
         error = nil
+        forceScrollToBottom()
         present(action, for: reply.id)
         return true
     }
