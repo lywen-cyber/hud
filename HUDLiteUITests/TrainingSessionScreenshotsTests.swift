@@ -110,13 +110,13 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertTrue(app.textFields["记一个灵感"].waitForExistence(timeout: 10), "Inspiration tab did not appear")
 
         app.buttons["工具"].tap()
-        XCTAssertTrue(app.staticTexts["工具"].firstMatch.waitForExistence(timeout: 10), "Tools tab did not appear")
+        XCTAssertTrue(app.staticTexts["钱包"].firstMatch.waitForExistence(timeout: 10), "Tools tab did not appear")
         let guide = app.buttons["生存指南"]
         XCTAssertTrue(guide.waitForExistence(timeout: 10), "Guide entry is missing from Tools")
         guide.tap()
         XCTAssertTrue(app.staticTexts["生存地图"].waitForExistence(timeout: 10), "Guide did not open from Tools")
         app.buttons["关闭"].tap()
-        XCTAssertTrue(app.staticTexts["工具"].firstMatch.waitForExistence(timeout: 10), "Did not return to Tools after closing guide")
+        XCTAssertTrue(app.staticTexts["钱包"].firstMatch.waitForExistence(timeout: 10), "Did not return to Tools after closing guide")
 
         app.buttons["今日"].tap()
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 10), "Could not return to Today")

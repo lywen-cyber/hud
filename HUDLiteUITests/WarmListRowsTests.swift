@@ -107,7 +107,7 @@ final class WarmListRowsTests: XCTestCase {
         XCTAssertTrue(readOption.waitForExistence(timeout: 10), "Status options did not open")
         readOption.tap()
         app.buttons["保存"].tap()
-        XCTAssertTrue(app.staticTexts["工具"].firstMatch.waitForExistence(timeout: 10),
+        XCTAssertTrue(app.staticTexts["钱包"].firstMatch.waitForExistence(timeout: 10),
                       "Did not return to Tools after saving the book")
         let title = app.staticTexts[bookTitle].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 10), "New book row did not appear")

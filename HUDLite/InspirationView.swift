@@ -21,11 +21,6 @@ struct InspirationView: View {
             // /v1/organize summary task); opening the page with N
             // ideas no longer fires N model calls at once.
             LazyVStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("FIELD NOTES  /  LAB").font(.caption2.bold().monospaced())
-                        .tracking(1.4).foregroundStyle(ExpeditionStyle.mintText)
-                    Text("灵感").font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
-                }
                 VStack(alignment: .leading, spacing: 12) {
                     Label("低成本试探", systemImage: "flask.fill")
                         .font(.headline).foregroundStyle(ExpeditionStyle.gold)

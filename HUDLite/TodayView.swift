@@ -392,8 +392,6 @@ struct TodayView: View {
         // 历史 1; 隐私 1). 书目 and 训练 carry real progress instead.
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("工具")
-                    .font(.largeTitle.bold()).foregroundStyle(ExpeditionStyle.ink)
                 Spacer()
                 AvatarTopBarButton(account: avatarAccount) { sheet = .muse }
             }
