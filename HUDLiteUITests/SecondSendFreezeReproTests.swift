@@ -160,8 +160,17 @@ final class SecondSendFreezeReproTests: XCTestCase {
     }
 
     private func assistantBubbleText(in app: XCUIApplication) -> String? {
-        let texts = app.staticTexts.allElementsBoundByIndex
-        return texts.last?.label
+        // Read the newest assistant bubble by identifier, not .last of the
+        // whole staticTexts list: snapshotting 30+ elements while the stream
+        // mutates the hierarchy throws "No matches found for Element at
+        // index N" and fails the test. snapshot() throws on a stale element
+        // instead, so a mid-stream change just yields nil and the poll retries.
+        let bubbles = app.staticTexts.matching(identifier: "chat-assistant-message")
+        let count = bubbles.count
+        guard count > 0 else { return nil }
+        let last = bubbles.element(boundBy: count - 1)
+        guard last.exists else { return nil }
+        return try? last.snapshot().label
     }
 
     private func sendAndSettle(app: XCUIApplication, input: XCUIElement, text: String, round: Int) {
