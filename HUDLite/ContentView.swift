@@ -25,6 +25,11 @@ enum Tab: String, CaseIterable {
 
 struct ContentView: View {
     @State private var tab: Tab = .today
+    /// Tabs already visited: a tab's view is built the first time it
+    /// is selected and then stays mounted, so drafts, scroll position
+    /// and navigation stacks survive switches — but unvisited tabs
+    /// cost nothing until first opened.
+    @State private var visitedTabs: Set<Tab> = [.today]
     @EnvironmentObject private var store: HUDStore
     @StateObject private var notificationRouter = NotificationManager.router
     @State private var confirmReset = false
@@ -40,13 +45,21 @@ struct ContentView: View {
             // the guide navigation stack survive tab switches; only the
             // selected tab is visible, tappable and exposed to VoiceOver.
             ZStack {
-                tabPage(.today) {
-                    TodayView()
+                if visitedTabs.contains(.today) {
+                    tabPage(.today) {
+                        TodayView()
+                    }
                 }
-                tabPage(.inspiration) { InspirationView() }
-                tabPage(.dialogue) { MessagesView { tab = .today } }
-                tabPage(.tools) {
-                    TodayView(toolsMode: true)
+                if visitedTabs.contains(.inspiration) {
+                    tabPage(.inspiration) { InspirationView() }
+                }
+                if visitedTabs.contains(.dialogue) {
+                    tabPage(.dialogue) { MessagesView { tab = .today } }
+                }
+                if visitedTabs.contains(.tools) {
+                    tabPage(.tools) {
+                        TodayView(toolsMode: true)
+                    }
                 }
             }
             // Reserve exactly the tab bar's footprint (its measured
@@ -65,7 +78,8 @@ struct ContentView: View {
             // measured from the physical bottom so its input bar can sit
             // above the tab bar.
             .environment(\.hudTabBarClearance, tabBarHeight + 6)
-            .onChange(of: tab) { _, _ in
+            .onChange(of: tab) { _, newTab in
+                visitedTabs.insert(newTab)
                 // A hidden tab keeps its @State (and any focused field);
                 // drop the keyboard so it does not float over the new tab.
                 UIApplication.shared.sendAction(

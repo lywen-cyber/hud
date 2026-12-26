@@ -32,11 +32,17 @@ enum ExpeditionStyle {
     /// button/bubble text it carries (3:1 large-text bar); dark
     /// keeps #E08A68 (7.04:1 with dark ink).
     static let mintFill = adaptive("D85E2C", "E08A68")
-    /// Terracotta text on light/dark surfaces: logo #D85E2C,
-    /// about 3.6:1 on panel (bold headlines/captions; below 4.5:1
-    /// for small text - the user's call, logo colour over
-    /// contrast). #E08A68 is 6.43:1 on dark panel.
-    static let mintText = adaptive("D85E2C", "E08A68")
+    /// Terracotta text for small text on light/dark surfaces:
+    /// darkened warm terracotta #A1593B, 5.11:1 on panel and
+    /// 4.94:1 on background in light mode (4.5:1 bar). The logo
+    /// #D85E2C is only 3.56-3.69:1, so it is kept for large text,
+    /// icons and strokes only — see `mintTextBright`.
+    /// #E08A68 is 6.43:1 on dark panel.
+    static let mintText = adaptive("A1593B", "E08A68")
+    /// Logo terracotta #D85E2C for large text (≥14pt bold / ≥18pt),
+    /// icons and strokes only — 3.69:1 on panel, above the 3:1
+    /// large-text bar but below 4.5:1, so never for small text.
+    static let mintTextBright = adaptive("D85E2C", "E08A68")
     /// Text on a terracotta fill (mintFill): white on terracotta
     /// (light mode), dark warm ink on the pale terracotta (dark mode).
     static let onMint = adaptive("FFFFFF", "171310")
@@ -744,7 +750,7 @@ struct WheelPicker: View {
             ForEach(0..<24, id: \.self) { h in
                 Text(String(format: "%02d:00", h))
                     .font(.title3.monospacedDigit())
-                    .foregroundStyle(h == hour ? ExpeditionStyle.mintText : ExpeditionStyle.muted)
+                    .foregroundStyle(h == hour ? ExpeditionStyle.mintTextBright : ExpeditionStyle.muted)
                     .tag(h)
             }
         }
@@ -786,6 +792,7 @@ enum ScrubMath {
 /// every ExpeditionStepper and every bare system Stepper outside the
 /// day-window wheels.
 struct ScrubCapsule: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var value: Int
     let range: ClosedRange<Int>
     /// For accessibility, e.g. "深蹲组数".
@@ -808,7 +815,7 @@ struct ScrubCapsule: View {
                     .keyboardType(.numberPad)
                     .multilineTextAlignment(.center)
                     .font(.title3.bold().monospacedDigit())
-                    .foregroundStyle(ExpeditionStyle.mintText)
+                    .foregroundStyle(ExpeditionStyle.mintTextBright)
                     .focused($textFocused)
                     .frame(minWidth: 44)
                     .onSubmit(commitText)
@@ -818,7 +825,7 @@ struct ScrubCapsule: View {
             } else {
                 Text("\(value)")
                     .font(.title3.bold().monospacedDigit())
-                    .foregroundStyle(ExpeditionStyle.mintText)
+                    .foregroundStyle(ExpeditionStyle.mintTextBright)
                     .contentTransition(.numericText())
             }
             if !unit.isEmpty {
@@ -838,7 +845,7 @@ struct ScrubCapsule: View {
                     .onChange(of: proxy.size.width) { _, newWidth in capsuleWidth = newWidth }
             }
         )
-        .animation(.snappy(duration: 0.15), value: value)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: value)
         .sensoryFeedback(.selection, trigger: tickCount)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
@@ -1019,7 +1026,7 @@ struct CompletedStamp: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .overlay(RoundedRectangle(cornerRadius: 4)
-                .stroke(ExpeditionStyle.mintText, lineWidth: 1))
+                .stroke(ExpeditionStyle.mintTextBright, lineWidth: 1))
             .rotationEffect(.degrees(-8))
             .fixedSize()
     }

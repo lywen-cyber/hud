@@ -295,6 +295,46 @@ final class TrainingSessionScreenshotsTests: XCTestCase {
         XCTAssertEqual(todayTotal(app), before, "Tapping the same cell again did not undo the set")
     }
 
+    /// Hit target: the visible grid cell is 24pt wide, but the
+    /// tappable area is 44pt (HIG minimum) via a clear overlay.
+    /// Tapping just outside the first cell's visible frame — where
+    /// no neighbour cell can claim the tap — must still toggle it.
+    /// (The toggle is positional: tapping cell i adds unless i is
+    /// below the current count, so only cell-0 can add-then-cancel.)
+    func testFitnessGridCellHitAreaExtendsBeyondVisibleFrame() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments.append("-disable-test-timers")
+        app.launch()
+        XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30), "Today page did not appear")
+        let start = app.buttons["start-training"]
+        XCTAssertTrue(start.waitForExistence(timeout: 20), "Training button did not appear")
+        for _ in 0..<10 where !start.isHittable { app.swipeUp() }
+        let cell = app.buttons["fitness-cell-深蹲-0"]
+        revealAboveTabBar(app, element: cell)
+        XCTAssertTrue(cell.exists, "Fitness grid cell did not appear")
+        // Start from a known-empty state: the simulator keeps
+        // yesterday's sets, so 深蹲 may already have some.
+        for _ in 0..<4 where cell.label.contains("已完成") {
+            cell.tap()
+        }
+        XCTAssertFalse(cell.label.contains("已完成"), "Could not clear 深蹲 to empty")
+        let before = todayTotal(app)
+        XCTAssertGreaterThanOrEqual(before, 0, "Today total badge is missing")
+        // 5pt left of the first cell's visible frame: outside the
+        // 24pt cell, inside the 44pt hit target, with no neighbour.
+        // The visible cell is 24pt wide and centred in the button's
+        // frame, so this lands inside the overlay either way.
+        let frame = cell.frame
+        let dx = ((frame.width - 24) / 2 - 5) / frame.width
+        let outside = cell.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5))
+        outside.tap()
+        XCTAssertEqual(todayTotal(app), before + 1,
+                       "Tap just outside the visible cell did not toggle it (\(before) -> \(todayTotal(app)))")
+        outside.tap()
+        XCTAssertEqual(todayTotal(app), before, "Second tap outside the visible cell did not undo the set")
+    }
+
     /// P1-6: at accessibility text sizes the fitness header must fall
     /// back to its vertical layout and the grid to one column — the
     /// 打卡 button, the progress ring, and the grid cells stay reachable

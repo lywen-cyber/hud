@@ -185,7 +185,7 @@ struct MessagesView: View {
                     }
                     Button("查看全部信号与资讯") { showAllSignals = true }
                         .font(.subheadline.bold())
-                        .foregroundStyle(ExpeditionStyle.mintText)
+                        .foregroundStyle(ExpeditionStyle.mintTextBright)
                         .frame(minHeight: 44)
                 }
             }

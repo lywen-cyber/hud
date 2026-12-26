@@ -159,4 +159,32 @@ final class HUDMemoryBriefTests: XCTestCase {
         XCTAssertEqual(brief.source, .local)
         XCTAssertFalse(brief.lines.contains("昨天的 Worker 简报"))
     }
+
+    // MARK: - MorningBrief.sanitizedBrief
+
+    func testSanitizedBriefRejectsFencedJSON() {
+        XCTAssertNil(MorningBrief.sanitizedBrief("```json\n{\"reply\": \"hi\"}\n```"),
+                     "A fenced JSON reply must fall back to the local four lines")
+        XCTAssertNil(MorningBrief.sanitizedBrief("```\n{\"reply\": \"hi\"}\n```"),
+                     "A fenced JSON reply without a language tag must also be rejected")
+    }
+
+    func testSanitizedBriefRejectsBareJSON() {
+        XCTAssertNil(MorningBrief.sanitizedBrief("{\"reply\": \"hi\"}"),
+                     "A bare JSON object is not a brief")
+    }
+
+    func testSanitizedBriefStripsFencesFromPlainText() {
+        XCTAssertEqual(MorningBrief.sanitizedBrief("```\n第一行\n第二行\n```"), "第一行\n第二行")
+        XCTAssertEqual(MorningBrief.sanitizedBrief("```text\n第一行\n第二行\n```"), "第一行\n第二行")
+    }
+
+    func testSanitizedBriefKeepsPlainText() {
+        XCTAssertEqual(MorningBrief.sanitizedBrief("第一行\n第二行"), "第一行\n第二行")
+    }
+
+    func testSanitizedBriefRejectsEmpty() {
+        XCTAssertNil(MorningBrief.sanitizedBrief("   "))
+        XCTAssertNil(MorningBrief.sanitizedBrief(""))
+    }
 }
