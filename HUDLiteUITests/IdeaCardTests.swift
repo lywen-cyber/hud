@@ -51,14 +51,11 @@ final class IdeaCardTests: XCTestCase {
     }
 
     /// Polls for the AI summary line ("灵感摘要：…") on the card.
+    /// The summary stays once it lands, so a plain existence wait is
+    /// enough — no fixed-interval polling.
     private func waitForSummary(_ app: XCUIApplication, timeout: TimeInterval = 90) -> Bool {
         let query = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '灵感摘要'"))
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if query.firstMatch.exists { return true }
-            Thread.sleep(forTimeInterval: 1)
-        }
-        return false
+        return query.firstMatch.waitForExistence(timeout: timeout)
     }
 
     private func attachScreenshot(_ app: XCUIApplication, named name: String) {

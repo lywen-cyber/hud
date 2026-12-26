@@ -950,3 +950,425 @@ describe("hud-ai chat stream", () => {
     assert.equal(body.error, "provider_error");
   });
 });
+
+describe("hud-ai failure paths (lane 5)", () => {
+  /// 失败路径回归测试（Lane 5 第 4 件）。
+  ///
+  /// 重要局限——Map 模拟 KV 不是真实 KV（必读）：
+  /// - 这里的 KV mock 只是内存 Map：get/put/delete/list 全部立即
+  ///   一致，没有真实 KV 的最终一致性（刚写入的 key 可能几秒内
+  ///   list 不到），也没有真实 KV 的分页 cursor。
+  /// - 第 4 组（超 1000 key）用的 pagedKV，是按 Cloudflare 文档
+  ///   “list 单次最多返回 1000 个 key”手工截断的模拟；真实 KV
+  ///   还会返回 cursor、且返回顺序不保证与写入顺序一致。本组测
+  ///   试只证明 handler 代码“只调一次 list、从不跟 cursor”的逻
+  ///   辑，不保证真实 KV 下的行为。
+  /// - 这些测试证明的是 handler 代码的逻辑，不是真实 KV 的保证。
+  ///   线上 KV 的真实行为（一致性窗口、分页顺序、额度报错形态）
+  ///   只能在线上验证，不能拿这里的模拟结果当保证。
+  const noFetch = mockFetch(() => {
+    throw new Error("failure-path tests must not call any provider");
+  });
+
+  /// KV mock whose list always throws (simulates the live KV list
+  /// outage); get/put/delete keep working on the same Map.
+  function failingListKV(store: Map<string, string>): WorkerEnv["SIGNALS_KV"] {
+    const base = memoryKV(store)!;
+    return {
+      ...base,
+      list: async () => {
+        throw new Error("KV list quota exceeded (simulated)");
+      },
+    };
+  }
+
+  /// KV mock that returns at most `pageSize` keys per list call and
+  /// never offers a cursor — the documented real-KV page shape.
+  /// handler.ts never follows a cursor (its list interface has no
+  /// cursor at all), so keys past the first page are invisible to it.
+  function pagedKV(store: Map<string, string>, pageSize = 1000): WorkerEnv["SIGNALS_KV"] {
+    return {
+      get: async (key: string) => store.get(key) ?? null,
+      put: async (key: string, value: string) => {
+        store.set(key, value);
+      },
+      delete: async (key: string) => {
+        store.delete(key);
+      },
+      list: async (opts?: { prefix?: string }) => ({
+        keys: [...store.keys()]
+          .filter((name) => !opts?.prefix || name.startsWith(opts.prefix))
+          .slice(0, pageSize)
+          .map((name) => ({ name })),
+      }),
+    };
+  }
+
+  function seedSignal(store: Map<string, string>, i: number): string {
+    const id = `s${String(i).padStart(4, "0")}`;
+    store.set(`signal:info:${id}`, JSON.stringify({
+      id,
+      title: `信号 ${id}`,
+      content: "",
+      type: "info",
+      createdAt: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+      expiresAt: null,
+    }));
+    return id;
+  }
+
+  function seedMemory(store: Map<string, string>, i: number): string {
+    const id = `m${String(i).padStart(4, "0")}`;
+    store.set(`memory:${id}`, JSON.stringify({
+      id,
+      kind: "fact",
+      content: `记忆 ${id}`,
+      source: "seed",
+      createdAt: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+      confirmed: true,
+    }));
+    return id;
+  }
+
+  function registerDevice(env: WorkerEnv, deviceId: string) {
+    return handleRequest(request("/v1/auth/device", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deviceId }),
+    }), env, noFetch);
+  }
+
+  /// Mint a real ES256 Apple identityToken with its own kid, so the
+  /// module-level JWKS cache (populated by the earlier apple-auth
+  /// tests with kid "test-kid-1") cannot collide with this key.
+  function mintLane5AppleToken(privateKey: KeyObject): string {
+    const header = Buffer.from(JSON.stringify({ alg: "ES256", kid: "lane5-kid-1", typ: "JWT" })).toString("base64url");
+    const payload = Buffer.from(JSON.stringify({
+      iss: "https://appleid.apple.com",
+      aud: "com.hudlite.app",
+      sub: "apple-user-lane5",
+      exp: Math.floor(Date.now() / 1000) + 600,
+      iat: Math.floor(Date.now() / 1000),
+    })).toString("base64url");
+    const signingInput = `${header}.${payload}`;
+    const sig = nodeSign(null, Buffer.from(signingInput), {
+      key: privateKey,
+      dsaEncoding: "ieee-p1363",
+    });
+    return `${signingInput}.${sig.toString("base64url")}`;
+  }
+
+  async function mintSessionToken(): Promise<{ sessionToken: string; store: Map<string, string> }> {
+    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const jwk = publicKey.export({ format: "jwk" }) as Record<string, unknown>;
+    jwk.kid = "lane5-kid-1";
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const fetchFn = mockFetch(async (url) => {
+      if (String(url).includes("appleid.apple.com/auth/keys")) {
+        return Response.json({ keys: [jwk] });
+      }
+      throw new Error("apple auth must only fetch Apple JWKS, got " + url);
+    });
+    const response = await handleRequest(request("/v1/auth/apple", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identityToken: mintLane5AppleToken(privateKey) }),
+    }), env, fetchFn);
+    assert.equal(response.status, 200);
+    const { sessionToken } = await response.json() as { sessionToken: string };
+    return { sessionToken, store };
+  }
+
+  // 1. KV list 失败 → 500，且不泄露内部错误细节。
+  //    线上真实故障（GET /v1/signals、/v1/memory 报 500）的回归测试：
+  //    只断言行为（500 + 通用 internal_error），不断言根因。
+  it("returns 500 without internals when KV list fails on GET /v1/signals", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: failingListKV(store) };
+    const response = await handleRequest(
+      request("/v1/signals", { headers: authHeaders() }), env, noFetch);
+    assert.equal(response.status, 500);
+    const text = await response.text();
+    assert.deepEqual(JSON.parse(text), { error: "internal_error" });
+    assert.ok(!text.includes("quota"), "must not leak the KV error");
+    assert.ok(!text.includes("simulated"), "must not leak the KV error");
+  });
+
+  it("returns 500 without internals when KV list fails on GET /v1/memory", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: failingListKV(store) };
+    const response = await handleRequest(
+      request("/v1/memory", { headers: authHeaders() }), env, noFetch);
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { error: "internal_error" });
+  });
+
+  it("returns 500 when KV list fails on POST /v1/memory (nothing is written)", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: failingListKV(store) };
+    const response = await handleRequest(request("/v1/memory", {
+      method: "POST", headers: authHeaders(),
+      body: JSON.stringify({ kind: "rule", content: "回复要短" }),
+    }), env, noFetch);
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { error: "internal_error" });
+    // handlePostMemory lists before it puts, so the outage blocks the write.
+    assert.equal(store.size, 0);
+  });
+
+  it("POST /v1/signals with a failing list still writes, then reports 500", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: failingListKV(store) };
+    const post = await handleRequest(request("/v1/signals", {
+      method: "POST", headers: authHeaders(),
+      body: JSON.stringify({ signals: [{ id: "p1", title: "写后失败", type: "info" }] }),
+    }), env, noFetch);
+    assert.equal(post.status, 500);
+    assert.deepEqual(await post.json(), { error: "internal_error" });
+    // The puts land before the list call throws, so the signal is stored
+    // even though the client got a 500 — a retry would re-put the same key.
+    const goodEnv = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const get = await handleRequest(
+      request("/v1/signals", { headers: authHeaders() }), goodEnv, noFetch);
+    assert.equal(get.status, 200);
+    const body = await get.json() as { signals: { id: string }[] };
+    assert.deepEqual(body.signals.map((s) => s.id), ["p1"]);
+  });
+
+  it("device-token auth still works while KV list is down (auth is one KV get)", async () => {
+    const store = new Map<string, string>();
+    const goodEnv = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const issued = await registerDevice(goodEnv, crypto.randomUUID());
+    assert.equal(issued.status, 200);
+    const { token } = await issued.json() as { token: string };
+    const badEnv = { ...ENV, SIGNALS_KV: failingListKV(store) };
+    const health = await handleRequest(
+      request("/v1/health", { headers: { Authorization: `Bearer ${token}` } }),
+      badEnv, noFetch);
+    assert.equal(health.status, 200);
+    // Same outage, data path still 500: auth and list fail independently.
+    const signals = await handleRequest(
+      request("/v1/signals", { headers: { Authorization: `Bearer ${token}` } }),
+      badEnv, noFetch);
+    assert.equal(signals.status, 500);
+  });
+
+  // 2. CORS 行为：按现有 corsHeaders() 的实际行为断言。
+  it("sends Access-Control-Allow-Origin * on JSON responses, including errors", async () => {
+    const ok = await handleRequest(
+      request("/v1/health", { headers: authHeaders() }), ENV, noFetch);
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("Access-Control-Allow-Origin"), "*");
+    const denied = await handleRequest(request("/v1/health"), ENV, noFetch);
+    assert.equal(denied.status, 401);
+    assert.equal(denied.headers.get("Access-Control-Allow-Origin"), "*");
+    const missing = await handleRequest(request("/nope", { headers: authHeaders() }), ENV, noFetch);
+    assert.equal(missing.status, 404);
+    assert.equal(missing.headers.get("Access-Control-Allow-Origin"), "*");
+  });
+
+  it("answers OPTIONS preflight with 204 and the CORS allow-list", async () => {
+    const response = await handleRequest(request("/v1/chat", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://example.com",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization, content-type",
+      },
+    }), ENV, noFetch);
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+    assert.equal(response.headers.get("Access-Control-Allow-Methods"), "GET, POST, OPTIONS");
+    assert.match(response.headers.get("Access-Control-Allow-Headers") ?? "", /Authorization/);
+  });
+
+  it("OPTIONS preflight also answers 204 on the DELETE memory path", async () => {
+    const response = await handleRequest(request("/v1/memory/some-id", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://example.com",
+        "Access-Control-Request-Method": "DELETE",
+      },
+    }), ENV, noFetch);
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+  });
+
+  it("DELETE is not in Access-Control-Allow-Methods even though DELETE /v1/memory/:id exists", async () => {
+    // 现状记录：corsHeaders() 只列 GET, POST, OPTIONS。浏览器对
+    // DELETE /v1/memory/:id 做跨域预检时会被拒绝——App 是原生应用
+    // 不走浏览器预检，所以线上不受影响；这是一处已知的不一致，
+    // 不是“已支持 DELETE 跨域”的证明。改产品代码前先确认是否真
+    // 需要浏览器跨域 DELETE。
+    const response = await handleRequest(request("/v1/chat", {
+      method: "OPTIONS",
+      headers: { "Access-Control-Request-Method": "DELETE" },
+    }), ENV, noFetch);
+    const methods = response.headers.get("Access-Control-Allow-Methods") ?? "";
+    assert.ok(!methods.includes("DELETE"), `Allow-Methods is currently: ${methods}`);
+  });
+
+  it("SSE chat responses carry no CORS headers (unlike JSON responses)", async () => {
+    // 现状记录：handleChatStream 直接 new Response(stream)，没有拼
+    // corsHeaders()。App 是原生应用不受影响；浏览器跨域读 SSE 流
+    // 会被挡。这与上面 JSON 接口的行为不一致，记在这里，不断言为“应有”。
+    const replyJson = JSON.stringify({ reply: "好。", actions: [] });
+    const fetchFn = mockFetch(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: replyJson } }] })}\n\n`,
+          ));
+          controller.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    });
+    const response = await handleRequest(request("/v1/chat", {
+      method: "POST",
+      headers: { ...authHeaders(), Accept: "text/event-stream" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }),
+    }), ENV, fetchFn);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("Content-Type") ?? "", /text\/event-stream/);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), null);
+    await response.text();
+  });
+
+  // 3. sessionToken 死凭证：验证现状——Apple 登录发的 sessionToken
+  //    调数据接口是 401。authorize() 只认静态钥匙、测试钥匙、设备
+  //    钥匙，从不查 session: 前缀；这不是“应该通过”的测试。
+  it("Apple sessionToken is rejected with 401 on data endpoints (dead credential)", async () => {
+    const { sessionToken, store } = await mintSessionToken();
+    assert.ok(sessionToken.length > 20);
+    // The token is real: a session record exists in KV for its hash.
+    assert.equal([...store.keys()].filter((k) => k.startsWith("session:")).length, 1);
+    const headers = { Authorization: `Bearer ${sessionToken}` };
+    for (const path of ["/v1/health", "/v1/signals", "/v1/memory"]) {
+      const response = await handleRequest(
+        request(path, { headers }), { ...ENV, SIGNALS_KV: memoryKV(store) }, noFetch);
+      assert.equal(response.status, 401, `${path} must reject a sessionToken`);
+      assert.deepEqual(await response.json(), { error: "unauthorized" });
+    }
+    const post = await handleRequest(request("/v1/memory", {
+      method: "POST", headers,
+      body: JSON.stringify({ kind: "fact", content: "x" }),
+    }), { ...ENV, SIGNALS_KV: memoryKV(store) }, noFetch);
+    assert.equal(post.status, 401);
+    // Control: the static token still works against the same env.
+    const control = await handleRequest(
+      request("/v1/health", { headers: authHeaders() }),
+      { ...ENV, SIGNALS_KV: memoryKV(store) }, noFetch);
+    assert.equal(control.status, 200);
+  });
+
+  it("a forged session-shaped token is also 401 (no session lookup happens at all)", async () => {
+    const fake = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+    const response = await handleRequest(
+      request("/v1/health", { headers: { Authorization: `Bearer ${fake}` } }),
+      ENV, noFetch);
+    assert.equal(response.status, 401);
+  });
+
+  // 4. 超 1000 key 分页：按真实 KV“单次 list 最多 1000 个 key、无
+  //    cursor 就看不到后面的 key”的形状模拟。handler 只调一次
+  //    list、从不跟 cursor，所以第一页之外的 key 对它是不可见的。
+  it("GET /v1/signals with 1500 keys silently drops everything past the first 1000", async () => {
+    const store = new Map<string, string>();
+    for (let i = 0; i < 1500; i++) seedSignal(store, i);
+    const env = { ...ENV, SIGNALS_KV: pagedKV(store) };
+    const response = await handleRequest(
+      request("/v1/signals", { headers: authHeaders() }), env, noFetch);
+    assert.equal(response.status, 200);
+    const body = await response.json() as { signals: { id: string }[] };
+    const ids = body.signals.map((s) => s.id);
+    // loadSignals sees only the first 1000 listed keys, then slices
+    // the last MAX_SIGNALS (100) by createdAt: s0900..s0999.
+    assert.equal(ids.length, 100);
+    assert.equal(ids[0], "s0900");
+    assert.equal(ids[99], "s0999");
+    // The newest 500 signals are silently invisible — no error, no hint.
+    assert.ok(!ids.includes("s1499"), "newest signal past page 1 must not appear");
+    assert.ok(!ids.includes("s1000"), "first key past page 1 must not appear");
+  });
+
+  it("GET /v1/memory with 1200 entries silently drops everything past the first 1000", async () => {
+    const store = new Map<string, string>();
+    for (let i = 0; i < 1200; i++) seedMemory(store, i);
+    const env = { ...ENV, SIGNALS_KV: pagedKV(store) };
+    const response = await handleRequest(
+      request("/v1/memory", { headers: authHeaders() }), env, noFetch);
+    assert.equal(response.status, 200);
+    const body = await response.json() as { entries: { id: string }[] };
+    // loadMemory has no cap of its own: the 1000 here is purely the
+    // list page size, and the newest 200 entries vanish without error.
+    assert.equal(body.entries.length, 1000);
+    assert.equal(body.entries[999]?.id, "m0999");
+    assert.ok(!body.entries.some((e) => e.id === "m1199"));
+  });
+
+  it("POST /v1/signals full-replace leaves orphan keys past the first 1000", async () => {
+    const store = new Map<string, string>();
+    for (let i = 0; i < 1005; i++) seedSignal(store, i);
+    const env = { ...ENV, SIGNALS_KV: pagedKV(store) };
+    const post = await handleRequest(request("/v1/signals", {
+      method: "POST", headers: authHeaders(),
+      body: JSON.stringify({ signals: [{ id: "fresh", title: "新信号", type: "info" }] }),
+    }), env, noFetch);
+    assert.equal(post.status, 200);
+    // Replace deletes only keys its one list call returns (s0000..s0999);
+    // s1000..s1004 survive and reappear on the next read.
+    const get = await handleRequest(
+      request("/v1/signals", { headers: authHeaders() }), env, noFetch);
+    const body = await get.json() as { signals: { id: string }[] };
+    const ids = body.signals.map((s) => s.id).sort();
+    assert.deepEqual(ids, ["fresh", "s1000", "s1001", "s1002", "s1003", "s1004"]);
+  });
+
+  // 5. /v1/auth/device 滥用：按现有代码的实际行为断言——没有任何
+  //    限流，每次调用都发一把新钥匙。不要把下面读成“有限流”。
+  it("minting tokens for 10 fresh devices in a row all succeed with distinct tokens", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const tokens = new Set<string>();
+    for (let i = 0; i < 10; i++) {
+      const response = await registerDevice(env, crypto.randomUUID());
+      assert.equal(response.status, 200, `device ${i} must not be rate-limited`);
+      assert.ok(!response.headers.get("Retry-After"), "no rate-limit signal is sent");
+      const { token } = await response.json() as { token: string };
+      assert.equal(token.length, 43);
+      tokens.add(token);
+      const health = await handleRequest(
+        request("/v1/health", { headers: { Authorization: `Bearer ${token}` } }),
+        env, noFetch);
+      assert.equal(health.status, 200);
+    }
+    assert.equal(tokens.size, 10);
+    assert.equal([...store.keys()].filter((k) => k.startsWith("device:")).length, 10);
+    assert.equal([...store.keys()].filter((k) => k.startsWith("device-token:")).length, 10);
+  });
+
+  it("re-registering the same device 5 times in a row never hits a limit", async () => {
+    const store = new Map<string, string>();
+    const env = { ...ENV, SIGNALS_KV: memoryKV(store) };
+    const deviceId = crypto.randomUUID();
+    let lastToken = "";
+    for (let i = 0; i < 5; i++) {
+      const response = await registerDevice(env, deviceId);
+      assert.equal(response.status, 200, `re-register ${i} must not be rate-limited`);
+      lastToken = (await response.json() as { token: string }).token;
+    }
+    // Only one live token per device; the store holds no history of the
+    // four rotated-out tokens.
+    assert.equal([...store.keys()].filter((k) => k.startsWith("device-token:")).length, 1);
+    const health = await handleRequest(
+      request("/v1/health", { headers: { Authorization: `Bearer ${lastToken}` } }),
+      env, noFetch);
+    assert.equal(health.status, 200);
+  });
+});

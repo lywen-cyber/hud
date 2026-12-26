@@ -70,6 +70,18 @@ final class ChatStreamTests: XCTestCase {
         var partialScreenshotAttached = false
         let deadline = Date().addingTimeInterval(60)
         while Date() < deadline {
+            // Wait up to 0.2s for a new chunk to land: the expectation
+            // completes the moment the bubble text changes, instead of
+            // sleeping a fixed interval and sampling blind.
+            let previousText = samples.last?.text
+            let changed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(block: { _, _ in
+                    guard let text = self.assistantBubbleText(in: app),
+                          text != baseline, text.count >= 2 else { return false }
+                    return text != previousText
+                }),
+                object: app)
+            _ = XCTWaiter.wait(for: [changed], timeout: 0.2)
             if let text = assistantBubbleText(in: app),
                text != baseline, text.count >= 2,
                samples.last?.text != text {
@@ -83,13 +95,17 @@ final class ChatStreamTests: XCTestCase {
                 }
             }
             if samples.count >= 2, let last = samples.last, last.length >= 60 {
-                // Seen growth and a substantial reply; wait for it to
-                // settle (same text across two polls 1s apart).
-                Thread.sleep(forTimeInterval: 1)
-                let settled = assistantBubbleText(in: app)
-                if settled == samples.last?.text { break }
+                // Seen growth and a substantial reply; wait up to 1s
+                // for the text to change again. A timeout means the
+                // text stayed put for a full second, i.e. it settled.
+                let lastText = last.text
+                let stillChanging = XCTNSPredicateExpectation(
+                    predicate: NSPredicate(block: { _, _ in
+                        self.assistantBubbleText(in: app) != lastText
+                    }),
+                    object: app)
+                if XCTWaiter.wait(for: [stillChanging], timeout: 1) == .timedOut { break }
             }
-            Thread.sleep(forTimeInterval: 0.2)
         }
         let lengths = samples.map(\.length)
         XCTAssertTrue(samples.count >= 2,
