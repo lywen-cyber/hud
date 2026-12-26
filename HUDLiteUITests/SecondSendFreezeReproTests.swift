@@ -159,6 +159,129 @@ final class SecondSendFreezeReproTests: XCTestCase {
         log("GAP TEST DONE")
     }
 
+    /// Regression for the build-34 second-send freeze: the reply text
+    /// can look finished while the stream is still settling (the model
+    /// generates the actions JSON after the reply text, so `done`
+    /// arrives ~1s after the last delta). A second send tapped in that
+    /// gap used to be silently swallowed by `guard !isSending` and the
+    /// app looked frozen. Now the tap is deferred (old stream cancelled,
+    /// new message sent once it settles) and must never be lost.
+    /// The second message is pre-typed while the first reply streams,
+    /// so the return key lands inside the gap (text stable, Stop still
+    /// up) instead of after it has already closed.
+    func testSecondSendInGapIsNotSwallowed() {
+        t0 = Date()
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-privacy-consent-granted", "-disable-test-timers"]
+        app.launch()
+        log("launched (gap-defer test)")
+        let input = openDialogue(app: app)
+        let tag = String(UUID().uuidString.prefix(6))
+        let first = "帮我记一下，明天早上七点提醒我开会，顺便把这件事加到主线里-\(tag)"
+        input.tap()
+        input.typeText(first)
+        app.buttons["发送"].tap()
+        log("sent action-eliciting prompt")
+        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 15), "sent bubble missing")
+        // Pre-type the second message while the first reply streams.
+        let second = "第二条-\(tag)"
+        input.tap()
+        input.typeText(second)
+        log("second message pre-typed")
+        // Poll fast; hit return as soon as the text has not changed
+        // for 0.6s — inside the gap, while Stop is still up.
+        let stop = app.buttons["停止"]
+        var lastText = ""
+        var lastChange = Date()
+        let deadline = Date().addingTimeInterval(120)
+        var tappedInGap = false
+        while Date() < deadline {
+            let cur = assistantBubbleText(in: app) ?? ""
+            if cur != lastText { lastText = cur; lastChange = Date() }
+            if !cur.isEmpty, Date().timeIntervalSince(lastChange) >= 0.6 {
+                tappedInGap = stop.exists
+                break
+            }
+            if !stop.exists { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        log("text stable; stop still up (in gap): \(tappedInGap)")
+        // Do NOT assert tappedInGap: the real-Worker gap is only ~1s
+        // and sometimes closes before the tap lands, which would make
+        // this test flaky. The deterministic proof of the defer path
+        // is testSecondSendInMockGapIsDeferredNotSwallowed (10s mock
+        // gap). This test asserts the outcome either way: the second
+        // send must never be lost.
+        // The Send button is a Stop button while sending; submit with
+        // the keyboard return key instead.
+        input.typeText("\n")
+        log("second send tapped (return key)")
+        XCTAssertTrue(app.staticTexts[second].waitForExistence(timeout: 20),
+                      "second bubble did not appear: tap in the gap was swallowed")
+        log("second bubble appeared (deferred send worked)")
+        let settled = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: stop)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 120), .completed,
+                       "second send never settled")
+        log("GAP-DEFER TEST DONE")
+    }
+
+    /// Deterministic proof of the gap-defer fix, against the mock gap
+    /// server (mock_sse_gap_server.py, port 18082): it streams the reply
+    /// as deltas immediately, then holds `done` for 10s. During the hold
+    /// the reply text is fully visible but the stream is still open
+    /// (Stop button up, isSending true) — the exact real-device gap.
+    /// A second send tapped in that window used to be silently swallowed
+    /// by `guard !isSending`. Now it is deferred (old stream cancelled,
+    /// new message sent once it settles) and the second bubble must appear.
+    func testSecondSendInMockGapIsDeferredNotSwallowed() {
+        t0 = Date()
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-privacy-consent-granted", "-disable-test-timers",
+                               "-worker-address-override", "http://localhost:18082",
+                               "-worker-token-override", "test-token"]
+        app.launch()
+        log("launched (mock gap test, port 18082)")
+        let input = openDialogue(app: app)
+        let tag = String(UUID().uuidString.prefix(6))
+        let first = "第一条-\(tag)"
+        input.tap()
+        input.typeText(first)
+        app.buttons["发送"].tap()
+        log("sent first to mock")
+        XCTAssertTrue(app.staticTexts[first].waitForExistence(timeout: 15), "sent bubble missing")
+        // Wait for the assistant bubble to appear and stop growing.
+        let stop = app.buttons["停止"]
+        var lastText = ""
+        var lastChange = Date()
+        let deadline = Date().addingTimeInterval(60)
+        while Date() < deadline {
+            let cur = assistantBubbleText(in: app) ?? ""
+            if cur != lastText { lastText = cur; lastChange = Date() }
+            if !cur.isEmpty, Date().timeIntervalSince(lastChange) >= 1.0 { break }
+            if !stop.exists { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertFalse(lastText.isEmpty, "mock never streamed a reply")
+        log("reply text stable: \(lastText)")
+        // We must still be in the gap: done is held 10s by the mock.
+        XCTAssertTrue(stop.exists, "not in the gap: stream already settled before the tap")
+        log("in the gap (Stop still up), tapping second send")
+        let second = "第二条-\(tag)"
+        input.tap()
+        input.typeText(second)
+        input.typeText("\n")
+        log("second send tapped (return key, in gap)")
+        XCTAssertTrue(app.staticTexts[second].waitForExistence(timeout: 20),
+                      "second bubble did not appear: tap in the gap was swallowed")
+        log("second bubble appeared (deferred send worked)")
+        let settled = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: stop)
+        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 120), .completed,
+                       "second send never settled")
+        log("MOCK-GAP TEST DONE")
+    }
+
     private func assistantBubbleText(in app: XCUIApplication) -> String? {
         // Read the newest assistant bubble by identifier, not .last of the
         // whole staticTexts list: snapshotting 30+ elements while the stream

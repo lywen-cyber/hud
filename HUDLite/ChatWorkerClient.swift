@@ -6,6 +6,11 @@ enum ChatWorkerCredential {
     private static let service = "com.hudlite.app.hud-worker"
 
     static func read() -> String {
+        #if DEBUG
+        if let override = ChatWorkerTestOverride.value(for: "-worker-token-override") {
+            return override
+        }
+        #endif
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: "token",
@@ -43,6 +48,20 @@ enum ChatWorkerCredential {
     }
 }
 
+/// Test-only override: `-worker-address-override <url>` /
+/// `-worker-token-override <token>` lets UI tests point the chat at a
+/// mock server. DEBUG builds only; release builds never read launch
+/// arguments here.
+#if DEBUG
+enum ChatWorkerTestOverride {
+    static func value(for flag: String) -> String? {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+}
+#endif
+
 enum ChatWorkerConfig {
     static let addressKey = "hud.worker.address"
 
@@ -61,6 +80,11 @@ enum ChatWorkerConfig {
     }
 
     static var address: String {
+        #if DEBUG
+        if let override = ChatWorkerTestOverride.value(for: "-worker-address-override") {
+            return override
+        }
+        #endif
         let stored = UserDefaults.standard.string(forKey: addressKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return stored.isEmpty ? ChatWorkerDefault.address : stored

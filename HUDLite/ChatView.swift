@@ -45,6 +45,13 @@ struct ChatView: View {
     /// Counts sends; the send watchdog only acts while its generation
     /// still matches, so a stale watchdog can never cancel a later send.
     @State private var sendGeneration = 0
+    /// Last time a stream delta arrived (view-level so send() can read
+    /// it). Reset on every send; updated by onDelta.
+    @State private var lastDeltaAt = Date()
+    /// A send tapped while a previous stream is still settling: the text
+    /// is kept here and sent once the old stream is cancelled and its
+    /// tail has run, so a tap in the gap is never silently dropped.
+    @State private var pendingSendText: String?
     @State private var historySaveTask: Task<Void, Never>?
     /// The assistant bubble currently growing from stream deltas, if
     /// any. While set, the typing indicator hides — the growing bubble
@@ -968,7 +975,44 @@ struct ChatView: View {
 
     private func send(_ content: String) {
         let content = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !isSending, !content.isEmpty else { return }
+        guard !content.isEmpty else { return }
+        // The reply text can look finished while the stream is still
+        // settling: the model keeps generating the actions JSON after
+        // the reply text, so `done` arrives ~1s after the last delta
+        // (longer through a proxy). While isSending, the Send button
+        // is a Stop button and a keyboard return would be silently
+        // swallowed by the guard below — exactly the "second send
+        // freezes" the user reports. If the stream has been silent
+        // for >= 1s the user has judged the reply done: cancel the
+        // old stream, wait for its tail to run, then send. A tap in
+        // the gap is never dropped. If the stream is still actively
+        // delivering deltas, keep the old behaviour (the Stop button
+        // is the way to interrupt it). 0.5s of silence is the line:
+        // the model streams tokens far faster than that while it is
+        // still writing, so half a second quiet means the reply text
+        // is done and only the actions JSON / close is left.
+        if isSending {
+            guard Date().timeIntervalSince(lastDeltaAt) >= 0.5 else { return }
+            if pendingSendText != nil {
+                // A deferred send is already queued; latest text wins.
+                pendingSendText = content
+                return
+            }
+            if let old = sendTask {
+                pendingSendText = content
+                old.cancel()
+                Task {
+                    _ = await old.value
+                    if let text = pendingSendText {
+                        pendingSendText = nil
+                        send(text)
+                    }
+                }
+                return
+            }
+            // Stale flag with no task behind it: clear it and send normally.
+            isSending = false
+        }
         // 本地命令先走：记灵感、查信号这些纯本机操作不发任何东西
         // 出手机，第一次用也不用先弹隐私同意。
         if handleLocalCommand(content) { return }
@@ -998,6 +1042,7 @@ struct ChatView: View {
         clearInput()
         error = nil
         isSending = true
+        lastDeltaAt = Date()
         sendGeneration += 1
         let generation = sendGeneration
         // The sent bubble must land on screen even when the list was
@@ -1016,7 +1061,6 @@ struct ChatView: View {
             var succeeded = false
             var lastError: Error?
             var anyDeltaReceived = false
-            var lastDeltaAt = Date()
             var timedOut = false
             // 看门狗：30 秒内一个片段都没收到，主动取消；收到片段后，
             // 流要是静默超过 30 秒也取消——之前只防“开头没片段”，
@@ -1096,13 +1140,19 @@ struct ChatView: View {
                 }
             }
             watchdog.cancel()
-            if timedOut, !succeeded {
-                self.error = ChatWorkerError.sendTimeout.localizedDescription
-            } else if !succeeded, !Task.isCancelled, let lastError {
-                self.error = lastError.localizedDescription
+            // Only the latest send owns isSending/sendTask: an older
+            // task finishing late (e.g. cancelled for a deferred send)
+            // must not clobber a newer send's state. The bubble and
+            // the history save below still run for every send.
+            if generation == sendGeneration {
+                if timedOut, !succeeded {
+                    self.error = ChatWorkerError.sendTimeout.localizedDescription
+                } else if !succeeded, !Task.isCancelled, let lastError {
+                    self.error = lastError.localizedDescription
+                }
+                sendTask = nil
+                isSending = false
             }
-            sendTask = nil
-            isSending = false
             flushHistorySave()
         }
     }
