@@ -159,6 +159,7 @@ describe("hud-ai worker", () => {
               next: "列出三个接口",
               acceptance: "清单可检查",
               assumption: "需求已确认",
+              steps: [{ title: "读取主线", detail: "核对目标", tool: "readMission", needsConfirmation: false }],
             }),
           },
         }],
@@ -180,6 +181,7 @@ describe("hud-ai worker", () => {
       next: "列出三个接口",
       acceptance: "清单可检查",
       assumption: "需求已确认",
+      steps: [{ title: "读取主线", detail: "核对目标", tool: "readMission", needsConfirmation: false }],
     });
   });
 
@@ -249,6 +251,7 @@ describe("hud-ai worker", () => {
       next: "",
       acceptance: "",
       assumption: "",
+      steps: [],
     });
   });
 
@@ -372,7 +375,8 @@ describe("hud-ai worker", () => {
           actions: [
             { type: "create_mission", title: "发版", next: "跑测试", acceptance: "全绿",
               obstacle: null, text: null, owner: null, health: null, energy: null,
-              focus: null, training: null },
+              focus: null, training: null,
+              steps: [{ title: "先核对主线", tool: "readMission", needsConfirmation: false }] },
             { type: "delete_everything", title: "x", next: null, acceptance: null,
               obstacle: null, text: null, owner: null, health: null, energy: null,
               focus: null, training: null },
@@ -391,9 +395,29 @@ describe("hud-ai worker", () => {
       ENV, fetchFn,
     );
     assert.equal(response.status, 200);
-    const body = await response.json() as { reply: string; actions: { type: string }[] };
+    const body = await response.json() as { reply: string; actions: { type: string; steps: { tool: string }[] }[] };
     assert.equal(body.reply, "好，我提议建这个任务。");
     assert.deepEqual(body.actions.map((a) => a.type), ["create_mission"]);
+    assert.equal(body.actions[0].steps[0].tool, "readMission");
+  });
+
+  it("accepts targeted step proposals and rejects invalid step ids", async () => {
+    const stepID = "00000000-0000-4000-8000-000000000001";
+    const fetchFn = mockFetch(async () => Response.json({ choices: [{ message: {
+      content: JSON.stringify({ reply: "准备更新步骤。", actions: [
+        { type: "add_step", title: "核对主线", tool: "readMission", needsConfirmation: false },
+        { type: "update_step", stepID, detail: "核对目标" },
+        { type: "update_step", stepID: "wrong", stepState: "done" },
+      ] }),
+    } }] }));
+    const response = await handleRequest(request("/v1/chat", {
+      method: "POST", headers: authHeaders(),
+      body: JSON.stringify({ messages: [{ role: "user", content: "加一步" }] }),
+    }), ENV, fetchFn);
+    assert.equal(response.status, 200);
+    const body = await response.json() as { actions: { type: string; stepID: string | null }[] };
+    assert.deepEqual(body.actions.map((action) => action.type), ["add_step", "update_step"]);
+    assert.equal(body.actions[1].stepID, stepID);
   });
 
   it("appends, lists and deletes cloud memory entries", async () => {

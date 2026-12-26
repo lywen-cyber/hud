@@ -19,6 +19,9 @@ struct Mission: Codable, Identifiable, Sendable {
     var steps: [MissionStep] = []
     /// Idea this mission came from, for the back-link.
     var sourceIdeaID: UUID?
+    /// Incremented on every mission edit. An old editor snapshot cannot
+    /// replace a newer executor result.
+    var revision = 0
 
     var doneStepCount: Int { steps.filter { $0.state == .done }.count }
     var currentStep: MissionStep? {
@@ -47,8 +50,7 @@ struct MissionStep: Codable, Identifiable, Sendable {
     var title = ""
     var detail = ""
     var state: State = .pending
-    /// Tool the step uses (chat, calendar, mail…), free-form for now.
-    var tool = ""
+    var tool: StepTool = .none
     /// Confirmation point: pause and ask before running this step.
     var needsConfirmation = false
     var note = ""
@@ -56,7 +58,103 @@ struct MissionStep: Codable, Identifiable, Sendable {
     enum State: String, Codable, CaseIterable, Sendable {
         case pending = "待处理", running = "进行中", waitingConfirm = "等确认"
         case done = "做完", blocked = "卡住"
+
+        init?(wireValue: String) {
+            switch wireValue {
+            case "pending": self = .pending
+            case "running": self = .running
+            case "waitingConfirm": self = .waitingConfirm
+            case "done": self = .done
+            case "blocked": self = .blocked
+            default: return nil
+            }
+        }
     }
+
+    func allows(_ next: State) -> Bool {
+        switch (state, next) {
+        case (.pending, .running), (.running, .waitingConfirm),
+             (.running, .done), (.running, .blocked),
+             (.waitingConfirm, .running), (.waitingConfirm, .blocked): return true
+        default: return false
+        }
+    }
+}
+
+/// Only registered tools can run. Legacy free-text tool values decode to
+/// `.none`, so an unknown label never silently gains authority.
+enum StepTool: String, Codable, CaseIterable, Sendable, Identifiable {
+    case none
+    case readMission
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .none: return "无工具"
+        case .readMission: return "读取本主线"
+        }
+    }
+    var input: String {
+        switch self {
+        case .none: return "无"
+        case .readMission: return "主线 ID、步骤 ID"
+        }
+    }
+    var output: String {
+        switch self {
+        case .none: return "无"
+        case .readMission: return "本主线目标、步骤与状态摘要"
+        }
+    }
+    var isReadOnly: Bool { true }
+    var hasSideEffects: Bool { false }
+
+    init(legacyValue: String) {
+        self = StepTool(rawValue: legacyValue) ?? .none
+    }
+}
+
+struct StepResult: Codable, Sendable, Identifiable {
+    var stepID: UUID
+    var output: String
+    var finishedAt: Date
+    var id: UUID { stepID }
+}
+
+struct StepApproval: Codable, Sendable {
+    var stepID: UUID
+    var tool: StepTool
+    var inputSummary: String
+    var approvedAt: Date
+}
+
+struct MissionRun: Codable, Identifiable, Sendable {
+    enum State: String, Codable, Sendable {
+        case running, waitingConfirm, blocked, completed, cancelled, timedOut
+
+        var title: String {
+            switch self {
+            case .running: return "执行中"
+            case .waitingConfirm: return "等你确认"
+            case .blocked: return "卡住了"
+            case .completed: return "已完成"
+            case .cancelled: return "已取消"
+            case .timedOut: return "已超时"
+            }
+        }
+    }
+    var id = UUID()
+    var missionID: UUID
+    var state: State = .running
+    var currentStepID: UUID?
+    /// A run can commit at most one result for each step ID.
+    var results: [StepResult] = []
+    var startedAt = Date()
+    var updatedAt = Date()
+    var blockedReason: String?
+    var attemptCount = 0
+    var stepDeadline: Date?
+    var approvals: [StepApproval] = []
 }
 
 struct DailyCheck: Codable, Sendable {
@@ -124,6 +222,7 @@ struct HUDData: Codable, Sendable {
     static let currentSchemaVersion = 2
     var schemaVersion = HUDData.currentSchemaVersion
     var missions: [Mission] = []
+    var runs: [MissionRun] = []
     var selectedMissionID: UUID?
     var days: [String: DailyCheck] = [:]
     var ideas: [Idea] = []
@@ -178,7 +277,7 @@ extension Mission {
     enum CodingKeys: String, CodingKey {
         case id, title, next, acceptance, assumption, verified, deadline
         case recoveryDays, status, obstacle, reflection, gains, finishedAt
-        case steps, sourceIdeaID
+        case steps, sourceIdeaID, revision
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -197,6 +296,7 @@ extension Mission {
         finishedAt = try c.decodeIfPresent(Date.self, forKey: .finishedAt)
         steps = (try? c.decodeIfPresent([MissionStep].self, forKey: .steps)) ?? nil ?? []
         sourceIdeaID = try c.decodeIfPresent(UUID.self, forKey: .sourceIdeaID)
+        revision = try c.decodeIfPresent(Int.self, forKey: .revision) ?? 0
     }
 }
 
@@ -209,9 +309,14 @@ extension MissionStep {
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         detail = try c.decodeIfPresent(String.self, forKey: .detail) ?? ""
-        state = (try? c.decodeIfPresent(String.self, forKey: .state)).flatMap { $0 }
-            .flatMap(State.init(rawValue:)) ?? .pending
-        tool = try c.decodeIfPresent(String.self, forKey: .tool) ?? ""
+        if let raw = try c.decodeIfPresent(String.self, forKey: .state) {
+            // An unknown persisted state must never become pending and
+            // accidentally authorize a replay after an app upgrade.
+            state = State(rawValue: raw) ?? .blocked
+        } else {
+            state = .pending
+        }
+        tool = StepTool(legacyValue: try c.decodeIfPresent(String.self, forKey: .tool) ?? "")
         needsConfirmation = try c.decodeIfPresent(Bool.self, forKey: .needsConfirmation) ?? false
         note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
     }
@@ -285,7 +390,7 @@ extension CrewTask {
 
 extension HUDData {
     enum CodingKeys: String, CodingKey {
-        case schemaVersion, missions, selectedMissionID, days, ideas, crew
+        case schemaVersion, missions, runs, selectedMissionID, days, ideas, crew
         case reserve, monthlyCost, readIDs, backendRequest, museRequest
         case museAppliedIDs, gold, diamonds, willFilled, cognition, market
         case lastSettledDay, rewardedRoutineDays, rewardedMissionIDs
@@ -305,6 +410,7 @@ extension HUDData {
         }
         schemaVersion = HUDData.currentSchemaVersion
         missions = try c.decodeIfPresent([Mission].self, forKey: .missions) ?? []
+        runs = try c.decodeIfPresent([MissionRun].self, forKey: .runs) ?? []
         selectedMissionID = try c.decodeIfPresent(UUID.self, forKey: .selectedMissionID)
         days = try c.decodeIfPresent([String: DailyCheck].self, forKey: .days) ?? [:]
         ideas = try c.decodeIfPresent([Idea].self, forKey: .ideas) ?? []
@@ -469,6 +575,7 @@ enum GameRules {
 
 @MainActor
 final class HUDStore: ObservableObject {
+    lazy var executor = MissionExecutor(store: self)
     @Published private(set) var data: HUDData
     @Published private(set) var storageError: String?
     /// True when an existing state.json could not be decoded at launch.
@@ -701,15 +808,29 @@ final class HUDStore: ObservableObject {
     /// already-current one); editing a history mission must not steal
     /// the current slot — "置为主线" in the history list does that.
     func save(_ mission: Mission, select: Bool, linkIdeaID: UUID? = nil) -> Bool {
+        if let current = data.missions.first(where: { $0.id == mission.id }),
+           current.revision != mission.revision {
+            storageError = "主线已更新。请重新打开编辑器后再保存。"
+            return false
+        }
+        let previous = data.missions.first { $0.id == mission.id }
+        guard mission.steps.allSatisfy({ step in
+            (previous?.steps.first { $0.id == step.id }?.state ?? .pending) == step.state
+        }) else {
+            storageError = "步骤状态只能由执行流程更新。"
+            return false
+        }
+        var revised = mission
+        revised.revision += 1
         let saved = update { data in
             // The reward fires on the nil -> finished transition only
             // (see GameRules); editing an already-finished mission or
             // saving a new unfinished one earns nothing.
-            let wasFinished = data.missions.first(where: { $0.id == mission.id })?.finishedAt != nil
+            let wasFinished = data.missions.first(where: { $0.id == revised.id })?.finishedAt != nil
             if let index = data.missions.firstIndex(where: { $0.id == mission.id }) {
-                data.missions[index] = mission
+                data.missions[index] = revised
             } else {
-                data.missions.insert(mission, at: 0)
+                data.missions.insert(revised, at: 0)
             }
             if !wasFinished, mission.finishedAt != nil {
                 GameRules.applyMissionCompletion(to: &data, missionID: mission.id)
@@ -736,6 +857,77 @@ final class HUDStore: ObservableObject {
             MemoryStore.shared.propose(summary, kind: .lesson, source: .closure)
         }
         return saved
+    }
+
+    /// The only state transition path for a step. Callers must read the
+    /// current revision again after a conflict; no stale snapshot merge.
+    func transitionStep(missionID: UUID, stepID: UUID, expectedRevision: Int,
+                        to next: MissionStep.State) -> Bool {
+        guard let mission = data.missions.first(where: { $0.id == missionID }),
+              mission.revision == expectedRevision,
+              let step = mission.steps.first(where: { $0.id == stepID }),
+              step.allows(next) else { return false }
+        return update { data in
+            guard let mi = data.missions.firstIndex(where: { $0.id == missionID }),
+                  let si = data.missions[mi].steps.firstIndex(where: { $0.id == stepID }) else { return }
+            data.missions[mi].steps[si].state = next
+            data.missions[mi].revision += 1
+        }
+    }
+
+    func addStep(missionID: UUID, expectedRevision: Int, step: MissionStep) -> Bool {
+        guard step.state == .pending,
+              let mission = data.missions.first(where: { $0.id == missionID }),
+              mission.revision == expectedRevision,
+              !mission.steps.contains(where: { $0.id == step.id }) else { return false }
+        return update { data in
+            guard let i = data.missions.firstIndex(where: { $0.id == missionID }) else { return }
+            data.missions[i].steps.append(step)
+            data.missions[i].revision += 1
+        }
+    }
+
+    func editStep(missionID: UUID, stepID: UUID, expectedRevision: Int,
+                  title: String?, detail: String?, tool: StepTool?,
+                  needsConfirmation: Bool?, note: String?) -> Bool {
+        guard let mission = data.missions.first(where: { $0.id == missionID }),
+              mission.revision == expectedRevision,
+              mission.steps.contains(where: { $0.id == stepID }) else { return false }
+        return update { data in
+            guard let mi = data.missions.firstIndex(where: { $0.id == missionID }),
+                  let si = data.missions[mi].steps.firstIndex(where: { $0.id == stepID }) else { return }
+            if let title, !title.isEmpty { data.missions[mi].steps[si].title = title }
+            if let detail { data.missions[mi].steps[si].detail = detail }
+            if let tool { data.missions[mi].steps[si].tool = tool }
+            if let needsConfirmation { data.missions[mi].steps[si].needsConfirmation = needsConfirmation }
+            if let note { data.missions[mi].steps[si].note = note }
+            data.missions[mi].revision += 1
+        }
+    }
+
+    /// Targeted executor write: no whole-mission snapshot is accepted.
+    /// Revision and state are checked before committing a result.
+    func commitStepResult(runID: UUID, stepID: UUID, expectedRevision: Int,
+                          output: String, at now: Date = Date()) -> Bool {
+        guard let run = data.runs.first(where: { $0.id == runID }),
+              run.state == .running, run.currentStepID == stepID,
+              !run.results.contains(where: { $0.stepID == stepID }),
+              let mission = data.missions.first(where: { $0.id == run.missionID }),
+              mission.revision == expectedRevision,
+              let step = mission.steps.first(where: { $0.id == stepID }),
+              step.state == .running, step.allows(.done) else { return false }
+        return update { data in
+            guard let mi = data.missions.firstIndex(where: { $0.id == run.missionID }),
+                  let si = data.missions[mi].steps.firstIndex(where: { $0.id == stepID }),
+                  let ri = data.runs.firstIndex(where: { $0.id == runID }) else { return }
+            data.missions[mi].steps[si].state = .done
+            data.missions[mi].steps[si].note = output
+            data.missions[mi].revision += 1
+            data.runs[ri].results.append(StepResult(stepID: stepID, output: output, finishedAt: now))
+            data.runs[ri].updatedAt = now
+            data.runs[ri].currentStepID = nil
+            data.runs[ri].stepDeadline = nil
+        }
     }
 
     /// The calendar day a timestamp belongs to under the Today day

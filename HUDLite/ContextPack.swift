@@ -41,6 +41,27 @@ struct AssistantContext: Encodable, Sendable {
     static func build(store: HUDStore, on date: Date = Date(), topic: String? = nil,
                       missionID: UUID? = nil) -> AssistantContext {
         let data = store.data
+        if let missionID {
+            guard let mission = data.missions.first(where: { $0.id == missionID }) else {
+                return AssistantContext(profile: "", now: "主线已不存在。", mission: nil,
+                                        signals: [], recent: [], ideas: [], memories: [])
+            }
+            let lines = mission.steps.enumerated().map { index, step in
+                "\(index + 1). [\(step.state.rawValue)] \(step.title) (stepID: \(step.id.uuidString))"
+                    + (step.detail.isEmpty ? "" : "：\(step.detail)")
+                    + (step.needsConfirmation ? "（需确认）" : "")
+                    + (step.tool == .none ? "" : "（工具：\(step.tool.title)）")
+            }
+            var scoped = AssistantContext(
+                profile: "", now: "本主线步骤：\n" + lines.joined(separator: "\n"),
+                mission: ChatMissionContext(mission: mission),
+                signals: [], recent: [],
+                ideas: data.ideas.filter { $0.id == mission.sourceIdeaID }.map(\.text),
+                memories: []
+            )
+            scoped.trimToBudget()
+            return scoped
+        }
         let memory = MemoryStore.confirmedContext(topic: topic)
         let profile = ((UserDefaults.standard.string(forKey: profileKey) ?? defaultProfile)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -111,29 +132,12 @@ struct AssistantContext: Encodable, Sendable {
                 return line
             }
 
-        // Mission session: context carries only this mission, its
-        // steps, and the idea it came from.
-        let scoped = missionID.flatMap { id in data.missions.first { $0.id == id } }
-        if let scoped {
-            nowLines.append("本会话只谈任务「\(scoped.title)」：下一步 \(scoped.next)，验收 \(scoped.acceptance)。")
-            if !scoped.steps.isEmpty {
-                let lines = scoped.steps.enumerated().map { index, step in
-                    "\(index + 1). [\(step.state.rawValue)] \(step.title)"
-                        + (step.needsConfirmation ? "（需确认）" : "")
-                        + (step.tool.isEmpty ? "" : "（工具：\(step.tool)）")
-                }
-                nowLines.append("任务链进度 \(scoped.doneStepCount)/\(scoped.steps.count)：\n"
-                    + lines.joined(separator: "\n"))
-            }
-        }
-        let ideas = scoped == nil
-            ? data.ideas.suffix(5).map(\.text)
-            : data.ideas.filter { $0.id == scoped?.sourceIdeaID }.map(\.text)
+        let ideas = data.ideas.suffix(5).map(\.text)
 
         var context = AssistantContext(
             profile: profile,
             now: nowLines.joined(separator: "\n"),
-            mission: ChatMissionContext(mission: scoped ?? store.current),
+            mission: ChatMissionContext(mission: store.current),
             signals: signals,
             // The deployed Worker accepts at most five recent lines.
             recent: Array(memory.facts.prefix(3)) + Array(recent.prefix(2)),

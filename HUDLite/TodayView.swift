@@ -288,6 +288,26 @@ struct TodayView: View {
                     ProgressView(value: Double(mission.doneStepCount),
                                  total: Double(max(1, mission.steps.count)))
                         .tint(ExpeditionStyle.mint)
+                    if let run = store.data.runs.last(where: { $0.missionID == mission.id }) {
+                        Text("执行：\(run.state.title)")
+                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.ink)
+                        if let reason = run.blockedReason {
+                            Text(reason).font(.caption).foregroundStyle(ExpeditionStyle.muted)
+                        }
+                        if run.state == .waitingConfirm, let stepID = run.currentStepID,
+                           let step = mission.steps.first(where: { $0.id == stepID }) {
+                            Text("确认执行「\(step.title)」")
+                                .font(.caption).foregroundStyle(ExpeditionStyle.ink)
+                            Button("确认这一步") {
+                                store.executor.approve(runID: run.id, stepID: stepID)
+                            }
+                            .foregroundStyle(ExpeditionStyle.mintText)
+                        }
+                        if run.state == .running {
+                            Button("停止执行") { store.executor.cancel(runID: run.id) }
+                                .foregroundStyle(ExpeditionStyle.mintText)
+                        }
+                    }
                     if mission.steps.isEmpty {
                         Text("还没有步骤，点下面加一个。")
                             .font(.caption).foregroundStyle(ExpeditionStyle.muted)
@@ -311,6 +331,12 @@ struct TodayView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("编辑步骤 \(step.title.isEmpty ? "未命名" : step.title)")
+                        if !step.note.isEmpty {
+                            Text(step.note)
+                                .font(.caption2)
+                                .foregroundStyle(ExpeditionStyle.muted)
+                                .textSelection(.enabled)
+                        }
                     }
                     if let source = store.data.ideas.first(where: { $0.id == mission.sourceIdeaID }) {
                         Text("来自灵感：\(source.text.prefix(40))")
@@ -933,43 +959,51 @@ struct MissionEditor: View {
 struct MissionStepEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var step: MissionStep
+    @State private var content: String
     private let onDelete: (() -> Void)?
     private let onSave: (MissionStep) -> Void
 
     init(step: MissionStep, onDelete: (() -> Void)? = nil,
          onSave: @escaping (MissionStep) -> Void) {
         _step = State(initialValue: step)
+        _content = State(initialValue: LabeledText.compose([
+            ("标题", step.title), ("细节", step.detail)
+        ]))
         self.onDelete = onDelete
         self.onSave = onSave
+    }
+
+    private var parsedContent: (title: String, detail: String) {
+        let fields = LabeledText.parse(content, labels: ["标题", "细节"])
+        let plain = fields[""] ?? ""
+        let lines = plain.components(separatedBy: "\n")
+        let title = (fields["标题"] ?? lines.first ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = fields["细节"] ?? lines.dropFirst().joined(separator: "\n")
+        return (title, detail.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     var body: some View {
         ExpeditionFormPage {
             ExpeditionFormCard {
                 ExpeditionFormCardTitle(step.title.isEmpty ? "新步骤" : "编辑步骤")
-                ExpeditionField("标题") {
-                    TextField("这一步要做什么", text: $step.title)
+                ExpeditionField("步骤（标题、细节写在一起）") {
+                    TextEditor(text: $content)
+                        .frame(minHeight: 110)
                         .expeditionInput()
-                        .accessibilityLabel("步骤标题")
-                }
-                ExpeditionField("细节") {
-                    TextEditor(text: $step.detail)
-                        .frame(minHeight: 80)
-                        .expeditionInput()
-                        .accessibilityLabel("步骤细节")
+                        .accessibilityLabel("步骤内容")
                 }
                 ExpeditionField("用的工具") {
-                    TextField("可选，如：聊天、日历、邮件", text: $step.tool)
-                        .expeditionInput()
-                        .accessibilityLabel("步骤用的工具")
+                    Picker("用的工具", selection: $step.tool) {
+                        ForEach(StepTool.allCases) { tool in
+                            Text(tool.title).tag(tool)
+                        }
+                    }
+                    .accessibilityLabel("步骤用的工具")
                 }
                 Toggle("执行前先确认", isOn: $step.needsConfirmation)
-                Picker("状态", selection: $step.state) {
-                    ForEach(MissionStep.State.allCases, id: \.self) { state in
-                        Text(state.rawValue).tag(state)
-                    }
-                }
-                .accessibilityLabel("步骤状态")
+                Text("状态：\(step.state.rawValue)")
+                    .foregroundStyle(ExpeditionStyle.muted)
                 if let onDelete {
                     Button("删除这一步", role: .destructive) {
                         onDelete()
@@ -989,9 +1023,12 @@ struct MissionStepEditor: View {
             ToolbarItem(placement: .confirmationAction) {
                 TopBarCapsuleButton(
                     title: "保存",
-                    disabled: step.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    disabled: parsedContent.title.isEmpty
                 ) {
-                    onSave(step)
+                    var updated = step
+                    updated.title = parsedContent.title
+                    updated.detail = parsedContent.detail
+                    onSave(updated)
                     dismiss()
                 }
             }

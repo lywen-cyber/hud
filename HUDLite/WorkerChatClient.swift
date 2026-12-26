@@ -5,6 +5,25 @@ struct RouterDraft: Decodable {
     var next: String
     var acceptance: String
     var assumption: String
+    var steps: [StepProposal]?
+}
+
+struct StepProposal: Codable, Equatable, Sendable {
+    var title: String
+    var detail: String?
+    var tool: StepTool?
+    var needsConfirmation: Bool?
+
+    func makeStep() -> MissionStep? {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+        var step = MissionStep()
+        step.title = String(clean.prefix(200))
+        step.detail = String((detail ?? "").prefix(1_000))
+        step.tool = tool ?? .none
+        step.needsConfirmation = needsConfirmation ?? false
+        return step
+    }
 }
 
 struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
