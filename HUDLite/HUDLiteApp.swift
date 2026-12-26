@@ -6,6 +6,7 @@ struct HUDLiteApp: App {
     @StateObject private var store = HUDStore()
     @Environment(\.scenePhase) private var phase
     @AppStorage("appearance.theme") private var theme = AppTheme.light
+    @State private var lastAlertFingerprint: String?
 
     init() {
         // Route notification taps (calendar event detail) into the app.
@@ -40,10 +41,11 @@ struct HUDLiteApp: App {
                     Task { await MorningBrief.refreshIfNeeded(store: store) }
                 }
                 .onReceive(store.$data) { _ in
-                    // Signals may have changed: re-deliver at the next
-                    // window start. Scheduling replaces the whole set,
-                    // so repeated calls are harmless.
-                    NotificationManager.scheduleAllAlerts(store: store)
+                    let fingerprint = NotificationManager.alertFingerprint(store: store)
+                    if fingerprint != lastAlertFingerprint {
+                        lastAlertFingerprint = fingerprint
+                        NotificationManager.scheduleAllAlerts(store: store)
+                    }
                 }
                 .onChange(of: phase) { _, newPhase in
                     // Writes are queued off-main; drain them under a

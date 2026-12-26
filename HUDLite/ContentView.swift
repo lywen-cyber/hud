@@ -65,6 +65,7 @@ struct ContentView: View {
             // measured from the physical bottom so its input bar can sit
             // above the tab bar.
             .environment(\.hudTabBarClearance, tabBarHeight + 6)
+            .environment(\.hudSelectedTab, tab)
             .onChange(of: tab) { _, _ in
                 // A hidden tab keeps its @State (and any focused field);
                 // drop the keyboard so it does not float over the new tab.
@@ -210,10 +211,19 @@ private struct HUDTabBarClearanceKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
+private struct HUDSelectedTabKey: EnvironmentKey {
+    static let defaultValue: Tab = .today
+}
+
 extension EnvironmentValues {
     var hudTabBarClearance: CGFloat {
         get { self[HUDTabBarClearanceKey.self] }
         set { self[HUDTabBarClearanceKey.self] = newValue }
+    }
+
+    var hudSelectedTab: Tab {
+        get { self[HUDSelectedTabKey.self] }
+        set { self[HUDSelectedTabKey.self] = newValue }
     }
 }
 

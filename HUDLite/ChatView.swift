@@ -26,6 +26,7 @@ struct ChatView: View {
     }
 
     @Environment(\.hudTabBarClearance) private var tabBarClearance
+    @Environment(\.hudSelectedTab) private var selectedTab
     @EnvironmentObject private var store: HUDStore
     /// Per-mission session: nil = main chat (chat.json). A mission
     /// chat keeps its own history in HUDData.missionChats and its
@@ -48,9 +49,12 @@ struct ChatView: View {
     /// re-renders instead of leaving it to implicit state.
     @FocusState private var inputFocused: Bool
     @State private var isSending = false
+    @State private var sendTask: Task<Void, Never>?
+    @State private var isNearBottom = true
+    @State private var historySaveTask: Task<Void, Never>?
     /// The assistant bubble currently growing from stream deltas, if
     /// any. While set, the typing indicator hides — the growing bubble
-    /// itself shows progress — and the list scrolls as it grows.
+    /// itself shows progress — and the list follows it near the bottom.
     @State private var streamingReplyID: UUID?
     /// Web search toggle (lives in Settings, not on the chat page):
     /// defaults to on; read here so text chat sends the current value.
@@ -243,11 +247,33 @@ struct ChatView: View {
                             TypingIndicatorView()
                                 .id("waiting")
                         }
+                        Color.clear
+                            .frame(height: 1)
+                            .id("chat-bottom")
+                            .onAppear { isNearBottom = true }
+                            .onDisappear { isNearBottom = false }
                     }
                     .padding(16)
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if !isNearBottom && !messages.isEmpty {
+                        Button {
+                            isNearBottom = true
+                            scrollToBottom(reader, id: "chat-bottom")
+                        } label: {
+                            Label("回到底部", systemImage: "arrow.down")
+                                .font(.subheadline.bold())
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
+                                .background(ExpeditionStyle.panel, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("chat-scroll-to-bottom")
+                        .padding(16)
+                    }
+                }
                 .onChange(of: messages.count) { _, _ in
-                    if let group = messageGroups.last {
+                    if isNearBottom, let group = messageGroups.last {
                         scrollToBottom(reader, id: group.id)
                     }
                 }
@@ -255,15 +281,15 @@ struct ChatView: View {
                     // The streaming bubble grows in place (no count
                     // change), so follow its content to keep the newest
                     // text visible.
-                    if let id = streamingReplyID {
+                    if isNearBottom, let id = streamingReplyID {
                         scrollToBottom(reader, id: id)
                     }
                 }
                 .onChange(of: isSending) { _, sending in
-                    if sending { scrollToBottom(reader, id: "waiting") }
+                    if isNearBottom && sending { scrollToBottom(reader, id: "waiting") }
                 }
                 .onChange(of: voice.turns.count) { _, _ in
-                    if voiceActive { scrollToBottom(reader, id: "voice-card") }
+                    if isNearBottom && voiceActive { scrollToBottom(reader, id: "voice-card") }
                 }
 
                 bottomSection()
@@ -303,6 +329,7 @@ struct ChatView: View {
                 actionCards = [:]
                 actionStatus = [:]
                 error = nil
+                flushHistorySave()
             }
             Button("取消", role: .cancel) {}
         }
@@ -350,6 +377,7 @@ struct ChatView: View {
             }
         }
         .onAppear {
+            if selectedTab == .dialogue { inputFocused = true }
             if CommandLine.arguments.contains(PrivacyConsent.resetLaunchArgument) {
                 PrivacyConsent.reset()
             }
@@ -374,24 +402,52 @@ struct ChatView: View {
                 }
             }
         }
-        .onChange(of: messages) { _, newValue in
-            if let missionID {
-                store.update { $0.missionChats[missionID.uuidString] = newValue }
-            } else {
-                Task {
-                    // While the history is corrupt, save() already refuses
-                    // to write; skip it here so the save-failed banner
-                    // does not pile onto the corruption banner.
-                    guard !historyCorrupted, !ChatHistoryStore.writeLocked else { return }
-                    historySaveFailed = !(await ChatHistoryStore.save(newValue))
-                }
-            }
+        .onDisappear {
+            sendTask?.cancel()
+            flushHistorySave()
+        }
+        .onChange(of: selectedTab) { _, new in
+            inputFocused = (new == .dialogue)
+        }
+        .onChange(of: messages) { _, _ in
+            scheduleHistorySave()
         }
         .onChange(of: store.chatOpeningRequest) { _, request in
             guard let request else { return }
             openingIdeaID = request.ideaID
             if let text = request.text { send(text) }
             store.clearChatOpening()
+        }
+    }
+
+    private func scheduleHistorySave() {
+        let previous = historySaveTask
+        previous?.cancel()
+        historySaveTask = Task {
+            await previous?.value
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            await persistHistoryNow()
+        }
+    }
+
+    private func flushHistorySave() {
+        let previous = historySaveTask
+        previous?.cancel()
+        historySaveTask = Task {
+            await previous?.value
+            await persistHistoryNow()
+        }
+    }
+
+    private func persistHistoryNow() async {
+        let snapshot = messages
+        if let missionID {
+            store.update { $0.missionChats[missionID.uuidString] = snapshot }
+        } else {
+            // A failed load locks the original file against overwrites.
+            guard !historyCorrupted, !ChatHistoryStore.writeLocked else { return }
+            historySaveFailed = !(await ChatHistoryStore.save(snapshot))
         }
     }
 
@@ -619,12 +675,21 @@ struct ChatView: View {
                 .accessibilityIdentifier("voice-open-button")
                 .accessibilityLabel("实时语音")
                 .onLongPressGesture(minimumDuration: 0.4) { startVoiceCall() }
-                Button("发送") { send(text) }
-                    .font(.subheadline.bold())
-                    .foregroundStyle(ExpeditionStyle.onMint)
-                    .frame(minWidth: 56, minHeight: 44)
-                    .background(ExpeditionStyle.mintFill, in: Capsule())
-                    .disabled(isSending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if isSending {
+                    Button("停止") { sendTask?.cancel() }
+                        .font(.subheadline.bold())
+                        .foregroundStyle(ExpeditionStyle.danger)
+                        .frame(minWidth: 56, minHeight: 44)
+                        .background(ExpeditionStyle.panel, in: Capsule())
+                        .accessibilityIdentifier("chat-stop-button")
+                } else {
+                    Button("发送") { send(text) }
+                        .font(.subheadline.bold())
+                        .foregroundStyle(ExpeditionStyle.onMint)
+                        .frame(minWidth: 56, minHeight: 44)
+                        .background(ExpeditionStyle.mintFill, in: Capsule())
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
             }
         }
@@ -852,10 +917,19 @@ struct ChatView: View {
         text = ""
         error = nil
         isSending = true
-        Task {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            messages.append(ChatMessage(role: .assistant, content: Self.simulatedReplyText))
+        sendTask = Task {
+            do {
+                try await Task.sleep(for: .seconds(4))
+                messages.append(ChatMessage(role: .assistant, content: Self.simulatedReplyText))
+            } catch is CancellationError {
+                // The user's message remains in history.
+            } catch {
+                self.error = error.localizedDescription
+            }
+            sendTask = nil
             isSending = false
+            inputFocused = true
+            flushHistorySave()
         }
     }
 
@@ -897,7 +971,7 @@ struct ChatView: View {
         // conversation is actually about.
         let topic = history.suffix(5).map(\.content).joined(separator: "\n")
         let context = AssistantContext.build(store: store, topic: topic, missionID: missionID)
-        Task {
+        sendTask = Task {
             // 发送失败重试一次：网络抖动很常见，用户不该为一次失败
             // 就重打一遍。两次都失败才显示错误。已经冒出文字的流
             // 不重试——再发一次会在半截回复旁边多贴一个气泡。
@@ -908,6 +982,7 @@ struct ChatView: View {
                 let replyID = UUID()
                 var receivedDelta = false
                 var streamedText = ""
+                var lastRenderedAt = 0.0
                 do {
                     let result = try await OpenRouterClient.chatStream(
                         messages: history, context: context, webSearch: webSearchEnabled
@@ -918,10 +993,16 @@ struct ChatView: View {
                             messages.append(ChatMessage(id: replyID, role: .assistant, content: ""))
                         }
                         streamedText += fragment
-                        if let index = messages.firstIndex(where: { $0.id == replyID }) {
-                            messages[index] = ChatMessage(id: replyID, role: .assistant,
-                                                          content: streamedText)
+                        let now = Date().timeIntervalSinceReferenceDate
+                        if lastRenderedAt == 0 || now - lastRenderedAt >= 0.1 {
+                            updateStreamingBubble(replyID, text: streamedText)
+                            lastRenderedAt = now
                         }
+                    }
+                    if Task.isCancelled {
+                        updateStreamingBubble(replyID, text: streamedText)
+                        streamingReplyID = nil
+                        break
                     }
                     // The done event's full text wins over the
                     // accumulated deltas, so a trailing partial
@@ -937,18 +1018,29 @@ struct ChatView: View {
                     succeeded = true
                     break
                 } catch {
-                    lastError = error
+                    if receivedDelta { updateStreamingBubble(replyID, text: streamedText) }
                     streamingReplyID = nil
+                    if error is CancellationError || Task.isCancelled { break }
+                    lastError = error
                     if receivedDelta { break }
                     if attempt == 0 {
-                        try? await Task.sleep(nanoseconds: 1_000_000_000)
+                        try? await Task.sleep(for: .seconds(1))
                     }
                 }
             }
-            if !succeeded, let lastError {
+            if !succeeded, !Task.isCancelled, let lastError {
                 self.error = lastError.localizedDescription
             }
+            sendTask = nil
             isSending = false
+            inputFocused = true
+            flushHistorySave()
+        }
+    }
+
+    private func updateStreamingBubble(_ id: UUID, text: String) {
+        if let index = messages.firstIndex(where: { $0.id == id }) {
+            messages[index] = ChatMessage(id: id, role: .assistant, content: text)
         }
     }
 
