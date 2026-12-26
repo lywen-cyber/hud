@@ -198,7 +198,7 @@ struct InspirationView: View {
         summarizing.insert(idea.id)
         defer { summarizing.remove(idea.id) }
         do {
-            let draft = try await OpenRouterClient.organize(trimmed)
+            let draft = try await WorkerChatClient.organize(trimmed)
             guard !draft.next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             summaries[idea.id] = (text: trimmed, draft: draft)
         } catch {

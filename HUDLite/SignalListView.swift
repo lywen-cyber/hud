@@ -51,13 +51,11 @@ struct RemoteSignalDetailView: View {
     }
 }
 
-/// “查看全部”：本地提醒 + 远端信号 + 全部资讯，一处可查、可读、可清除。
-/// 资讯的正文与链接在这里展开；链接只接受 https。
+/// “查看全部”：本地提醒 + 远端信号，一处可查、可读、可清除。
 struct AllSignalsView: View {
     @EnvironmentObject private var store: HUDStore
     @Environment(\.dismiss) private var dismiss
     @State private var selectedSignal: RemoteSignal?
-    @State private var selectedFeed: FeedItem?
 
     private var alerts: [HUDStore.Alert] { store.alerts(on: Date()) }
     private var remote: [RemoteSignal] {
@@ -113,37 +111,8 @@ struct AllSignalsView: View {
                     }
                 }
             }
-            ExpeditionFormCard {
-                ExpeditionFormCardTitle("资讯")
-                if store.data.feed.isEmpty {
-                    Text("暂无资讯").foregroundStyle(.secondary)
-                } else {
-                    ExpeditionRowGroup {
-                        ForEach(store.data.feed) { item in
-                            Button { selectedFeed = item } label: {
-                                ExpeditionRow {
-                                    ExpeditionRowContent {
-                                        ExpeditionRowTitle(item.title)
-                                        ExpeditionRowDescription(
-                                            [item.source.rawValue, item.time]
-                                                .filter { !$0.isEmpty }.joined(separator: " · "))
-                                        if let body = item.body, !body.isEmpty {
-                                            ExpeditionRowDescription(body)
-                                        }
-                                    }
-                                    if item.unread {
-                                        Circle().fill(ExpeditionStyle.mint)
-                                            .frame(width: 8, height: 8)
-                                    }
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
         }
-        .navigationTitle("全部信号与资讯")
+        .navigationTitle("全部信号")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -152,64 +121,6 @@ struct AllSignalsView: View {
         }
         .sheet(item: $selectedSignal) { signal in
             NavigationStack { RemoteSignalDetailView(signal: signal) }
-        }
-        .sheet(item: $selectedFeed) { item in
-            NavigationStack { FeedDetailView(item: item) }
-        }
-    }
-}
-
-/// One feed item: full body, tappable https link, mark-read.
-struct FeedDetailView: View {
-    @EnvironmentObject private var store: HUDStore
-    @Environment(\.dismiss) private var dismiss
-    let item: FeedItem
-
-    /// Only https links with a host are tappable; anything else is shown
-    /// as plain text, never opened.
-    static func httpsLink(_ raw: String?) -> URL? {
-        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
-              let url = URL(string: raw), url.scheme == "https", url.host != nil
-        else { return nil }
-        return url
-    }
-
-    var body: some View {
-        ExpeditionFormPage {
-            ExpeditionFormCard {
-                ExpeditionFormCardTitle(item.title)
-                Text([item.source.rawValue, item.time]
-                    .filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.footnote).foregroundStyle(.secondary)
-                if let body = item.body, !body.isEmpty {
-                    Text(body).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                }
-                if let link = Self.httpsLink(item.link) {
-                    Link("打开链接", destination: link)
-                } else if let link = item.link, !link.isEmpty {
-                    Text(link).font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            if item.unread {
-                ExpeditionFormCard {
-                    Button("标为已读") {
-                        _ = store.update { data in
-                            if let index = data.feed.firstIndex(where: { $0.id == item.id }) {
-                                data.feed[index].unread = false
-                            }
-                        }
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("feed-mark-read")
-                }
-            }
-        }
-        .navigationTitle("资讯")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                TopBarCircleButton(systemName: "xmark", label: "关闭") { dismiss() }
-            }
         }
     }
 }

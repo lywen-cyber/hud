@@ -387,6 +387,17 @@ struct ChatView: View {
                 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: DeleteAllData.didDeleteNotification)) { _ in
+            // “删除我的全部数据”：清掉内存里的消息。磁盘文件已经删了，
+            // 这里只清内存；随后的 onChange 会把空数组存回去（空文件），
+            // 数据已经没了，没关系。
+            messages = []
+            pendingActions = []
+            proposed = [:]
+            actionCards = [:]
+            actionStatus = [:]
+            error = nil
+        }
         .onChange(of: store.chatOpeningRequest) { _, request in
             guard let request else { return }
             openingIdeaID = request.ideaID
@@ -686,7 +697,7 @@ struct ChatView: View {
             Task { @MainActor in
                 defer { actionStatus[message.id] = nil }
                 do {
-                    let draft = try await OpenRouterClient.organize(clean)
+                    let draft = try await WorkerChatClient.organize(clean)
                     present(AssistantAction(kind: .createMission, text: draft.next,
                                             title: draft.title), for: message.id)
                 } catch {
@@ -909,7 +920,7 @@ struct ChatView: View {
                 var receivedDelta = false
                 var streamedText = ""
                 do {
-                    let result = try await OpenRouterClient.chatStream(
+                    let result = try await WorkerChatClient.chatStream(
                         messages: history, context: context, webSearch: webSearchEnabled
                     ) { fragment in
                         if !receivedDelta {

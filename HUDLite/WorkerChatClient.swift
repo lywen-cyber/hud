@@ -56,7 +56,11 @@ struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-enum OpenRouterClient {
+/// Thin wrapper over ChatWorkerClient: trims history to the wire caps
+/// and converts display messages to wire turns. It never talks to
+/// OpenRouter directly — the old name lied about that, so it is now
+/// WorkerChatClient.
+enum WorkerChatClient {
     /// Worker caps: at most 40 messages, 4000 chars each. Display
     /// history (chat.json) keeps everything; only the wire copy is
     /// trimmed to the most recent turns, newest last.

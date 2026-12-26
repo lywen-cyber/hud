@@ -596,6 +596,22 @@ enum ChatHistoryStore {
         }
     }
 
+    /// "Delete all my data": remove chat.json outright (no backup),
+    /// unlock writes and clear the memoized load so a later load
+    /// reads the fresh (empty) state. The io queue is drained first
+    /// so a queued save cannot land after the delete and resurrect
+    /// the history.
+    static func deleteFile() async {
+        await withCheckedContinuation { continuation in
+            ioQueue.async {
+                try? FileManager.default.removeItem(at: fileURL)
+                setWriteLocked(false)
+                setLoadTask(nil)
+                continuation.resume()
+            }
+        }
+    }
+
     /// Tests only: clears the memoized load, the write lock and the
     /// directory override so each test starts clean.
     static func resetForTests() {

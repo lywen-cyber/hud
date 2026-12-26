@@ -1,6 +1,6 @@
 import XCTest
 
-/// Today / signals / feed fixes (Codex review round 2): P1-4 Tools panels,
+/// Today / signals fixes (Codex review round 2): P1-4 Tools panels,
 /// P1-11 state-note editor, P1-15 view-all sheet.
 final class TodaySignalsUITests: XCTestCase {
 
@@ -65,9 +65,9 @@ final class TodaySignalsUITests: XCTestCase {
         app.buttons["取消"].tap()
     }
 
-    // MARK: - P1-15: view-all sheet from the inbox
+    // MARK: - P1-15: the inbox no longer shows a dead feed section
 
-    func testViewAllSignalsFromInbox() {
+    func testInboxHasNoFeedSection() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments.append("-disable-test-timers")
@@ -86,18 +86,13 @@ final class TodaySignalsUITests: XCTestCase {
                       "Inbox tray button is missing from chat")
         tray.tap()
         XCTAssertTrue(app.navigationBars["信号"].waitForExistence(timeout: 10))
-        let viewAll = app.buttons["查看全部信号与资讯"]
-        XCTAssertTrue(viewAll.waitForExistence(timeout: 10),
-                      "View-all entry is missing from the inbox")
-        for _ in 0..<10 where !viewAll.isHittable { app.swipeUp() }
-        XCTAssertTrue(viewAll.isHittable, "View-all entry is not reachable")
-        viewAll.tap()
-        XCTAssertTrue(app.navigationBars["全部信号与资讯"].waitForExistence(timeout: 10))
-        // Feed section renders with or without items; the empty state
-        // ("暂无资讯") only appears when the simulator has no feed.
-        XCTAssertTrue(app.staticTexts["资讯"].firstMatch.waitForExistence(timeout: 10),
-                      "Feed section is missing from the view-all list")
-        app.navigationBars["全部信号与资讯"].buttons["关闭"].tap()
-        XCTAssertTrue(app.navigationBars["信号"].waitForExistence(timeout: 10))
+        // The feed was never fed by any source, so the inbox must not
+        // show its card, its empty state, or its view-all entry.
+        XCTAssertFalse(app.staticTexts["资讯"].exists,
+                       "Dead feed card is still in the inbox")
+        XCTAssertFalse(app.staticTexts["暂无资讯"].exists,
+                       "Dead feed empty state is still in the inbox")
+        XCTAssertFalse(app.buttons["查看全部信号与资讯"].exists,
+                       "Dead feed view-all entry is still in the inbox")
     }
 }

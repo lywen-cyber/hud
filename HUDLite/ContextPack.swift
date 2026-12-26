@@ -396,6 +396,20 @@ final class MemoryStore: ObservableObject {
         error = "记忆保存失败，请检查本机存储。"
     }
 
+    /// "Delete all my data": drop the in-memory snapshot and delete
+    /// memory.json outright — no backup copy is kept. The write queue
+    /// is drained first so a queued snapshot cannot land after the
+    /// delete and resurrect the data. The next update() that runs will
+    /// write the fresh (empty) file, which is fine — the old data is
+    /// gone.
+    func deleteLocalData() {
+        Self.ioQueue.sync {}
+        try? FileManager.default.removeItem(at: file)
+        value = MemoryFile()
+        error = nil
+        Self.cachedFiles.removeValue(forKey: file)
+    }
+
     func propose(_ content: String, kind: AssistantMemory.Kind, source: AssistantMemory.Source = .chat) {
         let clean = String(content.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
         guard !value.paused, !clean.isEmpty else { return }

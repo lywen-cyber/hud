@@ -3,7 +3,7 @@ import XCTest
 
 /// Migration coverage for state.json layouts written by older builds.
 /// The v1 fixture is the pre-board layout: no schemaVersion, and none of
-/// gold/diamonds/willFilled/cognition/feed/market.
+/// gold/diamonds/willFilled/cognition/market.
 final class HUDDataMigrationTests: XCTestCase {
 
     private let v1JSON = """
@@ -45,7 +45,6 @@ final class HUDDataMigrationTests: XCTestCase {
         XCTAssertEqual(data.diamonds, 0)
         XCTAssertEqual(data.willFilled, 0)
         XCTAssertTrue(data.cognition.isEmpty)
-        XCTAssertTrue(data.feed.isEmpty)
         XCTAssertNil(data.market)
     }
 
@@ -56,7 +55,6 @@ final class HUDDataMigrationTests: XCTestCase {
             JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         XCTAssertEqual(object["schemaVersion"] as? Int, HUDData.currentSchemaVersion)
         XCTAssertNotNil(object["gold"])
-        XCTAssertNotNil(object["feed"])
         let roundTripped = try JSONDecoder().decode(HUDData.self, from: encoded)
         XCTAssertEqual(roundTripped.missions.first?.title, "旧主线")
     }
@@ -67,13 +65,11 @@ final class HUDDataMigrationTests: XCTestCase {
         data.diamonds = 7
         data.willFilled = 3
         data.cognition = [CognitionBook(title: "书", tag: "已读")]
-        data.feed = [FeedItem(source: .x, title: "动态", time: "09:00", unread: false)]
         data.market = MarketSnapshot(price: "100", change: "+1%", up: true, points: [1, 2])
         let decoded = try JSONDecoder().decode(
             HUDData.self, from: JSONEncoder().encode(data))
         XCTAssertEqual(decoded.gold, 42)
         XCTAssertEqual(decoded.cognition.first?.tag, "已读")
-        XCTAssertEqual(decoded.feed.first?.unread, false)
         XCTAssertEqual(decoded.market?.price, "100")
     }
 
@@ -116,10 +112,11 @@ final class HUDDataMigrationTests: XCTestCase {
         {"missions": [{"title": "x", "status": "未来状态", "gains": ["任务成果", "未来经验"]}],
          "feed": [{"title": "y", "source": "未来来源"}]}
         """
+        // The old "feed" key is gone from the schema: an old file that
+        // still carries it must decode fine, the key simply ignored.
         let data = try JSONDecoder().decode(HUDData.self, from: Data(json.utf8))
         XCTAssertEqual(data.missions.first?.status, .active)
         XCTAssertEqual(data.missions.first?.gains, [.result])
-        XCTAssertEqual(data.feed.first?.source, .briefing)
     }
 
     @MainActor

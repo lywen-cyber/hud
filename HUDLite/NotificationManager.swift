@@ -223,8 +223,10 @@ enum NotificationManager {
         }
     }
 
-    /// Notification content for one calendar event: start time + title,
-    /// plus the event itself in userInfo so a tap opens its detail.
+    /// Notification content for one calendar event: start time only.
+    /// No title — calendar is busy/free only (privacy scheme), so the
+    /// title is never read, stored, or put in a notification. The
+    /// event itself stays in userInfo so a tap opens its detail.
     static func calendarNotificationContent(_ event: CalendarSignals.UpcomingEvent,
                                             on date: Date,
                                             calendar: Calendar = .current)
@@ -232,11 +234,10 @@ enum NotificationManager {
         let label = eventTimeLabel(event, on: date, calendar: calendar)
         return (
             title: "日程将开始",
-            body: "\(label) · \(event.title)",
+            body: "\(label) 有日程即将开始",
             userInfo: [
                 "kind": "calendar",
                 "eventID": event.id,
-                "title": event.title,
                 "start": event.start.timeIntervalSince1970,
                 "end": event.end.timeIntervalSince1970
             ]
@@ -486,11 +487,10 @@ final class NotificationResponseDelegate: NSObject, UNUserNotificationCenterDele
             }
         case "calendar":
             if let id = info["eventID"] as? String,
-               let title = info["title"] as? String,
                let start = info["start"] as? TimeInterval,
                let end = info["end"] as? TimeInterval {
                 let event = CalendarSignals.UpcomingEvent(
-                    id: id, title: title,
+                    id: id,
                     start: Date(timeIntervalSince1970: start),
                     end: Date(timeIntervalSince1970: end),
                     allDay: false)

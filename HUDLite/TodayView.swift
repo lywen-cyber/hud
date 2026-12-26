@@ -117,7 +117,6 @@ struct TodayView: View {
     private struct TodayItem: Identifiable {
         enum Action {
             case alert(HUDStore.Alert)
-            case feed(UUID)
         }
 
         let id: String
@@ -156,7 +155,7 @@ struct TodayView: View {
     }
 
     private var pendingCount: Int {
-        pendingAlerts.count + store.data.feed.filter(\.unread).count
+        pendingAlerts.count
     }
 
     private var priorityItems: [TodayItem] {
@@ -166,13 +165,8 @@ struct TodayView: View {
                              button: overdue ? "调整截止日" : "处理",
                              overdue: overdue, action: .alert(alert))
         }
-        let feeds = store.data.feed.filter(\.unread).map { feed in
-            TodayItem(id: feed.id.uuidString, title: feed.title,
-                      detail: feed.source.rawValue, button: "标为已读",
-                      overdue: false, action: .feed(feed.id))
-        }
         // Training is the fourth fixed action on Today, so show at most three signals here.
-        return Array((alerts + feeds).prefix(3))
+        return Array(alerts.prefix(3))
     }
 
     private func priority(_ alert: HUDStore.Alert) -> Int {
@@ -353,14 +347,14 @@ struct TodayView: View {
                 }
             }
 
-            // Today shows at most three signals inline; read feed items
-            // have no route at all without this entry point.
-            if !store.alerts(on: today).isEmpty || !store.data.feed.isEmpty {
+            // Today shows at most three signals inline; the rest live
+            // behind this entry point.
+            if !store.alerts(on: today).isEmpty {
                 Button {
                     showAllSignals = true
                 } label: {
                     HStack {
-                        Label("查看全部信号与资讯", systemImage: "tray.full.fill")
+                        Label("查看全部信号", systemImage: "tray.full.fill")
                             .font(.subheadline.bold())
                         Spacer()
                         Image(systemName: "chevron.right")
@@ -429,12 +423,6 @@ struct TodayView: View {
                 $0.selectedMissionID = alert.missionID
             }) else { return }
             sheet = alert.isCrewReview ? .crew : .mission
-        case .feed(let id):
-            _ = store.update { data in
-                if let index = data.feed.firstIndex(where: { $0.id == id }) {
-                    data.feed[index].unread = false
-                }
-            }
         }
     }
 
@@ -870,7 +858,7 @@ struct MissionEditor: View {
         error = ""
         defer { busy = false }
         do {
-            let result = try await OpenRouterClient.organize(text)
+            let result = try await WorkerChatClient.organize(text)
             previewText = LabeledText.compose([
                 ("目标", result.title), ("下一步", result.next),
                 ("验收", result.acceptance), ("前提", result.assumption)

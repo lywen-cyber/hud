@@ -96,22 +96,6 @@ struct CognitionBook: Codable, Identifiable, Sendable {
     var tag = "待读"
 }
 
-struct FeedItem: Codable, Identifiable, Sendable {
-    var id = UUID()
-    var source: FeedSource = .briefing
-    var title = ""
-    var time = ""
-    var unread = true
-    /// Optional detail content from the sync source; older state.json
-    /// files and title-only syncs simply leave these nil.
-    var body: String?
-    var link: String?
-
-    enum FeedSource: String, Codable, Sendable {
-        case briefing = "加密简报", x = "X 动态", flash = "财经快讯", cme = "CME 候选池"
-    }
-}
-
 struct MarketSnapshot: Codable, Sendable {
     var price = ""
     var change = ""
@@ -173,7 +157,6 @@ struct HUDData: Codable, Sendable {
     /// Per-mission chat sessions, keyed by mission id string.
     /// Main chat stays in chat.json; these live with the data.
     var missionChats: [String: [ChatMessage]] = [:]
-    var feed: [FeedItem] = []
     var market: MarketSnapshot?
     /// Set during decoding when a present-but-malformed pending
     /// request had to be dropped. Not in CodingKeys, so it is never
@@ -187,7 +170,7 @@ struct HUDData: Codable, Sendable {
 //
 // Synthesized Codable throws when a non-optional key is missing, even if the
 // property has a default value. Older builds wrote state.json without the
-// restored-board fields (gold/diamonds/willFilled/cognition/feed/market)
+// restored-board fields (gold/diamonds/willFilled/cognition/market)
 // and without schemaVersion, so every model decodes missing keys as its
 // default instead of failing the whole file. A present-but-wrong-typed
 // value still throws, which routes to the export/reset recovery UI.
@@ -274,20 +257,6 @@ extension CognitionBook {
     }
 }
 
-extension FeedItem {
-    enum CodingKeys: String, CodingKey { case id, source, title, time, unread, body, link }
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        source = (try? c.decodeIfPresent(String.self, forKey: .source)).flatMap { $0 }.flatMap(FeedSource.init(rawValue:)) ?? .briefing
-        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
-        time = try c.decodeIfPresent(String.self, forKey: .time) ?? ""
-        unread = try c.decodeIfPresent(Bool.self, forKey: .unread) ?? true
-        body = try c.decodeIfPresent(String.self, forKey: .body)
-        link = try c.decodeIfPresent(String.self, forKey: .link)
-    }
-}
-
 extension MarketSnapshot {
     enum CodingKeys: String, CodingKey { case price, change, up, points }
     init(from decoder: Decoder) throws {
@@ -318,7 +287,7 @@ extension HUDData {
     enum CodingKeys: String, CodingKey {
         case schemaVersion, missions, selectedMissionID, days, ideas, crew
         case reserve, monthlyCost, readIDs, backendRequest, museRequest
-        case museAppliedIDs, gold, diamonds, willFilled, cognition, feed, market
+        case museAppliedIDs, gold, diamonds, willFilled, cognition, market
         case lastSettledDay, rewardedRoutineDays, rewardedMissionIDs
         case readSignalIDs, dismissedSignalIDs, missionChats
     }
@@ -369,7 +338,6 @@ extension HUDData {
         rewardedRoutineDays = try c.decodeIfPresent(Set<String>.self, forKey: .rewardedRoutineDays) ?? []
         rewardedMissionIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .rewardedMissionIDs) ?? []
         cognition = try c.decodeIfPresent([CognitionBook].self, forKey: .cognition) ?? []
-        feed = try c.decodeIfPresent([FeedItem].self, forKey: .feed) ?? []
         market = try c.decodeIfPresent(MarketSnapshot.self, forKey: .market)
     }
 }
@@ -686,6 +654,21 @@ final class HUDStore: ObservableObject {
         loadFailed = false
         storageError = nil
         return true
+    }
+
+    /// "Delete all my data" (privacy page): drop the in-memory state
+    /// and delete state.json outright — no backup copy is kept, unlike
+    /// resetStorage(). The write queue is drained first so a queued
+    /// snapshot cannot land after the delete and resurrect the data.
+    /// No write is queued: the next update() that runs will write the
+    /// fresh (empty) state, which is fine — the old data is gone.
+    func deleteLocalData() {
+        writeQueue.sync {}
+        try? FileManager.default.removeItem(at: file)
+        data = HUDData()
+        canWrite = true
+        loadFailed = false
+        storageError = nil
     }
 
     /// The one write path for day records ("打卡"): applies `edit` to

@@ -1,3 +1,4 @@
+import Security
 import SwiftUI
 
 /// 隐私三件套（学 wanman，见 Ou隐私方案-20261225.md）：
@@ -176,6 +177,11 @@ struct PrivacyConsentSheet: View {
 // MARK: - 隐私页
 
 struct PrivacyView: View {
+    @EnvironmentObject private var store: HUDStore
+    @State private var showDeleteAllConfirm = false
+    @State private var deleteAllResult: String?
+    @State private var isDeletingAll = false
+
     var body: some View {
         ExpeditionFormPage {
             VStack(alignment: .leading, spacing: 16) {
@@ -223,12 +229,102 @@ struct PrivacyView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("privacy-memory-link")
+                ExpeditionFormCard {
+                    ExpeditionFormCardTitle("删除全部数据")
+                    Text("删掉云端记忆和这台手机上的全部数据：主线、灵感、聊天记录、钱包、记忆和连接，删完找不回来。")
+                        .font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
+                    Button("删除我的全部数据", role: .destructive) {
+                        showDeleteAllConfirm = true
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .disabled(isDeletingAll)
+                    .accessibilityIdentifier("privacy-delete-all")
+                    if let deleteAllResult {
+                        Text(deleteAllResult)
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("privacy-delete-all-result")
+                    }
+                }
             }
             .accessibilityIdentifier("privacy-processors")
         }
         .navigationTitle("隐私与数据")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("privacy-page")
+        .alert("删除全部数据？", isPresented: $showDeleteAllConfirm) {
+            Button("删除全部", role: .destructive) { Task { await deleteAll() } }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("云端记忆和这台手机上的主线、灵感、聊天记录、钱包、记忆、连接都会删掉，删完找不回来。")
+        }
+    }
+
+    private func deleteAll() async {
+        guard !isDeletingAll else { return }
+        isDeletingAll = true
+        defer { isDeletingAll = false }
+        deleteAllResult = await DeleteAllData.perform(store: store)
+    }
+}
+
+// MARK: - 删除全部数据
+
+/// “删除我的全部数据”：云端记忆逐条删 + 本地三份 JSON
+/// （state.json / chat.json / memory.json）+ 清 UserDefaults
+/// + 删 Keychain。哪一步失败都不中断其余步骤；最后告诉用户
+/// 哪些删了、哪些没删掉，让用户再试一次。
+enum DeleteAllData {
+    /// 聊天页收到后清掉内存里的消息（主聊和主线会话都一样）。
+    static let didDeleteNotification = Notification.Name("hud.delete-all-data")
+
+    @MainActor
+    static func perform(store: HUDStore) async -> String {
+        var failures: [String] = []
+        // 1. 云端记忆：先取列表再逐条删（404 当已删）。没连上后端
+        // 就跳过云端，只删本机。
+        if ChatWorkerConfig.isConfigured {
+            do {
+                let entries = try await ChatWorkerClient.stored().fetchMemory()
+                for entry in entries {
+                    do {
+                        try await MemoryDelete.perform(id: entry.id)
+                    } catch {
+                        failures.append("云端记忆")
+                        break
+                    }
+                }
+                CloudMemoryStore.save([])
+            } catch {
+                failures.append("云端记忆")
+            }
+        }
+        // 2. 本地三份 JSON：主线/灵感/钱包、聊天记录、本地记忆。
+        store.deleteLocalData()
+        MemoryStore.shared.deleteLocalData()
+        await ChatHistoryStore.deleteFile()
+        // 3. UserDefaults 整域清掉：连接地址、同意状态、缓存全在内。
+        if let bundleID = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: bundleID)
+        }
+        // 4. Keychain：Worker 令牌、Apple 账号；private-service 那条
+        // 现在代码里没有对应入口，按名删，找不到也不报错。
+        _ = ChatWorkerCredential.save("")
+        AppleAccountStore.delete()
+        deleteKeychainService("com.hudlite.app.private-service")
+        // 5. 通知聊天页清掉内存里的消息。
+        NotificationCenter.default.post(name: didDeleteNotification, object: nil)
+        if failures.isEmpty {
+            return "全部数据已删除。"
+        }
+        return "本地数据已删除，但\(failures.joined(separator: "、"))没删掉，请稍后再试一次。"
+    }
+
+    private static func deleteKeychainService(_ service: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 }
 

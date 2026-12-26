@@ -40,7 +40,7 @@ struct ProposedAction: Decodable, Identifiable, Sendable {
             if let training, !training.isEmpty { parts.append(training) }
             return "记今日状态：" + parts.joined(separator: "、")
         case "add_crew":
-            return "派协战：\(title ?? "")" + (owner.map { "（\($0)）" } ?? "")
+            return "记协战任务：\(title ?? "")" + (owner.map { "（\($0)）" } ?? "")
         case "remember":
             return "记住：\(text ?? "")" 
         default:
@@ -91,7 +91,10 @@ struct ProposedAction: Decodable, Identifiable, Sendable {
             guard let mission = store.current, let title, !title.isEmpty else { return nil }
             let task = CrewTask(missionID: mission.id, title: title, owner: owner ?? "")
             let ok = store.update { $0.crew.append(task) }
-            return ok ? "协战已派：\(title)" : nil
+            // Honest wording: this only records the task locally. There
+            // is no executor and nothing is dispatched yet, so never
+            // say "已派". (See the add_crew review note.)
+            return ok ? "已记下协战任务：\(title)" : nil
         default:
             return nil
         }
