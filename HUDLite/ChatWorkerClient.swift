@@ -338,7 +338,7 @@ struct ChatWorkerClient {
             return AssistantReply(reply: streamedText, actions: [])
         }
         do {
-            for try await line in bytes.lines {
+            streamLoop: for try await line in bytes.lines {
                 guard let event = parser.feed(line) else { continue }
                 switch event {
                 case .delta(let fragment):
@@ -347,9 +347,21 @@ struct ChatWorkerClient {
                         await onDelta(fragment)
                     }
                 case .done(let reply, let actions):
-                    finished = AssistantReply(
+                    let doneReply = AssistantReply(
                         reply: reply.trimmingCharacters(in: .whitespacesAndNewlines),
                         actions: actions)
+                    finished = doneReply
+                    // The done event IS the end of the reply: return
+                    // now instead of waiting for the server to close
+                    // the stream. A slow close used to leave isSending
+                    // stuck and the next send silently dropped by its
+                    // !isSending guard — the build-33 second-send
+                    // freeze. (Proven: mock SSE held the close 20s
+                    // after done and chatStream took 20.0s to return.)
+                    if !doneReply.reply.isEmpty {
+                        return doneReply
+                    }
+                    break streamLoop
                 case .error:
                     if let partial = partialReply() { return partial }
                     throw ChatWorkerError.failed

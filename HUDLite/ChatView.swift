@@ -1016,15 +1016,31 @@ struct ChatView: View {
             var succeeded = false
             var lastError: Error?
             var anyDeltaReceived = false
+            var lastDeltaAt = Date()
             var timedOut = false
-            // 看门狗：如果 30 秒内一个片段都没收到，主动取消本次发送。
-            // 只看“有没有收到片段”：一次失败重试（1 秒）和慢速流都
-            // 不该触发它。
+            // 看门狗：30 秒内一个片段都没收到，主动取消；收到片段后，
+            // 流要是静默超过 30 秒也取消——之前只防“开头没片段”，
+            // 流半路停住（done 迟迟不来、关流拖住）会一直卡在发送中，
+            // 下一条发不出去，看着就像卡死。慢速流不触发：只要 30 秒内
+            // 有片段来，就一直等下去。
             let watchdog = Task {
                 try? await Task.sleep(for: .seconds(30))
-                guard generation == sendGeneration, !anyDeltaReceived else { return }
-                timedOut = true
-                sendTask?.cancel()
+                guard generation == sendGeneration else { return }
+                if !anyDeltaReceived {
+                    timedOut = true
+                    sendTask?.cancel()
+                    return
+                }
+                while generation == sendGeneration {
+                    try? await Task.sleep(for: .seconds(5))
+                    guard generation == sendGeneration else { return }
+                    guard Date().timeIntervalSince(lastDeltaAt) > 30 else { continue }
+                    let stillSending = await MainActor.run { isSending }
+                    guard stillSending else { return }
+                    timedOut = true
+                    sendTask?.cancel()
+                    return
+                }
             }
             for attempt in 0..<2 {
                 if Task.isCancelled { break }
@@ -1036,6 +1052,7 @@ struct ChatView: View {
                     let result = try await WorkerChatClient.chatStream(
                         messages: history, context: context, webSearch: webSearchEnabled
                     ) { fragment in
+                        lastDeltaAt = Date()
                         if !receivedDelta {
                             receivedDelta = true
                             anyDeltaReceived = true
@@ -1079,7 +1096,7 @@ struct ChatView: View {
                 }
             }
             watchdog.cancel()
-            if timedOut {
+            if timedOut, !succeeded {
                 self.error = ChatWorkerError.sendTimeout.localizedDescription
             } else if !succeeded, !Task.isCancelled, let lastError {
                 self.error = lastError.localizedDescription
