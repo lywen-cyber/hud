@@ -22,7 +22,6 @@ struct ChatView: View {
 
     @Environment(\.hudTabBarClearance) private var tabBarClearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.hudSelectedTab) private var selectedTab
     @EnvironmentObject private var store: HUDStore
     /// Per-mission session: nil = main chat (chat.json). A mission
     /// chat keeps its own history in HUDData.missionChats and its
@@ -35,15 +34,6 @@ struct ChatView: View {
 
     @State private var messages: [ChatMessage] = []
     @State private var text = ""
-    /// Explicit focus for the input field. The field used to rely on
-    /// implicit UIKit first-responder state; after an AI reply landed
-    /// (messages.append + scrollToBottom re-rendering the list) the
-    /// field could show a cursor but the keyboard never appeared, and
-    /// taps elsewhere stopped responding too (real device, build 22
-    /// and 24). Driving focus through @FocusState keeps SwiftUI in
-    /// charge of the UITextField's first-responder state across those
-    /// re-renders instead of leaving it to implicit state.
-    @FocusState private var inputFocused: Bool
     @State private var isSending = false
     @State private var sendTask: Task<Void, Never>?
     @State private var isNearBottom = true
@@ -366,7 +356,6 @@ struct ChatView: View {
             }
         }
         .onAppear {
-            if selectedTab == .dialogue { inputFocused = true }
             if CommandLine.arguments.contains(PrivacyConsent.resetLaunchArgument) {
                 PrivacyConsent.reset()
             }
@@ -409,9 +398,6 @@ struct ChatView: View {
         .onDisappear {
             sendTask?.cancel()
             flushHistorySave()
-        }
-        .onChange(of: selectedTab) { _, new in
-            inputFocused = (new == .dialogue)
         }
         .onChange(of: messages) { _, _ in
             scheduleHistorySave()
@@ -538,14 +524,10 @@ struct ChatView: View {
         }
     }
 
-    /// Clear the input. Focus stays in the field: cycling focus off and
-    /// back on (the old way to force a re-render) let the first responder
-    /// escape to another field (the guide search box) and could leave the
-    /// field frozen on a real device, because the re-focus raced the list
-    /// re-render during streaming. The text binding alone clears it.
+    /// Clear the input text. No focus management: the field is a
+    /// plain TextField and the user taps it to focus.
     private func clearInput() {
         text = ""
-        inputFocused = true
     }
 
     private func actionBar(for message: ChatMessage) -> some View {
@@ -691,12 +673,9 @@ struct ChatView: View {
                 VoiceControlBar(controller: voice, onHangUp: { voiceActive = false }, onRetry: { startVoiceCall() })
             } else {
             HStack(spacing: 10) {
-                // No long-press gesture on the TextField: it breaks
-                // focus — the field shows a cursor but the keyboard
-                // never appears and the UI stalls. Hold to talk lives
-                // on the phone button instead (see below).
+                // No long-press gesture on the TextField. Hold to talk
+                // lives on the phone button instead (see below).
                 TextField("点按打字", text: $text)
-                    .focused($inputFocused)
                     .submitLabel(.send)
                     .onSubmit { send(text) }
                     .padding(.horizontal, 12)
@@ -983,7 +962,6 @@ struct ChatView: View {
             }
             sendTask = nil
             isSending = false
-            inputFocused = true
             flushHistorySave()
         }
     }
@@ -1108,7 +1086,6 @@ struct ChatView: View {
             }
             sendTask = nil
             isSending = false
-            inputFocused = true
             flushHistorySave()
         }
     }

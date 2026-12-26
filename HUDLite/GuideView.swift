@@ -30,7 +30,6 @@ struct GuideView: View {
     @AppStorage("guide.readChapters") private var readRaw = ""
     @AppStorage("guide.lastChapter") private var lastChapter = -1
     @State private var query = ""
-    @FocusState private var searchFocused: Bool
 
     private var readSet: Set<Int> {
         Set(readRaw.split(separator: ",").compactMap { Int($0) })
@@ -164,7 +163,6 @@ struct GuideView: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(ExpeditionStyle.muted)
             TextField("搜索章节标题或正文", text: $query)
-                .focused($searchFocused)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -183,8 +181,6 @@ struct GuideView: View {
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
         .expeditionPanel()
-        .contentShape(Rectangle())
-        .onTapGesture { searchFocused = true }
     }
 
     private var quickCard: some View {
