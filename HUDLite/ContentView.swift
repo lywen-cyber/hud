@@ -109,6 +109,7 @@ struct ContentView: View {
             // Sits flush on the physical bottom edge (gap 0).
             floatingTabBar
                 .padding(.horizontal, 24)
+                .padding(.bottom, 0)
                 .ignoresSafeArea(.container, edges: .bottom)
         }
         }

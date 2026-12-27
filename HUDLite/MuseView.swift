@@ -177,33 +177,6 @@ struct MuseView: View {
                 }
             }
             ExpeditionFormCard {
-                ExpeditionFormCardTitle("直接对话")
-                Button {
-                    dismiss()
-                    store.requestChatOpening(text: nil)
-                } label: {
-                    Label("和 AI 对话", systemImage: "message.fill")
-                }
-                .expeditionPrimaryButton()
-                ExpeditionFormCardDescription("不用先整理成任务，直接聊：把想法聊透、拆开、起草，马上动手。")
-            }
-            ExpeditionFormCard {
-                ExpeditionFormCardTitle("聊天与任务整理")
-                NavigationLink { ChatWorkerSettings(showBackButton: true) } label: {
-                    ExpeditionRow {
-                        ExpeditionRowIcon("link")
-                        ExpeditionRowContent {
-                            ExpeditionRowTitle("聊天连接设置")
-                        }
-                        ExpeditionRowActions {
-                            Image(systemName: "chevron.right")
-                                .foregroundStyle(ExpeditionStyle.muted)
-                        }
-                    }
-                }
-                ExpeditionFormCardDescription("点上方「和 AI 对话」开始聊天；一句话整理任务可在主线编辑页使用。需要调整连接时，打开聊天连接设置。")
-            }
-            ExpeditionFormCard {
                 ExpeditionFormCardTitle("信号来源")
                 ExpeditionRowGroup {
                     signalRow(title: "日历", status: calendarPermission) {

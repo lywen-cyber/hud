@@ -22,10 +22,6 @@ struct InspirationView: View {
             // ideas no longer fires N model calls at once.
             LazyVStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("低成本试探", systemImage: "flask.fill")
-                        .font(.headline).foregroundStyle(ExpeditionStyle.gold)
-                    Text("先记下想法。")
-                        .font(.subheadline).foregroundStyle(ExpeditionStyle.muted)
                     TextField("记一个灵感", text: $text, axis: .vertical)
                         .lineLimit(1...6)
                         .padding(12).background(ExpeditionStyle.background, in: RoundedRectangle(cornerRadius: 12))

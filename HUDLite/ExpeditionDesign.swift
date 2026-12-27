@@ -125,21 +125,20 @@ struct ExpeditionProgressRing: View {
 }
 
 /// Group header, the one form for Tools groups, Today sections and the
-/// books group: a small low-saturation warm dot + bold group name +
-/// a warm-gray count ("n/m") on the right (nil count hides it: the
-/// fitness card carries its count in the progress ring below the
-/// header instead). The dot color comes from the existing warm
-/// tokens only (terracotta shades, warm umber, gold) — never green.
-/// The count is plain muted text, not a badge, and stays its own
-/// element so UI tests can still read it.
+/// books group: bold group name + a warm-gray count ("n/m") on the
+/// right (nil count hides it: the fitness card carries its count in
+/// the progress ring below the header instead). The dot is gone: it
+/// was decorative clutter, removed 2026-12-27; the dot parameter is
+/// retained but no longer drawn. The count is plain muted text, not a
+/// badge, and stays its own element so UI tests can still read it.
 struct GroupHeader<Trailing: View>: View {
     let title: String
-    let dot: Color
+    let dot: Color?
     let count: String?
     let trailing: () -> Trailing
 
-    /// Plain header: dot + title + count, nothing after the count.
-    init(title: String, dot: Color, count: String?) where Trailing == EmptyView {
+    /// Plain header: title + count, nothing after the count.
+    init(title: String, dot: Color? = nil, count: String?) where Trailing == EmptyView {
         self.title = title
         self.dot = dot
         self.count = count
@@ -147,7 +146,7 @@ struct GroupHeader<Trailing: View>: View {
     }
 
     /// Header with a trailing action (e.g. 打卡 / 添加) after the count.
-    init(title: String, dot: Color, count: String?,
+    init(title: String, dot: Color? = nil, count: String?,
          @ViewBuilder trailing: @escaping () -> Trailing) {
         self.title = title
         self.dot = dot
@@ -157,10 +156,6 @@ struct GroupHeader<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(dot)
-                .frame(width: 8, height: 8)
-                .accessibilityHidden(true)
             Text(title)
                 .font(.headline)
                 .fontWeight(.bold)

@@ -25,6 +25,13 @@ struct ChatView: View {
     @State private var isSending = false
     @State private var sendTask: Task<Void, Never>?
     @State private var isNearBottom = true
+    /// Floating jump-to-latest button: true only while the list
+    /// is scrolled more than one screen above the newest
+    /// message (see the GeometryReader tracking on the list).
+    @State private var showJumpToLatest = false
+    /// Viewport height of the message list, tracked so the
+    /// jump-to-latest button knows what "one screen" is.
+    @State private var chatViewportHeight: CGFloat = 0
     /// The ScrollView's proxy, captured so `send()` (which has no access
     /// to the ScrollViewReader closure) can force a scroll to the newest
     /// message. Without it the sent bubble can sit below the fold while
@@ -242,9 +249,55 @@ struct ChatView: View {
                             .onDisappear { isNearBottom = false }
                     }
                     .padding(16)
+                    .background(
+                        GeometryReader { content in
+                            Color.clear
+                                .onChange(of: content.frame(in: .named("chatScroll"))) { _, frame in
+                                    // Distance from the viewport bottom to
+                                    // the content bottom: frame.minY is
+                                    // -contentOffset.y, frame.height is the
+                                    // full content height.
+                                    let distance = frame.height + frame.minY - chatViewportHeight
+                                    let show = chatViewportHeight > 0 && distance > chatViewportHeight
+                                    if show != showJumpToLatest {
+                                        withAnimation(.easeInOut(duration: 0.2)) { showJumpToLatest = show }
+                                    }
+                                }
+                        }
+                    )
                 }
                 .onAppear { scrollProxy = reader }
                 .scrollDismissesKeyboard(.interactively)
+                .coordinateSpace(name: "chatScroll")
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear { chatViewportHeight = proxy.size.height }
+                            .onChange(of: proxy.size.height) { _, h in chatViewportHeight = h }
+                    }
+                )
+                .overlay(alignment: .bottom) {
+                    // Floating jump-to-latest: a small terracotta circle
+                    // with a light down-arrow, centred at the bottom of
+                    // the list just above the input row. Not the old
+                    // text "back to bottom" button (removed in build 32
+                    // for being wordy) — just an arrow, easy to ignore.
+                    if showJumpToLatest {
+                        Button { forceScrollToBottom() } label: {
+                            Image(systemName: "arrow.down")
+                                .font(.body.bold())
+                                .foregroundStyle(ExpeditionStyle.onMint)
+                                .frame(width: 36, height: 36)
+                                .background(ExpeditionStyle.mintFill, in: Circle())
+                                .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("回到最新")
+                        .accessibilityIdentifier("chat-jump-to-latest")
+                        .padding(.bottom, 8)
+                        .transition(.opacity)
+                    }
+                }
                 .onChange(of: messages.count) { _, _ in
                     if isNearBottom, let group = messageGroups.last {
                         scrollToBottom(reader, id: group.id)
@@ -278,8 +331,16 @@ struct ChatView: View {
             .onChange(of: provisioning.lastFailed) { _, _ in
                 configured = ChatWorkerConfig.isConfigured
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                // Tapping the input to type must land on the newest
+                // message: the follow logic only fires while
+                // isNearBottom, and scrolling up to read old messages
+                // clears it, so without this the list just sits on
+                // whatever old message was showing.
+                forceScrollToBottom()
+            }
         }
-        .navigationTitle(mission.map { "任务 · \($0.title)" } ?? "AI 对话")
+        .navigationTitle(mission.map { "任务 · \($0.title)" } ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -496,9 +557,15 @@ struct ChatView: View {
         .background(ExpeditionStyle.panel, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func scrollToBottom(_ reader: ScrollViewProxy, id: some Hashable) {
+    private func scrollToBottom(_ reader: ScrollViewProxy, id: some Hashable, animated: Bool = false) {
         DispatchQueue.main.async {
-            reader.scrollTo(id, anchor: .bottom)
+            if animated {
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    reader.scrollTo(id, anchor: .bottom)
+                }
+            } else {
+                reader.scrollTo(id, anchor: .bottom)
+            }
         }
     }
 
@@ -513,7 +580,7 @@ struct ChatView: View {
         isNearBottom = true
         DispatchQueue.main.async {
             if let proxy = self.scrollProxy {
-                self.scrollToBottom(proxy, id: "chat-bottom")
+                self.scrollToBottom(proxy, id: "chat-bottom", animated: true)
             }
         }
     }
@@ -979,7 +1046,15 @@ struct ChatView: View {
             simulatedSend(content)
             return
         }
-        guard ChatWorkerConfig.isConfigured else {
+        // Use the tracked `configured` state, not a live Keychain read:
+        // SecItemCopyMatching on the main thread can stall (a stuck
+        // Keychain blocks the tap, and a long stall gets the app killed
+        // by the watchdog) — the bubble must land and the input clear
+        // before any credential work happens. `configured` is refreshed
+        // on appear, on provisioning changes and on settings dismiss;
+        // if it is stale-true with no token, stored() below throws
+        // missingConfig and the send shows an error instead of crashing.
+        guard configured else {
             error = ChatWorkerError.missingConfig.localizedDescription
             showSettings = true
             return
@@ -1004,7 +1079,6 @@ struct ChatView: View {
         // turns, so the context pack carries the memories this
         // conversation is actually about.
         let topic = history.suffix(5).map(\.content).joined(separator: "\n")
-        let context = AssistantContext.build(store: store, topic: topic, missionID: missionID)
         sendTask = Task {
             // 发送失败重试一次：网络抖动很常见，用户不该为一次失败
             // 就重打一遍。两次都失败才显示错误。已经冒出文字的流
@@ -1037,6 +1111,10 @@ struct ChatView: View {
                     return
                 }
             }
+            // Build the context pack here, not in send(): it reads the
+            // whole store, and doing it after the bubble lands and the
+            // input clears means a slow build can never freeze the tap.
+            let context = AssistantContext.build(store: store, topic: topic, missionID: missionID)
             for attempt in 0..<2 {
                 if Task.isCancelled { break }
                 let replyID = UUID()

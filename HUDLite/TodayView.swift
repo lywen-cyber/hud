@@ -9,9 +9,6 @@ struct TodayView: View {
     @State private var sheet: Panel?
     @State private var showingGuide = false
     @State private var showAllSignals = false
-    @State private var missionChat: Mission?
-    /// 今日任务链卡里正在新建/编辑的步骤；保存后直接写回主线并落盘。
-    @State private var editingChainStep: MissionStep?
     @AppStorage("starter.complete") private var starterComplete = false
     /// The signed-in Apple account, for the top-bar avatar. Loaded
     /// from the Keychain on appear and whenever a sheet closes
@@ -91,29 +88,6 @@ struct TodayView: View {
                 // A sheet has no floating tab bar, so no clearance.
                 .environment(\.hudTabBarClearance, 0)
         }
-        .sheet(item: $missionChat) { mission in
-            NavigationStack { ChatView(missionID: mission.id) }
-        }
-        .sheet(item: $editingChainStep) { step in
-            NavigationStack {
-                MissionStepEditor(
-                    step: step,
-                    onDelete: store.current?.steps.contains(where: { $0.id == step.id }) == true ? {
-                        guard var mission = store.current else { return }
-                        mission.steps.removeAll(where: { $0.id == step.id })
-                        _ = store.save(mission, select: true)
-                    } : nil
-                ) { updated in
-                    guard var mission = store.current else { return }
-                    if let i = mission.steps.firstIndex(where: { $0.id == updated.id }) {
-                        mission.steps[i] = updated
-                    } else {
-                        mission.steps.append(updated)
-                    }
-                    _ = store.save(mission, select: true)
-                }
-            }
-        }
         .sheet(isPresented: $showAllSignals) {
             NavigationStack { AllSignalsView() }
         }
@@ -149,7 +123,7 @@ struct TodayView: View {
     /// Subtitle under the big next-action card: only when there is
     /// something the title does not already say (a blocker to handle,
     /// or an unverified assumption). Normally nil — the title is the
-    /// mission title, already repeated on the chain card below.
+    /// mission title.
     /// With no mission at all the hint stays: a first-time user with
     /// nothing set up genuinely needs the nudge.
     private var nextDetail: String? {
@@ -229,16 +203,6 @@ struct TodayView: View {
         return f.string(from: today)
     }
 
-    private func stepIcon(_ state: MissionStep.State) -> String {
-        switch state {
-        case .pending: return "circle"
-        case .running: return "play.circle.fill"
-        case .waitingConfirm: return "hand.raised.circle.fill"
-        case .done: return "checkmark.circle.fill"
-        case .blocked: return "exclamationmark.circle.fill"
-        }
-    }
-
     private var todayContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("今日")
@@ -275,82 +239,6 @@ struct TodayView: View {
             .accessibilityIdentifier("today-next-action")
 
             briefCard
-
-            if let mission = store.current {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label("任务链 · \(mission.title)", systemImage: "list.number")
-                            .font(.subheadline.bold()).foregroundStyle(ExpeditionStyle.ink)
-                        Spacer()
-                        Text("\(mission.doneStepCount)/\(mission.steps.count)")
-                            .font(.caption.monospacedDigit()).foregroundStyle(ExpeditionStyle.muted)
-                    }
-                    ProgressView(value: Double(mission.doneStepCount),
-                                 total: Double(max(1, mission.steps.count)))
-                        .tint(ExpeditionStyle.mint)
-                    if let run = store.data.runs.last(where: { $0.missionID == mission.id }) {
-                        Text("执行：\(run.state.title)")
-                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.ink)
-                        if let reason = run.blockedReason {
-                            Text(reason).font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                        }
-                        if run.state == .waitingConfirm, let stepID = run.currentStepID,
-                           let step = mission.steps.first(where: { $0.id == stepID }) {
-                            Text("确认执行「\(step.title)」")
-                                .font(.caption).foregroundStyle(ExpeditionStyle.ink)
-                            Button("确认这一步") {
-                                store.executor.approve(runID: run.id, stepID: stepID)
-                            }
-                            .foregroundStyle(ExpeditionStyle.mintText)
-                        }
-                        if run.state == .running {
-                            Button("停止执行") { store.executor.cancel(runID: run.id) }
-                                .foregroundStyle(ExpeditionStyle.mintText)
-                        }
-                    }
-                    ForEach(Array(mission.steps.enumerated()), id: \.element.id) { index, step in
-                        Button { editingChainStep = step } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: stepIcon(step.state))
-                                    .font(.caption)
-                                    .foregroundStyle(step.state == .blocked ? Color.red : ExpeditionStyle.mint)
-                                Text("\(index + 1). \(step.title)")
-                                    .font(.caption)
-                                    .foregroundStyle(step.state == .done
-                                                     ? ExpeditionStyle.muted : ExpeditionStyle.ink)
-                                    .strikethrough(step.state == .done)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("编辑步骤 \(step.title.isEmpty ? "未命名" : step.title)")
-                        if !step.note.isEmpty {
-                            Text(step.note)
-                                .font(.caption2)
-                                .foregroundStyle(ExpeditionStyle.muted)
-                                .textSelection(.enabled)
-                        }
-                    }
-                    HStack(spacing: 12) {
-                        Button { editingChainStep = MissionStep() } label: {
-                            Label("添加步骤", systemImage: "plus")
-                                .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                        .accessibilityIdentifier("today-chain-add-step")
-                        Button {
-                            missionChat = mission
-                        } label: {
-                            Label("进任务对话", systemImage: "bubble.left.and.bubble.right")
-                                .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                        }
-                    }
-                }
-                .padding(16)
-                .expeditionPanel()
-                .accessibilityIdentifier("today-mission-chain")
-            }
 
             if !priorityItems.isEmpty {
                 GroupHeader(title: "待处理 · 按紧急程度", dot: ExpeditionStyle.mint,
@@ -407,30 +295,26 @@ struct TodayView: View {
                 Spacer()
                 AvatarTopBarButton(account: avatarAccount) { sheet = .muse }
             }
-            GroupHeader(title: "钱包", dot: ExpeditionStyle.gold, count: nil)
+            GroupHeader(title: "钱包", count: nil)
             HUDWalletStrip(sheet: $sheet)
             miniPanel("保命垫", detail: wealthLabel, icon: "shield.lefthalf.filled",
                       color: ExpeditionStyle.gold) { sheet = .finance }
-            GroupHeader(title: "指南", dot: ExpeditionStyle.mint, count: "\(GuidePanel.allCases.count) 项")
+            GroupHeader(title: "指南", count: "\(GuidePanel.allCases.count) 项")
             ForEach(GuidePanel.allCases) { panel in
                 let config = guideConfig(for: panel)
                 miniPanel(config.title, detail: config.detail, icon: config.icon,
                           color: config.color, action: config.action)
             }
-            GroupHeader(title: "书目", dot: ExpeditionStyle.sky,
+            GroupHeader(title: "书目",
                         count: "\(booksProgress.read)/\(booksProgress.total)")
             CognitionBoardCard(sheet: $sheet)
-            GroupHeader(title: "角色", dot: ExpeditionStyle.mint.opacity(0.55), count: nil)
+            GroupHeader(title: "角色", count: nil)
             HUDProgressBar()
             statusPanel
-            GroupHeader(title: "训练", dot: ExpeditionStyle.sky,
-                        count: "\(trainingProgress.done)/\(trainingProgress.total)")
             miniPanel("训练打卡", detail: "深蹲 · 推肩 · 俯卧撑 · 划船", icon: "dumbbell.fill",
                       color: ExpeditionStyle.mint) { sheet = .fitness }
-            GroupHeader(title: "历史", dot: ExpeditionStyle.gold.opacity(0.6), count: nil)
             miniPanel("任务日志", detail: "记录与复盘", icon: "book.closed.fill",
                       color: ExpeditionStyle.mint) { sheet = .history }
-            GroupHeader(title: "设置", dot: ExpeditionStyle.mint, count: nil)
             miniPanel("外观", detail: appearanceDetail, icon: "circle.lefthalf.filled",
                       color: ExpeditionStyle.mint) { sheet = .appearance }
             miniPanel("隐私与数据", detail: "权限 · 处理方 · Ou 了解的我", icon: "lock.shield.fill",
