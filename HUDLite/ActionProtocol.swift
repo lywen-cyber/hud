@@ -15,6 +15,13 @@ struct ProposedAction: Decodable, Identifiable, Sendable {
     var energy: Int?
     var focus: Int?
     var training: String?
+    var steps: [StepProposal]?
+    var stepID: UUID?
+    var detail: String?
+    var tool: StepTool?
+    var needsConfirmation: Bool?
+    var stepState: String?
+    var note: String?
 
     var id: String {
         [type, title ?? "", next ?? "", text ?? "", obstacle ?? ""]
@@ -26,6 +33,8 @@ struct ProposedAction: Decodable, Identifiable, Sendable {
         switch type {
         case "create_mission":
             return "建主线：\(title ?? "")" + (next.map { "，下一步：\($0)" } ?? "")
+        case "add_step": return "加步骤：\(title ?? "")"
+        case "update_step": return "更新步骤：\(title ?? stepID?.uuidString ?? "")"
         case "update_next":
             return "下一步改成：\(next ?? "")"
         case "mark_blocked":
@@ -59,7 +68,33 @@ struct ProposedAction: Decodable, Identifiable, Sendable {
             mission.title = title
             mission.next = next ?? ""
             mission.acceptance = acceptance ?? ""
+            mission.steps = Array((steps ?? []).compactMap { $0.makeStep() }.prefix(10))
             return store.save(mission, select: true, linkIdeaID: linkIdeaID) ? "已建主线：\(title)" : nil
+        case "add_step":
+            guard let mission = store.current, let title,
+                  let step = StepProposal(title: title, detail: detail, tool: tool,
+                                          needsConfirmation: needsConfirmation).makeStep() else { return nil }
+            return store.addStep(missionID: mission.id, expectedRevision: mission.revision,
+                                 step: step) ? "已添加步骤：\(step.title)" : nil
+        case "update_step":
+            guard let mission = store.current, let stepID else { return nil }
+            if let stepState {
+                // An active executor run owns its confirmation and result
+                // transitions; a chat action cannot bypass that gate.
+                guard !store.data.runs.contains(where: {
+                    $0.missionID == mission.id && $0.currentStepID == stepID
+                        && ($0.state == .running || $0.state == .waitingConfirm)
+                }) else { return nil }
+                guard let state = MissionStep.State(wireValue: stepState) else { return nil }
+                return store.transitionStep(missionID: mission.id, stepID: stepID,
+                                            expectedRevision: mission.revision, to: state)
+                    ? "步骤状态已更新" : nil
+            }
+            return store.editStep(missionID: mission.id, stepID: stepID,
+                                  expectedRevision: mission.revision, title: title,
+                                  detail: detail, tool: tool,
+                                  needsConfirmation: needsConfirmation, note: note)
+                ? "步骤已更新" : nil
         case "update_next":
             guard var mission = store.current, let next, !next.isEmpty else { return nil }
             mission.next = next

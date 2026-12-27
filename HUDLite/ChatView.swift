@@ -790,7 +790,7 @@ struct ChatView: View {
                 do {
                     let draft = try await WorkerChatClient.organize(clean)
                     present(AssistantAction(kind: .createMission, text: draft.next,
-                                            title: draft.title), for: message.id)
+                                            title: draft.title, steps: draft.steps), for: message.id)
                 } catch {
                     actionCards[message.id] = ActionCard(title: "整理失败", lines: [error.localizedDescription], icon: "exclamationmark.triangle")
                 }
@@ -826,7 +826,8 @@ struct ChatView: View {
                 actionCards[id] = ActionCard(title: "整理失败", lines: ["整理出来的标题不对，没存下来。"], icon: "exclamationmark.triangle")
                 return
             }
-            let mission = Mission(title: title, next: action.text)
+            var mission = Mission(title: title, next: action.text)
+            mission.steps = Array((action.steps ?? []).compactMap { $0.makeStep() }.prefix(10))
             if store.save(mission, select: true, linkIdeaID: openingIdeaID) {
                 log("建主线", mission.title)
                 let linked = openingIdeaID != nil

@@ -174,11 +174,13 @@ struct AssistantAction: Codable, Identifiable, Equatable {
     var text: String
     var title: String?
     var date: Date?
+    var steps: [StepProposal]?
 
-    private enum CodingKeys: String, CodingKey { case kind, text, title, date }
+    private enum CodingKeys: String, CodingKey { case kind, text, title, date, steps }
 
-    init(kind: Kind, text: String, title: String? = nil, date: Date? = nil) {
-        self.kind = kind; self.text = text; self.title = title; self.date = date
+    init(kind: Kind, text: String, title: String? = nil, date: Date? = nil,
+         steps: [StepProposal]? = nil) {
+        self.kind = kind; self.text = text; self.title = title; self.date = date; self.steps = steps
     }
 
     init(from decoder: Decoder) throws {
@@ -186,6 +188,7 @@ struct AssistantAction: Codable, Identifiable, Equatable {
         kind = try c.decode(Kind.self, forKey: .kind)
         text = try c.decode(String.self, forKey: .text)
         title = try c.decodeIfPresent(String.self, forKey: .title)
+        steps = try c.decodeIfPresent([StepProposal].self, forKey: .steps)
         if let iso = try? c.decode(String.self, forKey: .date) {
             date = ISO8601DateFormatter().date(from: iso)
         } else {

@@ -22,6 +22,8 @@ struct HUDLiteApp: App {
                     // Settle yesterday before anything else reads the
                     // board: an idle day costs 1 will (see GameRules).
                     store.settleDayIfNeeded()
+                    store.executor.resumeAll()
+                    store.executor.startIfNeeded(missionID: store.data.selectedMissionID)
                     NotificationManager.requestAuthorizationIfNeeded()
                     // Fresh install: obtain this phone own Worker
                     // so the user never has to type one in.
@@ -41,6 +43,11 @@ struct HUDLiteApp: App {
                     Task { await MorningBrief.refreshIfNeeded(store: store) }
                 }
                 .onReceive(store.$data) { _ in
+                    // @Published sends before `data` is assigned; defer
+                    // the check so a newly saved mission is visible.
+                    Task { @MainActor in
+                        store.executor.startIfNeeded(missionID: store.data.selectedMissionID)
+                    }
                     let fingerprint = NotificationManager.alertFingerprint(store: store)
                     if fingerprint != lastAlertFingerprint {
                         lastAlertFingerprint = fingerprint
@@ -54,6 +61,7 @@ struct HUDLiteApp: App {
                     if newPhase != .active { store.flushPendingWritesInBackground() }
                     if newPhase == .active {
                         store.settleDayIfNeeded()
+                        store.executor.resumeAll()
                         Task { await CalendarSignals.refresh() }
                         Task { await HealthSignals.refresh() }
                         NotificationManager.scheduleAllAlerts(store: store)
