@@ -2,7 +2,7 @@ import XCTest
 @testable import HUDLite
 
 /// Relevance-ranked memory selection and the single morning-brief
-/// source (Worker text primary, local four lines as "本机版" fallback).
+/// source (Worker text primary, local lines as fallback).
 final class HUDMemoryBriefTests: XCTestCase {
 
     // MARK: - MemoryRelevance tokens
@@ -142,7 +142,8 @@ final class HUDMemoryBriefTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "brief.dayKey")
         let brief = MorningBrief.lines(store: store)
         XCTAssertEqual(brief.source, .local)
-        XCTAssertEqual(brief.lines.count, 4)
+        // Empty store: nothing to say, so no filler lines at all.
+        XCTAssertTrue(brief.lines.isEmpty)
     }
 
     @MainActor
@@ -164,7 +165,7 @@ final class HUDMemoryBriefTests: XCTestCase {
 
     func testSanitizedBriefRejectsFencedJSON() {
         XCTAssertNil(MorningBrief.sanitizedBrief("```json\n{\"reply\": \"hi\"}\n```"),
-                     "A fenced JSON reply must fall back to the local four lines")
+                     "A fenced JSON reply must fall back to the local lines")
         XCTAssertNil(MorningBrief.sanitizedBrief("```\n{\"reply\": \"hi\"}\n```"),
                      "A fenced JSON reply without a language tag must also be rejected")
     }

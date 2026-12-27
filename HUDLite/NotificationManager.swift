@@ -33,24 +33,30 @@ enum NotificationManager {
     @MainActor static let router = NotificationRouter()
 
     @MainActor
+    /// Local brief lines: only what actually exists, never padded
+    /// to four. The next step already sits on the big Today card;
+    /// "no deadline / no review / no status" is the absence of news,
+    /// not a line; and a recorded-but-plain status says nothing new.
+    /// An empty result is fine: the card then shows just its title
+    /// and date.
     static func briefingLines(store: HUDStore, on date: Date) -> [String] {
+        var lines: [String] = []
         let mission = store.current.flatMap { $0.finishedAt == nil ? $0 : nil }
-        let next = mission?.next.isEmpty == false ? mission!.next : "设定今天的主线下一步"
-        let margin = mission?.margin(on: date)
-        let due = margin.map { $0 <= 1 ? "主线余量 \($0) 天，今天要处理。" : "主线余量 \($0) 天。" }
-            ?? "当前没有临近截止日。"
-        let review = store.data.crew.filter { $0.state == .review }.count
-        let approvals = review > 0 ? "有 \(review) 项协战等你验收。" : "没有待验收协战。"
-        let check = store.data.days[HUDStore.dayKey(date)]
-        let state = check.map { check in
-            if check.energy <= 2 || check.focus <= 2 {
-                return "今天状态偏低，先做可撤回的小事。"
-            }
-            if !check.note.isEmpty { return "状态记录：\(check.note.prefix(40))" }
-            return "今天状态已记录，按计划推进。"
+        if let margin = mission?.margin(on: date) {
+            lines.append(margin <= 1 ? "主线余量 \(margin) 天，今天要处理。" : "主线余量 \(margin) 天。")
         }
-            ?? "今天状态尚未记录；可以在聊天里说一句。"
-        return ["主线下一步：\(next)", due, approvals, state]
+        let review = store.data.crew.filter { $0.state == .review }.count
+        if review > 0 {
+            lines.append("有 \(review) 项协战等你验收。")
+        }
+        if let check = store.data.days[HUDStore.dayKey(date)] {
+            if check.energy <= 2 || check.focus <= 2 {
+                lines.append("今天状态偏低，先做可撤回的小事。")
+            } else if !check.note.isEmpty {
+                lines.append("状态记录：\(check.note.prefix(40))")
+            }
+        }
+        return lines
     }
 
     static func scheduleReminder(title: String, at date: Date,

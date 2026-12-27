@@ -146,13 +146,19 @@ struct TodayView: View {
         return mission.next.isEmpty ? "写下今天的下一步" : mission.next
     }
 
-    private var nextDetail: String {
+    /// Subtitle under the big next-action card: only when there is
+    /// something the title does not already say (a blocker to handle,
+    /// or an unverified assumption). Normally nil — the title is the
+    /// mission title, already repeated on the chain card below.
+    /// With no mission at all the hint stays: a first-time user with
+    /// nothing set up genuinely needs the nudge.
+    private var nextDetail: String? {
         guard let mission = activeMission else {
             return "写下一个明确目标，今天就能开始推进。"
         }
         if !mission.assumption.isEmpty && !mission.verified { return mission.assumption }
         if mission.status == .blocked { return mission.obstacle }
-        return mission.title
+        return nil
     }
 
     private var pendingAlerts: [HUDStore.Alert] {
@@ -188,20 +194,12 @@ struct TodayView: View {
     }
 
     /// The morning brief from the single source (Worker text when
-    /// cached for today, else the local four lines). The "本机版" badge
-    /// shows when it is the on-device fallback.
+    /// cached for today, else the local lines).
     private var briefCard: some View {
         let brief = MorningBrief.lines(store: store, on: today)
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Label("晨间简报", systemImage: "sunrise.fill")
-                    .font(.headline).foregroundStyle(ExpeditionStyle.mintText)
-                if brief.source == .local {
-                    Text("本机版")
-                        .font(.caption.bold())
-                        .foregroundStyle(ExpeditionStyle.muted)
-                }
-            }
+            Label("晨间简报", systemImage: "sunrise.fill")
+                .font(.headline).foregroundStyle(ExpeditionStyle.mintText)
             ForEach(brief.lines, id: \.self) { sentence in
                 MarkdownText(text: sentence, font: .subheadline)
                     .foregroundStyle(ExpeditionStyle.ink)
@@ -254,9 +252,11 @@ struct TodayView: View {
                     Text(nextTitle)
                         .font(.title.bold()).foregroundStyle(ExpeditionStyle.sceneInk)
                         .lineLimit(3)
-                    Text(nextDetail)
-                        .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
-                        .lineLimit(2)
+                    if let detail = nextDetail {
+                        Text(detail)
+                            .font(.subheadline).foregroundStyle(ExpeditionStyle.sceneMuted)
+                            .lineLimit(2)
+                    }
                     Label("现在处理", systemImage: "arrow.right")
                         .font(.subheadline.bold())
                         .foregroundStyle(ExpeditionStyle.background)
@@ -288,10 +288,6 @@ struct TodayView: View {
                     ProgressView(value: Double(mission.doneStepCount),
                                  total: Double(max(1, mission.steps.count)))
                         .tint(ExpeditionStyle.mint)
-                    if mission.steps.isEmpty {
-                        Text("还没有步骤，点下面加一个。")
-                            .font(.caption).foregroundStyle(ExpeditionStyle.muted)
-                    }
                     ForEach(Array(mission.steps.enumerated()), id: \.element.id) { index, step in
                         Button { editingChainStep = step } label: {
                             HStack(spacing: 8) {
@@ -303,31 +299,26 @@ struct TodayView: View {
                                     .foregroundStyle(step.state == .done
                                                      ? ExpeditionStyle.muted : ExpeditionStyle.ink)
                                     .strikethrough(step.state == .done)
-                                Spacer()
-                                Text(step.state.rawValue)
-                                    .font(.caption2).foregroundStyle(ExpeditionStyle.muted)
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("编辑步骤 \(step.title.isEmpty ? "未命名" : step.title)")
                     }
-                    if let source = store.data.ideas.first(where: { $0.id == mission.sourceIdeaID }) {
-                        Text("来自灵感：\(source.text.prefix(40))")
-                            .font(.caption2).foregroundStyle(ExpeditionStyle.muted)
-                    }
-                    Button { editingChainStep = MissionStep() } label: {
-                        Label("添加步骤", systemImage: "plus")
-                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
-                            .frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("today-chain-add-step")
-                    Button {
-                        missionChat = mission
-                    } label: {
-                        Label("进任务对话", systemImage: "bubble.left.and.bubble.right")
-                            .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
-                            .frame(minHeight: 44)
+                    HStack(spacing: 12) {
+                        Button { editingChainStep = MissionStep() } label: {
+                            Label("添加步骤", systemImage: "plus")
+                                .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .accessibilityIdentifier("today-chain-add-step")
+                        Button {
+                            missionChat = mission
+                        } label: {
+                            Label("进任务对话", systemImage: "bubble.left.and.bubble.right")
+                                .font(.caption.bold()).foregroundStyle(ExpeditionStyle.mintText)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
                     }
                 }
                 .padding(16)
@@ -361,22 +352,17 @@ struct TodayView: View {
             }
 
             // Today shows at most three signals inline; the rest live
-            // behind this entry point.
+            // behind this small link, not a full card.
             if !store.alerts(on: today).isEmpty {
                 Button {
                     showAllSignals = true
                 } label: {
-                    HStack {
-                        Label("查看全部信号", systemImage: "tray.full.fill")
-                            .font(.subheadline.bold())
-                        Spacer()
+                    HStack(spacing: 4) {
+                        Text("查看全部信号")
                         Image(systemName: "chevron.right")
-                            .font(.caption.bold())
                     }
-                    .foregroundStyle(ExpeditionStyle.mint)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .expeditionPanel()
+                    .font(.footnote)
+                    .foregroundStyle(ExpeditionStyle.muted)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("today-view-all-signals")
