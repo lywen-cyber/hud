@@ -14,7 +14,9 @@ final class TopBarHitAreaTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["今日"].firstMatch.waitForExistence(timeout: 30),
                       "Today page did not appear")
         app.buttons["对话"].tap()
-        XCTAssertTrue(app.navigationBars["AI 对话"].waitForExistence(timeout: 10),
+        // The chat title was removed (2026-12-27 trim); confirm the
+        // page by its input field instead of a navigation-bar title.
+        XCTAssertTrue(app.textFields["chat-input"].waitForExistence(timeout: 10),
                       "Chat page did not appear")
 
         let circle = app.buttons["连接"]

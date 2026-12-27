@@ -29,17 +29,13 @@ final class DeviceProvisioningUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         launch(app)
-        let tools = app.buttons["工具"]
-        XCTAssertTrue(tools.waitForExistence(timeout: 20), "Tools tab did not appear")
-        tools.tap()
-        // The 工具 tab is a tools list; AI 与同步 (MuseView) opens as
-        // a sheet from the top-bar sparkles button.
-        let muse = app.buttons["AI 与同步"]
-        XCTAssertTrue(muse.waitForExistence(timeout: 20), "AI 与同步 did not appear")
-        muse.tap()
-        let settingsLink = app.buttons["聊天连接设置"]
-        XCTAssertTrue(settingsLink.waitForExistence(timeout: 20), "聊天连接设置 did not appear")
-        settingsLink.tap()
+        // The chat connection settings now live behind the dialogue
+        // page's top-left gear (the Tools-page card that used to link
+        // here was removed).
+        _ = openChat(app)
+        let gear = app.buttons["连接"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 20), "连接 (settings gear) did not appear")
+        gear.tap()
         // Accept either label: a fresh install auto-provisions
         // ("已自动配置"), while a simulator with a hand-entered token
         // shows "已保存". Either means a token is stored.
