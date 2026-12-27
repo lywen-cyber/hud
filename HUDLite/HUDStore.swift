@@ -1031,16 +1031,16 @@ final class HUDStore: ObservableObject {
         for mission in data.missions where mission.finishedAt == nil {
             if let margin = mission.margin(on: day), margin <= 1 {
                 // The ID embeds the margin, so an unhandled warning
-                // re-reminds once a day as the margin shrinks; the
-                // wording says so instead of looking like a duplicate.
+                // re-reminds once a day as the margin shrinks.
                 items.append(Alert(id: "margin-\(mission.id)-\(mission.deadline?.timeIntervalSince1970 ?? 0)-\(margin)",
                                    title: margin < 0 ? "时间余量已为负" : "时间余量不足",
-                                   detail: "\(mission.title) · 余量 \(margin) 天，未处理会每天再提醒一次",
+                                   detail: "余量 \(margin) 天",
                                    missionID: mission.id))
             }
             if mission.status == .blocked {
                 items.append(Alert(id: "blocked-\(mission.id)", title: "主线卡住了",
-                                   detail: mission.title, missionID: mission.id))
+                                   detail: mission.obstacle.isEmpty ? mission.title : mission.obstacle,
+                                   missionID: mission.id))
             }
             for task in data.crew where task.missionID == mission.id && task.state == .review {
                 items.append(Alert(id: "review-\(task.id)", title: "协战待验收",

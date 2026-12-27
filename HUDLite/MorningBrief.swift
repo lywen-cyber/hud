@@ -4,9 +4,8 @@ import UserNotifications
 /// Morning brief: the single source of truth for today's brief.
 /// - Primary: the Worker-generated brief, cached on-device once per
 ///   day-window (generated on launch/foreground when missing).
-/// - Fallback: the locally computed four lines, computed live from the
-///   store. Shown with a "本机版" label so the user knows it is the
-///   on-device version.
+/// - Fallback: the locally computed lines, computed live from the
+///   store (only what actually exists — no filler lines).
 /// Today and the messages inbox both read `lines(store:on:)` — one
 /// brief everywhere, never two different ones. Failures leave the
 /// local fallback in place; yesterday's Worker brief is never shown
@@ -26,7 +25,7 @@ enum MorningBrief {
     /// model sometimes returns its JSON instead of the brief text,
     /// and the raw JSON used to be shown verbatim on the Today card.
     /// Returns nil when the text is unusable, so the caller falls
-    /// back to the local four lines. Also applied at read time, so
+    /// back to the local lines. Also applied at read time, so
     /// a raw-JSON brief cached by an older build is cleaned too.
     static func sanitizedBrief(_ text: String) -> String? {
         var clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -53,7 +52,7 @@ enum MorningBrief {
     }
 
     /// Today's brief from the single source. Worker text wins when it
-    /// was cached for today; otherwise the local four lines, computed
+    /// was cached for today; otherwise the local lines, computed
     /// live so they never go stale.
     @MainActor
     static func lines(store: HUDStore, on date: Date = Date()) -> (lines: [String], source: Source) {
@@ -80,7 +79,7 @@ enum MorningBrief {
     }
 
     /// Last brief refresh failed while a connection is configured:
-    /// the local four lines are shown, and the UI says so
+    /// the local lines are shown, and the UI says so
     /// ("远端没连上") instead of pretending there is no brief.
     @MainActor static var remoteUnreachable = false
 

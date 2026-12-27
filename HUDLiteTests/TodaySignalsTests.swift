@@ -26,7 +26,10 @@ final class TodaySignalsTests: XCTestCase {
                               deadline: Calendar.current.date(byAdding: .day, value: 1, to: day))
         XCTAssertTrue(store.save(mission, select: true))
         let lines = NotificationManager.briefingLines(store: store, on: day)
-        XCTAssertTrue(lines[0].contains("核对隐私说明"))
+        // The next step lives on the big Today card, not in the brief.
+        XCTAssertFalse(lines.joined().contains("主线下一步"))
+        XCTAssertFalse(lines.joined().contains("核对隐私说明"))
+        XCTAssertTrue(lines.contains(where: { $0.contains("余量 0 天，今天要处理") }))
         // None of today's brief lines may appear in the pending notification.
         let invitation = NotificationManager.briefingNotificationContent().body
         for line in lines {

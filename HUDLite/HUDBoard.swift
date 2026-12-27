@@ -581,10 +581,6 @@ struct HUDBoardSection: View {
         let total = TrainingSession.totalSets
         return VStack(alignment: .leading, spacing: 12) {
             fitnessHeader(done: done, total: total)
-            Text("舌顶上颚、气沉丹田、背部撑住")
-                .font(.caption)
-                .foregroundColor(ExpeditionStyle.muted)
-
             Button { showingTrainingSession = true } label: {
                 Label(done == total ? "查看今日训练" : "开始训练", systemImage: "figure.strengthtraining.traditional")
                     .font(.subheadline.bold())

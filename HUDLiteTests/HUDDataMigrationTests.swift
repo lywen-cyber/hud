@@ -218,9 +218,11 @@ final class AssistantReviewTests: XCTestCase {
         XCTAssertTrue(store.save(mission, select: true))
         XCTAssertTrue(store.update { $0.days[HUDStore.dayKey(day)] = DailyCheck(note: "今天状态一般") })
         let lines = NotificationManager.briefingLines(store: store, on: day)
-        XCTAssertEqual(lines.count, 4)
-        XCTAssertTrue(lines[0].contains("核对隐私说明"))
-        XCTAssertTrue(lines[3].contains("今天状态一般"))
+        // Only what exists: the margin line and the recorded note —
+        // no next-step repeat, no "no review" filler.
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertTrue(lines[0].contains("余量 0 天，今天要处理"))
+        XCTAssertTrue(lines[1].contains("今天状态一般"))
         store.flushPendingWrites()
     }
 
