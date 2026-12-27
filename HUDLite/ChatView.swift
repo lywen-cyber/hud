@@ -1,18 +1,6 @@
 import SwiftUI
 
 struct ChatView: View {
-    private enum ReplyAction: String, CaseIterable {
-        case create = "建任务", edit = "改下一步", note = "记灵感"
-
-        var icon: String {
-            switch self {
-            case .create: "plus.circle"
-            case .edit: "pencil.line"
-            case .note: "note.text.badge.plus"
-            }
-        }
-    }
-
     private struct ActionCard {
         let title: String
         let lines: [String]
@@ -219,7 +207,6 @@ struct ChatView: View {
                                 // for the whole call (as before); text
                                 // messages keep one per message.
                                 ForEach(group.actionMessages) { message in
-                                    actionBar(for: message)
                                     if let actions = proposed[message.id] {
                                         ForEach(actions) { action in
                                             Button { present(action, for: message.id) } label: {
@@ -537,25 +524,6 @@ struct ChatView: View {
         text = ""
     }
 
-    private func actionBar(for message: ChatMessage) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(ReplyAction.allCases, id: \.self) { chip in
-                    Button { prepare(chip, for: message) } label: {
-                        Label(chip.rawValue, systemImage: chip.icon)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(ExpeditionStyle.panel, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(actionStatus[message.id] != nil)
-                }
-            }
-        }
-        .accessibilityIdentifier("chat-reply-actions")
-    }
-
     private func resultCard(_ card: ActionCard) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(card.title, systemImage: card.icon)
@@ -759,11 +727,6 @@ struct ChatView: View {
         }
     }
 
-    private func sourceText(for message: ChatMessage) -> String? {
-        guard let index = messages.firstIndex(where: { $0.id == message.id }), index > 0 else { return nil }
-        return messages[..<index].last(where: { $0.role == .user })?.content
-    }
-
     private func present(_ action: AssistantAction, for id: UUID) {
         guard action.isValid || action.kind == .setReminder else {
             actionCards[id] = ActionCard(title: "动作无效", lines: ["请重新描述。"], icon: "exclamationmark.triangle")
@@ -776,29 +739,6 @@ struct ChatView: View {
         } else {
             pendingAction = action
             pendingMessageID = id
-        }
-    }
-
-    private func prepare(_ chip: ReplyAction, for message: ChatMessage) {
-        guard let source = sourceText(for: message) else { return }
-        let clean = String(source.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
-        switch chip {
-        case .create:
-            actionStatus[message.id] = "正在整理任务…"
-            Task { @MainActor in
-                defer { actionStatus[message.id] = nil }
-                do {
-                    let draft = try await WorkerChatClient.organize(clean)
-                    present(AssistantAction(kind: .createMission, text: draft.next,
-                                            title: draft.title, steps: draft.steps), for: message.id)
-                } catch {
-                    actionCards[message.id] = ActionCard(title: "整理失败", lines: [error.localizedDescription], icon: "exclamationmark.triangle")
-                }
-            }
-        case .edit:
-            present(AssistantAction(kind: .setNext, text: clean), for: message.id)
-        case .note:
-            present(AssistantAction(kind: .recordIdea, text: clean), for: message.id)
         }
     }
 
