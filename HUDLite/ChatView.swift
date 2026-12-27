@@ -696,7 +696,7 @@ struct ChatView: View {
                     Image(systemName: "phone.fill")
                         .font(.body.bold())
                         .foregroundStyle(ExpeditionStyle.onMint)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 36, height: 36)
                         .background(ExpeditionStyle.mintFill, in: Circle())
                 }
                 .accessibilityIdentifier("voice-open-button")
@@ -708,9 +708,9 @@ struct ChatView: View {
                     } label: {
                         Image(systemName: "stop.fill")
                             .font(.body.bold())
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .background(ExpeditionStyle.danger, in: Circle())
+                            .foregroundStyle(ExpeditionStyle.muted)
+                            .frame(width: 36, height: 36)
+                            .background(ExpeditionStyle.line, in: Circle())
                     }
                     .accessibilityLabel("停止")
                     .accessibilityIdentifier("chat-stop-button")
@@ -721,7 +721,7 @@ struct ChatView: View {
                         Image(systemName: "arrow.up")
                             .font(.body.bold())
                             .foregroundStyle(ExpeditionStyle.onMint)
-                            .frame(width: 44, height: 44)
+                            .frame(width: 36, height: 36)
                             .background(ExpeditionStyle.mintFill, in: Circle())
                     }
                     .accessibilityLabel("发送")
